@@ -199,6 +199,23 @@ function onEvent(ev: EngineEvent) {
         }
       }
       break;
+    case 'replay':
+      if (ev.state === 'live' || ev.state === 'off' || ev.state === 'starting' || ev.state === 'stopping') {
+        const was = studioStore.get().replay;
+        studioStore.set({ replay: ev.state });
+        if (ev.state === 'live' && was !== 'live') api.toast('리플레이 버퍼를 켰어요. [저장]을 누르면 방금 장면을 파일로 남겨요.');
+      }
+      if (ev.error) api.toast(ev.error, 'error', 6000);
+      else if (ev.file) {
+        // 방송 중 포커스를 뺏지 않게 폴더는 열지 않고 알림만
+        api.toast(`리플레이를 저장했어요: ${ev.file.split(/[\\/]/).pop()}`, 'info', 5000);
+      }
+      break;
+    case 'vcam':
+      studioStore.set({ vcam: ev.state === 'live' ? 'live' : ev.state === 'off' ? 'off' : 'starting' });
+      if (ev.state === 'live') api.toast('가상 카메라를 켰어요. 줌·디스코드 등에서 카메라를 「OBS Virtual Camera」로 고르세요.', 'info', 6000);
+      if (ev.error) api.toast(ev.error, 'error', 6000);
+      break;
     case 'stats': {
       const s = studioStore.get();
       studioStore.set({ stats: { fps: ev.stats.fps, kbps: ev.stats.kbps, cpu: ev.stats.cpu, dropped: ev.stats.dropped } });
@@ -233,7 +250,7 @@ export function toggleRecording() {
     if (s.recording) return desktop.engine.stopRecording();
     const problem = engineProblem();
     if (problem) return api.toast(problem, 'error', 5000);
-    void desktop.engine.startRecording(s.stream.encoder).then((r) => {
+    void desktop.engine.startRecording({ ...s.record, encoder: s.stream.encoder }).then((r) => {
       if (!r.ok) api.toast(r.error, 'error', 6000);
     });
     return;
@@ -241,6 +258,50 @@ export function toggleRecording() {
   // 웹(개발용): 흉내
   studioStore.set({ recording: s.recording ? null : { since: Date.now() } });
   api.toast(s.recording ? '녹화를 멈췄어요 (웹 화면: 파일은 만들지 않아요)' : '녹화를 시작했어요 (웹 화면: 파일은 만들지 않아요)');
+}
+
+// ------------------------------------------------------------------ 리플레이 버퍼 · 가상 카메라
+
+/** 리플레이 버퍼 켜기/끄기: 켜 두면 방금 N초를 늘 기억했다가 [저장]하면 파일로 남긴다 */
+export function toggleReplay() {
+  const s = studioStore.get();
+  if (!desktop?.engine) return api.toast('리플레이 버퍼는 설치형 프로그램에서 쓸 수 있어요.', 'error', 4000);
+  if (s.replay === 'live' || s.replay === 'starting') return desktop.engine.stopReplay();
+  const problem = engineProblem();
+  if (problem) return api.toast(problem, 'error', 5000);
+  studioStore.set({ replay: 'starting' });
+  void desktop.engine.startReplay({ ...s.record, encoder: s.stream.encoder }).then((r) => {
+    if (!r.ok) {
+      studioStore.set({ replay: 'off' });
+      api.toast(r.error, 'error', 6000);
+    }
+  });
+}
+
+/** 방금 장면 저장 */
+export function saveReplay() {
+  const s = studioStore.get();
+  if (s.replay !== 'live') return api.toast('먼저 리플레이 버퍼를 켜 주세요.', 'error', 4000);
+  void desktop?.engine.saveReplay().then((r) => {
+    if (!r.ok) api.toast(r.error, 'error', 5000);
+    else api.toast(`방금 ${s.record.replaySeconds}초를 저장하는 중이에요…`, 'info', 2500);
+  });
+}
+
+/** 가상 카메라: 방송 화면을 줌·디스코드 같은 프로그램의 카메라로 쓴다 */
+export function toggleVirtualCam() {
+  const s = studioStore.get();
+  if (!desktop?.engine) return api.toast('가상 카메라는 설치형 프로그램에서 쓸 수 있어요.', 'error', 4000);
+  if (s.vcam !== 'off') return desktop.engine.stopVirtualCam();
+  const problem = engineProblem();
+  if (problem) return api.toast(problem, 'error', 5000);
+  studioStore.set({ vcam: 'starting' });
+  void desktop.engine.startVirtualCam().then((r) => {
+    if (!r.ok) {
+      studioStore.set({ vcam: 'off' });
+      api.toast(r.error, 'error', 7000);
+    }
+  });
 }
 
 // ------------------------------------------------------------------ 장치 목록

@@ -13,7 +13,7 @@ import { Confirm, Toggle } from '../../components/ui';
 import { SBtn, Seg, Tag, inputCls } from '../parts';
 import { ChildWindow } from '../Window';
 import { SHORTCUTS } from '../shortcuts';
-import { CHANNEL_META, LAYOUTS, bitrateRange, studioStore, type SettingsTab, type StreamSettings } from '../store';
+import { CHANNEL_META, LAYOUTS, bitrateRange, setRecord, studioStore, type SettingsTab, type StreamSettings } from '../store';
 import { ChannelDeviceSelect } from '../ChannelWindow';
 import { engineStore, hasEngine, setPreviewMode, useDevices, useEngineNotice } from '../engine';
 import { ENCODER_LABEL, pickEncoder } from '../engineSpec';
@@ -422,10 +422,76 @@ function Output() {
         </span>
       </Row>
       {(s.bitrate < lo || s.bitrate > hi) && <p className="pt-2 text-caption text-warning-text">권장 범위를 벗어났어요. 화질이 떨어지거나 끊길 수 있어요.</p>}
-      <Row label="녹화 파일 위치" desc={hasEngine ? '상태 줄의 빨간 녹화 버튼으로 녹화해요. 끝나면 파일이 있는 폴더를 열어 드려요.' : '웹 화면에서는 녹화 파일을 만들지 않아요.'}>
-        <span className="text-caption text-text-secondary font-num">내 동영상\투네이션 스튜디오 (MP4)</span>
-      </Row>
+      <RecordRows />
     </div>
+  );
+}
+
+/** 녹화 설정: 형식 · 화질 · 폴더 · 파일 나누기 · 리플레이 버퍼 길이 */
+function RecordRows() {
+  const r = useStore(studioStore, (x) => x.record);
+  const busy = useStore(studioStore, (x) => !!x.recording || x.replay !== 'off');
+  const pick = async () => {
+    const dir = await desktop?.engine.pickFolder();
+    if (dir) setRecord({ folder: dir });
+  };
+  return (
+    <>
+      <div className="pt-5 pb-1 text-caption font-bold text-text-secondary">녹화</div>
+      {!hasEngine && <Note>웹 화면에서는 녹화 파일을 만들지 않아요. 설정만 저장돼요.</Note>}
+      <Row label="녹화 형식" desc="MP4: 어디서나 열려요. MKV: 녹화 중 프로그램이 꺼져도 파일이 살아 있어요 (편집 프로그램에 따라 안 열릴 수 있어요).">
+        <Seg label="녹화 형식" value={r.format} options={[['mp4', 'MP4'], ['mkv', 'MKV'], ['mov', 'MOV'], ['flv', 'FLV']]} onChange={(format) => setRecord({ format })} />
+      </Row>
+      <Row label="녹화 화질" desc="높음이 알맞아요. 무손실은 파일이 아주 커져요 (1시간에 수십 GB).">
+        <Seg label="녹화 화질" value={r.quality} options={[['high', '높음'], ['higher', '아주 높음'], ['lossless', '무손실']]} onChange={(quality) => setRecord({ quality })} />
+      </Row>
+      <Row label="녹화 폴더" desc="녹화·리플레이 파일이 저장되는 곳이에요.">
+        <span className="flex items-center gap-2">
+          <span className="max-w-[260px] truncate text-caption text-text-secondary font-num" title={r.folder || '내 동영상\\투네이션 스튜디오'}>
+            {r.folder || '내 동영상\\투네이션 스튜디오 (기본)'}
+          </span>
+          {hasEngine && (
+            <SBtn size="sm" variant="secondary" onClick={() => void pick()}>
+              폴더 고르기
+            </SBtn>
+          )}
+          {r.folder && (
+            <SBtn size="sm" variant="ghost" onClick={() => setRecord({ folder: '' })}>
+              기본으로
+            </SBtn>
+          )}
+        </span>
+      </Row>
+      <Row label="파일 나누기" desc="긴 방송을 정해진 시간마다 새 파일로 나눠 저장해요. 0이면 나누지 않아요. (이 엔진 버전은 녹화 일시정지를 지원하지 않아 대신 파일 나누기를 넣었어요)">
+        <NumBox label="파일 나누기" value={r.splitMinutes} unit="분" onChange={(splitMinutes) => setRecord({ splitMinutes })} />
+      </Row>
+      <Row label="리플레이 버퍼 길이" desc="상태 줄의 리플레이 버튼을 켜 두면 방금 이만큼을 늘 기억했다가, [저장]하면 파일로 남겨요. (5~600초)">
+        <NumBox label="리플레이 버퍼 길이" value={r.replaySeconds} unit="초" onChange={(replaySeconds) => setRecord({ replaySeconds })} />
+      </Row>
+      {busy && <Note>녹화나 리플레이 버퍼가 켜져 있는 동안 바꾼 설정은 다음에 켤 때 적용돼요.</Note>}
+    </>
+  );
+}
+
+function NumBox({ label, value, unit, onChange }: { label: string; value: number; unit: string; onChange: (v: number) => void }) {
+  const [text, setText] = useState(String(value));
+  useEffect(() => setText(String(value)), [value]);
+  return (
+    <span className="relative block w-32">
+      <input
+        aria-label={label}
+        inputMode="numeric"
+        value={text}
+        onChange={(e) => setText(e.target.value.replace(/[^\d]/g, ''))}
+        onBlur={() => {
+          onChange(Number(text) || 0);
+          setText(String(value));
+        }}
+        onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+        className={`${inputCls} pr-10 font-num`}
+      />
+      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-caption text-text-tertiary">{unit}</span>
+    </span>
   );
 }
 

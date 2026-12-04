@@ -13,7 +13,7 @@ import { EngineClient } from './engineClient';
 import { OverlayServer } from './overlay';
 import { StreamKeyStore } from './streamKey';
 import { appLog, initAppLog, logDir } from './appLog';
-import type { DeviceKind, DisplayRect, EngineSnapshot, StreamStart, VideoConfig } from '../src/studio/engineSpec';
+import type { DeviceKind, DisplayRect, EngineSnapshot, RecordOptions, StreamStart, VideoConfig } from '../src/studio/engineSpec';
 
 const DEV_URL = process.env.VITE_DEV_SERVER_URL;
 
@@ -276,7 +276,16 @@ ipcMain.handle('engine:startStream', (_e, opts: StreamStart) => {
   return engine.startStream({ ...opts, key });
 });
 ipcMain.on('engine:stopStream', () => engine.stopStream());
-ipcMain.handle('engine:startRecording', (_e, encoder: StreamStart['encoder']) => engine.startRecording(encoder));
+ipcMain.handle('engine:startRecording', (_e, opts: RecordOptions) => engine.startRecording(opts));
+ipcMain.handle('engine:startReplay', (_e, opts: RecordOptions) => engine.startReplay(opts));
+ipcMain.on('engine:stopReplay', () => engine.stopReplay());
+ipcMain.handle('engine:saveReplay', () => engine.saveReplay());
+ipcMain.handle('engine:startVirtualCam', () => engine.startVirtualCam());
+ipcMain.on('engine:stopVirtualCam', () => engine.stopVirtualCam());
+ipcMain.handle('engine:pickFolder', async () => {
+  const r = await dialog.showOpenDialog(main!, { title: '녹화 파일 저장 폴더', properties: ['openDirectory', 'createDirectory'] });
+  return r.canceled ? null : (r.filePaths[0] ?? null);
+});
 ipcMain.on('engine:stopRecording', () => engine.stopRecording());
 ipcMain.handle('engine:devices', (_e, kind: DeviceKind) => engine.listDevices(kind));
 ipcMain.on('engine:display', (e, name: 'main' | 'edit', rect: DisplayRect | null, dark: boolean) => {

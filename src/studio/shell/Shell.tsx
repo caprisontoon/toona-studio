@@ -1,7 +1,7 @@
 // 창 틀 (스트림랩스 데스크톱 1.22 배치):
 // 제목줄(심볼 · 프로그램 이름 · 버전 · 창 버튼) / 위쪽 메뉴(편집기 · 레이아웃 · 위젯 | 가로/세로 · 스튜디오 모드 · 설정 · 계정) /
-// 아래 상태 줄(성능 · 알림 문구 | 테스트 위젯 · 녹화 · 라이브 하기)
-import { Bell, Circle, Copy, Gauge, LayoutGrid, MonitorSmartphone, Minus, Puzzle, Settings, Square, Video, X, Columns2, UserRound, FlaskConical } from 'lucide-react';
+// 아래 상태 줄(성능 · 알림 문구 | 테스트 위젯 · 가상 카메라 · 리플레이 · 녹화 · 라이브 하기)
+import { Bell, Circle, Copy, Gauge, History, Save, Webcam, LayoutGrid, MonitorSmartphone, Minus, Puzzle, Settings, Square, Video, X, Columns2, UserRound, FlaskConical } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import symbol64 from '../../assets/brand/toonation-symbol-64.png';
 import { APP_VERSION } from '../../state/data';
@@ -10,7 +10,7 @@ import { desktop } from '../../platform';
 import { Popover } from '../../components/ui';
 import { useStore } from '../../state/store';
 import { DROPPED_WARN, stopStream } from '../agent';
-import { hasEngine, toggleRecording } from '../engine';
+import { hasEngine, saveReplay, toggleRecording, toggleReplay, toggleVirtualCam } from '../engine';
 import { SBtn } from '../parts';
 import { openSettings, setStudioMode, studioStore, type Page } from '../store';
 import { fireTest, TESTS } from '../testWidgets';
@@ -108,6 +108,9 @@ export function StatusBar() {
   const live = useStore(studioStore, (s) => s.live);
   const stats = useStore(studioStore, (s) => s.stats);
   const rec = useStore(studioStore, (s) => s.recording);
+  const replay = useStore(studioStore, (s) => s.replay);
+  const replaySec = useStore(studioStore, (s) => s.record.replaySeconds);
+  const vcam = useStore(studioStore, (s) => s.vcam);
   const latest = useData((d) => d.donations[0]);
   const ready = useData((d) => d.session.phase === 'ready');
   const now = useNow();
@@ -168,8 +171,31 @@ export function StatusBar() {
         <p className="px-1 pt-2 text-micro text-text-tertiary">이 PC의 미리보기에만 보여요. 방송 알림창 테스트는 투네이션 서버 API 확인 후 연결해요.</p>
       </Popover>
       <button
+        aria-label={vcam === 'off' ? '가상 카메라 켜기' : '가상 카메라 끄기'}
+        title={vcam === 'live' ? '가상 카메라 켜짐 (누르면 꺼요)' : vcam === 'starting' ? '가상 카메라 켜는 중…' : '가상 카메라: 방송 화면을 줌·디스코드 등의 카메라로 써요'}
+        onClick={toggleVirtualCam}
+        className={`w-8 h-8 rounded-pill flex items-center justify-center border ${vcam === 'live' ? 'bg-brand border-brand text-white' : vcam === 'starting' ? 'border-brand text-link animate-pulse' : 'border-line-control text-text-secondary hover:bg-surface-raised'}`}
+      >
+        <Webcam size={15} />
+      </button>
+      <span className={`h-8 rounded-pill flex items-center border ${replay === 'live' ? 'border-brand bg-brand-tint' : 'border-line-control'}`}>
+        <button
+          aria-label={replay === 'off' ? '리플레이 버퍼 켜기' : '리플레이 버퍼 끄기'}
+          title={replay === 'live' ? `리플레이 버퍼 켜짐: 방금 ${replaySec}초를 기억하고 있어요 (누르면 꺼요)` : replay === 'off' ? `리플레이 버퍼 켜기: 방금 ${replaySec}초를 늘 기억했다가 [저장]하면 파일로 남겨요` : '리플레이 버퍼 준비 중…'}
+          onClick={toggleReplay}
+          className={`h-full w-8 rounded-pill flex items-center justify-center ${replay === 'live' ? 'text-link' : replay === 'off' ? 'text-text-secondary hover:bg-surface-raised' : 'text-link animate-pulse'}`}
+        >
+          <History size={15} />
+        </button>
+        {replay === 'live' && (
+          <button aria-label="리플레이 저장" title={`방금 ${replaySec}초 저장`} onClick={saveReplay} className="h-full pl-1 pr-3 rounded-r-pill flex items-center gap-1 text-caption font-bold text-link hover:bg-brand-tint-line">
+            <Save size={13} /> 저장
+          </button>
+        )}
+      </span>
+      <button
         aria-label={rec ? '녹화 중지' : '녹화 시작'}
-        title={rec ? `녹화 중 ${hms(now - rec.since)}` : '녹화 (내 동영상 › 투네이션 스튜디오 폴더에 저장)'}
+        title={rec ? `녹화 중 ${hms(now - rec.since)}` : '녹화 (저장 위치·형식은 설정 › 출력)'}
         onClick={toggleRecording}
         className={`h-8 rounded-pill flex items-center justify-center gap-1 text-[10px] font-extrabold border ${rec ? 'px-2.5 bg-danger-strong border-danger-strong text-white' : 'w-8 border-line-control text-danger hover:bg-surface-raised'}`}
       >

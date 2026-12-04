@@ -25,4 +25,5 @@
 - 위젯 종류(`WidgetKind`, 18종)는 투네이션 크리에이터 페이지 위젯 메뉴와 같다 (`src/studio/widgets/catalog.ts`에 설명·설정 칸). 룰렛·영상 후원은 통합 알림창의 알림 종류, 노래방은 없어진 서비스라 넣지 않는다. 종류를 바꾸면 `migrateWidgetSources`(store.ts)로 저장된 장면을 옮긴다.
 - 방송 엔진은 obs-studio-node 0.27.41(Electron 43.7.6용, `electron/obsEngine.ts`). 엔진은 utilityProcess(`engineHost.ts`)에서 돌고 메인은 `engineClient.ts`로 부른다 (OSN을 메인 프로세스에서 직접 부르면 미리보기 닫을 때 멈춤). 화면은 장면 모습을 통째로 보내고 엔진이 차이만 OBS에 반영한다. 위젯·텍스트는 `electron/overlay.ts` 위젯 화면을 브라우저 소스로. 웹(vite)에는 엔진이 없어 송출·녹화는 흉내. Electron 버전을 올리면 OSN도 같이 올린다. 자세히: `docs/studio/방송엔진-OBS.md`
 - 오류 대비: 오류 기록은 `electron/appLog.ts`(<사용자 데이터>/logs, 비밀값은 가려서 적음, 설정 › 프로그램 정보 › [오류 기록 폴더 열기]). 화면이 죽으면 다시 불러오고(5분에 3번까지), 엔진이 죽으면 다시 켜서 마지막 장면을 다시 보낸다(`engineClient.ts`). React 오류는 `AppErrorBoundary`(화면 전체)·`WidgetGuard`(위젯 하나)가 막는다. 덤프 파일은 crashReporter로 이 PC에만 남긴다.
+- 녹화 설정은 `studioStore.record`(`normalizeRecord`, engineSpec.ts). 리플레이 버퍼는 시작하지 않은 SimpleRecording·SimpleStreaming을 붙인 SimpleReplayBuffer, 가상 카메라는 `OBS_service_*VirtualCam`(처음엔 설치, 관리자 확인). OSN 0.27.41에는 녹화 일시정지가 없어 파일 나누기로 대신한다.
 - 엔진 확인은 윈도우 CI `engine-test` 워크플로(방송 화면 PNG·녹화 MP4를 아티팩트로 남김).

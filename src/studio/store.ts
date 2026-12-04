@@ -5,6 +5,7 @@ import { createStore } from '../state/store';
 import { makeFilter, type FilterType, type SourceFilter } from './filters';
 import { cleanTransform, type SourceTransform } from './transform';
 import { normalizeTransition, type TransitionSettings } from './transitions';
+import { normalizeRecord, type RecordOptions } from './engineSpec';
 
 /**
  * 투네이션 위젯 (위젯 메뉴·소스 추가의 [위젯] 탭). 투네이션 크리에이터 페이지의 위젯 구성과 같다.
@@ -80,6 +81,13 @@ export interface SceneCollection {
 export interface CollectionData {
   scenes: Scene[];
   activeSceneId: string;
+}
+
+/** 녹화·리플레이 버퍼 설정 (인코더는 송출 설정을 같이 쓴다) */
+export type RecordSettings = Omit<RecordOptions, 'encoder'>;
+
+export function setRecord(patch: Partial<RecordSettings>) {
+  studioStore.set((s) => ({ record: normalizeRecord({ ...s.record, ...patch }) }));
 }
 
 export interface StreamSettings {
@@ -212,6 +220,12 @@ export interface StudioState {
   widgetSettings: Record<WidgetKind, WidgetOptions>;
   live: LiveState;
   recording: { since: number } | null;
+  /** 녹화·리플레이 버퍼 설정 (설정 › 출력) */
+  record: RecordSettings;
+  /** 리플레이 버퍼 (방금 장면 저장) */
+  replay: 'off' | 'starting' | 'live' | 'stopping';
+  /** 가상 카메라 */
+  vcam: 'off' | 'starting' | 'live';
   stats: { fps: number; kbps: number; cpu: number; dropped: number };
   mixer: AudioChannel[];
   stream: StreamSettings;
@@ -403,7 +417,7 @@ export const LAYOUTS: Record<LayoutId, { name: string; desc: string; slots: numb
  * 스트림 키는 여기에 남기지 않는다 (기억하기는 메인 프로세스가 윈도우 보안 저장소로 암호화해 저장, src/studio/streamKey.ts).
  */
 const SAVE_KEY = 'toona.studio';
-type Saved = Pick<StudioState, 'scenes' | 'activeSceneId' | 'mixer' | 'stream' | 'layout' | 'bottomHeight' | 'widgetSettings' | 'dualOutput' | 'transition' | 'collections' | 'collectionId' | 'collectionData'>;
+type Saved = Pick<StudioState, 'scenes' | 'activeSceneId' | 'mixer' | 'stream' | 'record' | 'layout' | 'bottomHeight' | 'widgetSettings' | 'dualOutput' | 'transition' | 'collections' | 'collectionId' | 'collectionData'>;
 function loadSaved(): Partial<Saved> {
   try {
     const raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(SAVE_KEY);
@@ -494,6 +508,9 @@ export const studioStore = createStore<StudioState>({
   widgetSettings: Object.fromEntries(Object.entries(DEFAULT_WIDGET_SETTINGS).map(([k, v]) => [k, { ...v, ...saved.widgetSettings?.[k as WidgetKind] }])) as Record<WidgetKind, WidgetOptions>,
   live: { state: 'off' },
   recording: null,
+  record: normalizeRecord(saved.record),
+  replay: 'off',
+  vcam: 'off',
   stats: { fps: 0, kbps: 0, cpu: 0, dropped: 0 },
   mixer: migrateMixer(saved.mixer) ?? [
     { id: 'desktop', name: '데스크톱 소리', device: '스피커 (Realtek)', kind: 'desktop', volume: 64, muted: false },
@@ -549,7 +566,7 @@ export const studioStore = createStore<StudioState>({
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 let lastSaved: Saved | null = null;
-const SAVED_KEYS: (keyof Saved)[] = ['scenes', 'activeSceneId', 'mixer', 'stream', 'layout', 'bottomHeight', 'widgetSettings', 'dualOutput', 'transition', 'collections', 'collectionId', 'collectionData'];
+const SAVED_KEYS: (keyof Saved)[] = ['scenes', 'activeSceneId', 'mixer', 'stream', 'record', 'layout', 'bottomHeight', 'widgetSettings', 'dualOutput', 'transition', 'collections', 'collectionId', 'collectionData'];
 studioStore.subscribe(() => {
   const s = studioStore.get();
   if (lastSaved && SAVED_KEYS.every((k) => lastSaved![k] === s[k])) return;

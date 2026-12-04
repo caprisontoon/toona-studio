@@ -271,7 +271,8 @@ app.whenReady().then(async () => {
   for (const k of ['display', 'webcam', 'window', 'audio_in', 'audio_out'] as const) log('장치', k, (await engine.listDevices(k)).items.slice(0, 5));
 
   // 녹화 5초
-  const r = await engine.startRecording('x264');
+  const recOpts = { encoder: 'x264' as const, format: 'mp4' as const, quality: 'high' as const, folder: out, splitMinutes: 0, replaySeconds: 10 };
+  const r = await engine.startRecording(recOpts);
   check(r.ok, `녹화 시작 ${JSON.stringify(r)}`);
   const live = await waitFor((e) => e.type === 'recording' && (e.state === 'live' || e.state === 'off'), 15_000);
   check(!!live && live.type === 'recording' && live.state === 'live', '녹화 시작 신호');
@@ -282,6 +283,32 @@ app.whenReady().then(async () => {
   const size = file && fs.existsSync(file) ? fs.statSync(file).size : 0;
   check(size > 20_000, `녹화 파일 ${file} (${size} bytes)`);
   if (file && size && path.dirname(file) !== out) fs.copyFileSync(file, path.join(out, 'recording.mp4'));
+
+  // 리플레이 버퍼: 켜고 6초 뒤 저장 → 파일이 생겨야 한다
+  const rb = await engine.startReplay(recOpts);
+  check(rb.ok, `리플레이 버퍼 켜기 ${JSON.stringify(rb)}`);
+  const rbLive = await waitFor((e) => e.type === 'replay' && (e.state === 'live' || e.state === 'off'), 15_000);
+  check(!!rbLive && rbLive.type === 'replay' && rbLive.state === 'live', `리플레이 버퍼 시작 신호 ${JSON.stringify(rbLive)}`);
+  await sleep(6000);
+  const sv = await engine.saveReplay();
+  check(sv.ok, `리플레이 저장 호출 ${JSON.stringify(sv)}`);
+  const saved = await waitFor((e) => e.type === 'replay' && (!!e.file || !!e.error), 20_000);
+  const rfile = saved && saved.type === 'replay' ? saved.file : undefined;
+  const rsize = rfile && fs.existsSync(rfile) ? fs.statSync(rfile).size : 0;
+  check(rsize > 20_000, `리플레이 파일 ${rfile} (${rsize} bytes) ${saved && saved.type === 'replay' && saved.error ? saved.error : ''}`);
+  engine.stopReplay();
+  const rbOff = await waitFor((e) => e.type === 'replay' && e.state === 'off', 20_000);
+  check(!!rbOff, '리플레이 버퍼 끄기');
+
+  // 가상 카메라: 서버에 장치 설치까지 해 보고 켜고 끈다 (설치가 막히면 오류 문구만 기록)
+  const vc = await engine.startVirtualCam();
+  log(vc.ok ? 'OK  ' : 'INFO', `가상 카메라 켜기 ${JSON.stringify(vc)}`);
+  if (vc.ok) {
+    await sleep(2000);
+    engine.stopVirtualCam();
+    const vcOff = await waitFor((e) => e.type === 'vcam' && e.state === 'off', 10_000);
+    check(!!vcOff, '가상 카메라 끄기');
+  }
 
   // 없는 서버로 송출: 오류로 끝나야 한다
   const s = await engine.startStream({ server: 'rtmp://127.0.0.1:1/live', key: 'smoke-test', encoder: 'auto', bitrate: 2500 });

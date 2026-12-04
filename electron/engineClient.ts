@@ -5,7 +5,7 @@
 import { utilityProcess, type BrowserWindow, type UtilityProcess } from 'electron';
 import type { EnginePaths } from './obsEngine';
 import { appLog } from './appLog';
-import type { DeviceKind, DeviceList, DisplayRect, EngineEvent, EngineSnapshot, EngineStatus, OutputState, StreamStart, VideoConfig } from '../src/studio/engineSpec';
+import type { DeviceKind, DeviceList, DisplayRect, EngineEvent, EngineSnapshot, EngineStatus, OutputState, RecordOptions, StreamStart, VideoConfig } from '../src/studio/engineSpec';
 
 type Result = { ok: true } | { ok: false; error: string };
 
@@ -16,6 +16,8 @@ export class EngineClient {
   private pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>();
   private stream: OutputState = 'off';
   private recording: OutputState = 'off';
+  private replay: OutputState = 'off';
+  private vcam: OutputState = 'off';
   private quitting = false;
   /** 다시 켤 때 그대로 보낼 마지막 값들 */
   private overlayBase = '';
@@ -38,7 +40,7 @@ export class EngineClient {
   }
 
   isBusy() {
-    return this.stream !== 'off' || this.recording !== 'off';
+    return this.stream !== 'off' || this.recording !== 'off' || this.replay !== 'off';
   }
 
   start(overlayBase: string, video: VideoConfig) {
@@ -71,6 +73,8 @@ export class EngineClient {
       // 송출·녹화 중이었다면 꺼진 것으로 알린다
       if (this.stream !== 'off') this.onEvent({ type: 'stream', state: 'off', error: '방송 엔진이 멈춰 송출이 끊겼어요. 엔진을 다시 켜고 있어요. 준비되면 [라이브 하기]로 다시 시작해 주세요.' });
       if (this.recording !== 'off') this.onEvent({ type: 'recording', state: 'off', error: '방송 엔진이 멈춰 녹화가 끊겼어요.' });
+      if (this.replay !== 'off') this.onEvent({ type: 'replay', state: 'off', error: '방송 엔진이 멈춰 리플레이 버퍼가 꺼졌어요.' });
+      if (this.vcam !== 'off') this.onEvent({ type: 'vcam', state: 'off', error: '방송 엔진이 멈춰 가상 카메라가 꺼졌어요.' });
       const now = Date.now();
       this.crashes = [...this.crashes.filter((t) => now - t < 5 * 60_000), now];
       if (this.crashes.length > 3) {
@@ -99,12 +103,16 @@ export class EngineClient {
     this.emit({ type: 'status', status: this.status });
     if (this.stream !== 'off') this.emit({ type: 'stream', state: this.stream });
     if (this.recording !== 'off') this.emit({ type: 'recording', state: this.recording });
+    if (this.replay !== 'off') this.emit({ type: 'replay', state: this.replay });
+    if (this.vcam !== 'off') this.emit({ type: 'vcam', state: this.vcam });
   }
 
   private onEvent(ev: EngineEvent) {
     if (ev.type === 'status') this.status = ev.status;
     else if (ev.type === 'stream') this.stream = ev.state;
     else if (ev.type === 'recording') this.recording = ev.state;
+    else if (ev.type === 'replay') this.replay = ev.state;
+    else if (ev.type === 'vcam') this.vcam = ev.state;
     this.emit(ev);
   }
 
@@ -155,8 +163,33 @@ export class EngineClient {
     this.send('stopStream');
   }
 
-  startRecording(encoder: StreamStart['encoder']) {
-    return this.result('startRecording', [encoder]);
+  startRecording(opts: RecordOptions) {
+    return this.result('startRecording', [opts]);
+  }
+
+  startReplay(opts: RecordOptions) {
+    return this.result('startReplay', [opts]);
+  }
+
+  stopReplay() {
+    this.send('stopReplay');
+  }
+
+  saveReplay() {
+    return this.result('saveReplay', []);
+  }
+
+  /** 가상 카메라: 처음 켤 때 장치 설치(관리자 확인 창)를 기다리므로 넉넉히 */
+  async startVirtualCam(): Promise<Result> {
+    try {
+      return await this.call<Result>('startVirtualCam', [], 120_000);
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) };
+    }
+  }
+
+  stopVirtualCam() {
+    this.send('stopVirtualCam');
   }
 
   stopRecording() {

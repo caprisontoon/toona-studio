@@ -2,7 +2,7 @@
 import type { Donation } from './types';
 import type { LiveStatus } from './api/toonation';
 import type { HttpResult, LoginResult, ServerCall, ServerCommand, ServerEvent, ServerFetch, ServerInfo } from './api/toonaServer';
-import type { DeviceKind, DeviceList, DisplayRect, EngineEvent, EngineSnapshot, EngineStatus, OverlayState, StreamStart, VideoConfig } from './studio/engineSpec';
+import type { DeviceKind, DeviceList, DisplayRect, EngineEvent, EngineSnapshot, EngineStatus, OverlayState, RecordOptions, StreamStart, VideoConfig } from './studio/engineSpec';
 
 export type UpdateStatus =
   | { state: 'idle'; checkedAt?: number }
@@ -108,7 +108,15 @@ export interface DesktopBridge {
     publishOverlay(state: OverlayState): void;
     startStream(opts: StreamStart): Promise<{ ok: true } | { ok: false; error: string }>;
     stopStream(): void;
-    startRecording(encoder: StreamStart['encoder']): Promise<{ ok: true } | { ok: false; error: string }>;
+    startRecording(opts: RecordOptions): Promise<{ ok: true } | { ok: false; error: string }>;
+    /** 리플레이 버퍼 (방금 장면 저장) */
+    startReplay(opts: RecordOptions): Promise<{ ok: true } | { ok: false; error: string }>;
+    stopReplay(): void;
+    saveReplay(): Promise<{ ok: true } | { ok: false; error: string }>;
+    /** 가상 카메라 (처음 켤 때 장치 설치) */
+    startVirtualCam(): Promise<{ ok: true } | { ok: false; error: string }>;
+    stopVirtualCam(): void;
+    pickFolder(): Promise<string | null>;
     stopRecording(): void;
     devices(kind: DeviceKind): Promise<DeviceList>;
     /** OBS 미리보기를 이 자리에 (null이면 숨김) */

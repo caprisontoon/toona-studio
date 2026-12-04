@@ -22,6 +22,7 @@ import {
   obsSceneName,
   outputErrorText,
   pickEncoder,
+  RECORD_QUALITY,
   planInput,
   planTransform,
   type DeviceKind,
@@ -32,6 +33,7 @@ import {
   type EngineSource,
   type EngineStatus,
   type OutputState,
+  type RecordOptions,
   type StreamStart,
   type VideoConfig,
 } from '../src/studio/engineSpec';
@@ -163,6 +165,10 @@ export class ObsEngine {
   private recording: OsnOutput | null = null;
   private streamState: OutputState = 'off';
   private recordingState: OutputState = 'off';
+  /** 리플레이 버퍼 (설정용 녹화·송출 객체를 같이 들고 있다: OSN 단순 리플레이 버퍼가 인코더를 거기서 가져간다) */
+  private replay: { rb: OsnOutput; rec: OsnOutput; str: OsnOutput } | null = null;
+  private replayState: OutputState = 'off';
+  private vcamState: OutputState = 'off';
   private statsTimer: NodeJS.Timeout | undefined;
   private levels: Record<string, number> = {};
   private levelsTimer: NodeJS.Timeout | undefined;
@@ -723,24 +729,45 @@ export class ObsEngine {
 
   // ---------------------------------------------------------------- 녹화
 
-  startRecording(encoder: StreamStart['encoder']): { ok: true } | { ok: false; error: string } {
+  /** 녹화 폴더: 정한 폴더가 없으면 내 동영상\투네이션 스튜디오 */
+  private recordDir(opts: RecordOptions) {
+    const dir = opts.folder && path.isAbsolute(opts.folder) ? opts.folder : this.paths.videosDir;
+    fs.mkdirSync(dir, { recursive: true });
+    return dir;
+  }
+
+  private encoderId(encoder: RecordOptions['encoder']) {
+    return pickEncoder(encoder, this.status.state === 'ready' ? this.status.encoders : []);
+  }
+
+  /** 녹화 객체 만들기 (녹화·리플레이 버퍼가 같이 쓴다) */
+  private makeRecording(opts: RecordOptions, tag: string): OsnOutput {
+    const osn = this.osn;
+    const rec: OsnOutput = osn.SimpleRecordingFactory.create();
+    rec.path = this.recordDir(opts);
+    rec.format = opts.format;
+    rec.quality = RECORD_QUALITY[opts.quality] ?? 1;
+    rec.video = this.video;
+    rec.videoEncoder = osn.VideoEncoderFactory.create(this.encoderId(opts.encoder), `toona-${tag}-video`);
+    rec.audioEncoder = osn.AudioEncoderFactory.create('ffmpeg_aac', `toona-${tag}-audio`);
+    rec.lowCPU = false;
+    rec.overwrite = false;
+    rec.noSpace = false;
+    return rec;
+  }
+
+  startRecording(opts: RecordOptions): { ok: true } | { ok: false; error: string } {
     if (!this.ready() || !this.video) return { ok: false, error: '방송 엔진이 준비되지 않았어요.' };
     if (this.recordingState !== 'off') return { ok: false, error: '이미 녹화 중이에요.' };
-    const osn = this.osn;
     try {
       this.applyVideoIfIdle();
-      const dir = this.paths.videosDir;
-      fs.mkdirSync(dir, { recursive: true });
-      const rec: OsnOutput = osn.SimpleRecordingFactory.create();
-      rec.path = dir;
-      rec.format = 'mp4';
-      rec.quality = 1; // HighQuality
-      rec.video = this.video;
-      rec.videoEncoder = osn.VideoEncoderFactory.create(pickEncoder(encoder, this.status.state === 'ready' ? this.status.encoders : []), 'toona-rec-video');
-      rec.audioEncoder = osn.AudioEncoderFactory.create('ffmpeg_aac', 'toona-rec-audio');
-      rec.lowCPU = false;
-      rec.overwrite = false;
-      rec.noSpace = false;
+      const rec = this.makeRecording(opts, 'rec');
+      if (opts.splitMinutes > 0) {
+        rec.enableFileSplit = true;
+        rec.splitType = 0; // 시간마다
+        rec.splitTime = opts.splitMinutes;
+        rec.fileResetTimestamps = true;
+      }
       rec.signalHandler = (s) => this.onRecordingSignal(s);
       this.recording = rec;
       this.setRecording('starting');
@@ -815,7 +842,153 @@ export class ObsEngine {
   }
 
   private applyVideoIfIdle() {
-    if (this.streamState === 'off' && this.recordingState === 'off' && !this.stream && !this.recording) this.applyVideo();
+    if (this.streamState === 'off' && this.recordingState === 'off' && this.replayState === 'off' && !this.stream && !this.recording && !this.replay) this.applyVideo();
+  }
+
+  // ---------------------------------------------------------------- 리플레이 버퍼 (방금 장면 저장)
+
+  startReplay(opts: RecordOptions): { ok: true } | { ok: false; error: string } {
+    if (!this.ready() || !this.video) return { ok: false, error: '방송 엔진이 준비되지 않았어요.' };
+    if (this.replayState !== 'off') return { ok: false, error: '리플레이 버퍼가 이미 켜져 있어요.' };
+    const osn = this.osn;
+    try {
+      this.applyVideoIfIdle();
+      // 단순 리플레이 버퍼는 녹화 객체(화질·인코더)와 송출 객체를 같이 받는다. 둘 다 시작하지 않는다
+      const rec = this.makeRecording(opts, 'replay-rec');
+      const str: OsnOutput = osn.SimpleStreamingFactory.create();
+      str.videoEncoder = osn.VideoEncoderFactory.create(this.encoderId(opts.encoder), 'toona-replay-str-video', { rate_control: 'CBR', bitrate: 6000, keyint_sec: 2 });
+      str.audioEncoder = osn.AudioEncoderFactory.create('ffmpeg_aac', 'toona-replay-str-audio');
+      str.video = this.video;
+      const rb: OsnOutput = osn.SimpleReplayBufferFactory.create();
+      rb.path = rec.path;
+      rb.format = opts.format;
+      rb.fileFormat = '%CCYY-%MM-%DD %hh-%mm-%ss';
+      rb.overwrite = false;
+      rb.noSpace = false;
+      rb.prefix = 'Replay';
+      rb.suffix = '';
+      rb.duration = opts.replaySeconds;
+      rb.usesStream = false;
+      rb.recording = rec;
+      rb.streaming = str;
+      rb.video = this.video;
+      rb.signalHandler = (s) => this.onReplaySignal(s);
+      this.replay = { rb, rec, str };
+      this.setReplay('starting');
+      rb.start();
+      return { ok: true };
+    } catch (e) {
+      this.releaseReplay();
+      this.setReplay('off', e instanceof Error ? e.message : String(e));
+      return { ok: false, error: e instanceof Error ? e.message : String(e) };
+    }
+  }
+
+  stopReplay() {
+    if (!this.replay || this.replayState === 'off') return;
+    this.setReplay('stopping');
+    try {
+      this.replay.rb.stop();
+    } catch {
+      this.releaseReplay();
+      this.setReplay('off');
+    }
+  }
+
+  /** 방금 장면(정한 길이만큼)을 파일로 저장 */
+  saveReplay(): { ok: true } | { ok: false; error: string } {
+    if (!this.replay || this.replayState !== 'live') return { ok: false, error: '리플레이 버퍼가 켜져 있지 않아요.' };
+    try {
+      this.replay.rb.save();
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) };
+    }
+  }
+
+  private onReplaySignal(s: { type: string; signal: string; code: number; error: string }) {
+    switch (s.signal) {
+      case 'start':
+        this.setReplay('live');
+        break;
+      case 'wrote': {
+        let file: string | undefined;
+        try {
+          file = this.replay?.rb.lastFile() || undefined;
+        } catch {
+          /* 파일 이름을 못 읽음 */
+        }
+        this.emit({ type: 'replay', state: this.replayState, file });
+        break;
+      }
+      case 'writing_error':
+        this.emit({ type: 'replay', state: this.replayState, error: '리플레이 파일을 쓰지 못했어요.' });
+        break;
+      case 'stop':
+        this.releaseReplay();
+        this.setReplay('off', s.code ? outputErrorText(s.code, s.error) : undefined);
+        this.applyVideoIfIdle();
+        break;
+    }
+  }
+
+  private setReplay(state: OutputState, error?: string) {
+    this.replayState = state;
+    this.emit({ type: 'replay', state, error });
+  }
+
+  private releaseReplay() {
+    const r = this.replay;
+    this.replay = null;
+    if (!r) return;
+    try {
+      this.osn.SimpleReplayBufferFactory.destroy(r.rb);
+      for (const o of [r.rec, r.str]) {
+        const v = o.videoEncoder;
+        const a = o.audioEncoder;
+        if (o === r.rec) this.osn.SimpleRecordingFactory.destroy(o);
+        else this.osn.SimpleStreamingFactory.destroy(o);
+        v?.release?.();
+        a?.release?.();
+      }
+    } catch {
+      /* 정리 실패는 무시 */
+    }
+  }
+
+  // ---------------------------------------------------------------- 가상 카메라
+
+  /** 가상 카메라 켜기: 처음이면 윈도우에 가상 카메라 장치를 설치한다 (관리자 권한 확인 창이 뜬다) */
+  startVirtualCam(): { ok: true } | { ok: false; error: string } {
+    if (!this.ready()) return { ok: false, error: '방송 엔진이 준비되지 않았어요.' };
+    if (this.vcamState === 'live') return { ok: true };
+    const n = this.osn.NodeObs;
+    try {
+      // EVcamInstalledStatus: 0 설치 안 됨, 1 예전 버전, 2 설치됨
+      if (n.OBS_service_isVirtualCamPluginInstalled() !== 2) {
+        n.OBS_service_installVirtualCamPlugin();
+        if (n.OBS_service_isVirtualCamPluginInstalled() !== 2) return { ok: false, error: '가상 카메라 장치를 설치하지 못했어요. 관리자 권한 확인 창에서 [예]를 눌러 주세요.' };
+      }
+      n.OBS_service_startVirtualCam();
+      this.vcamState = 'live';
+      this.emit({ type: 'vcam', state: 'live' });
+      return { ok: true };
+    } catch (e) {
+      this.vcamState = 'off';
+      this.emit({ type: 'vcam', state: 'off', error: e instanceof Error ? e.message : String(e) });
+      return { ok: false, error: e instanceof Error ? e.message : String(e) };
+    }
+  }
+
+  stopVirtualCam() {
+    if (this.vcamState === 'off') return;
+    try {
+      this.osn.NodeObs.OBS_service_stopVirtualCam();
+    } catch {
+      /* 무시 */
+    }
+    this.vcamState = 'off';
+    this.emit({ type: 'vcam', state: 'off' });
   }
 
   // ---------------------------------------------------------------- 성능 수치
@@ -956,9 +1129,12 @@ export class ObsEngine {
     };
     if (this.streamState !== 'off') step('송출 멈추기', () => this.stream?.stop(true));
     if (this.recordingState !== 'off') step('녹화 멈추기', () => this.recording?.stop(true));
+    if (this.replayState !== 'off') step('리플레이 버퍼 멈추기', () => this.replay?.rb.stop(true));
+    if (this.vcamState !== 'off') step('가상 카메라 끄기', () => this.osn.NodeObs.OBS_service_stopVirtualCam());
     step('출력 정리', () => {
       this.releaseStream();
       this.releaseRecording();
+      this.releaseReplay();
     });
     step('미리보기 닫기', () => {
       for (const name of [...this.displays.keys()]) this.hideDisplay(name);

@@ -31,6 +31,10 @@ export type EngineEvent =
   | { type: 'status'; status: EngineStatus }
   | { type: 'stream'; state: OutputState; error?: string }
   | { type: 'recording'; state: OutputState; error?: string; file?: string }
+  /** 리플레이 버퍼: 켜짐/꺼짐, 저장하면 file */
+  | { type: 'replay'; state: OutputState; error?: string; file?: string }
+  /** 가상 카메라 */
+  | { type: 'vcam'; state: OutputState; error?: string }
   | { type: 'stats'; stats: EngineStats }
   /** 오디오 미터: 채널 id → 0~1 */
   | { type: 'levels'; levels: Record<string, number> };
@@ -81,6 +85,37 @@ export interface StreamStart {
   key: string;
   encoder: StreamSettings['encoder'];
   bitrate: number;
+}
+
+/** 녹화·리플레이 버퍼 설정 (설정 › 출력) */
+export interface RecordOptions {
+  encoder: StreamSettings['encoder'];
+  format: 'mp4' | 'mkv' | 'mov' | 'flv';
+  /** high = 높음(파일 보통), higher = 더 높음(파일 큼), lossless = 무손실(파일 아주 큼) */
+  quality: 'high' | 'higher' | 'lossless';
+  /** 비우면 내 동영상\투네이션 스튜디오 */
+  folder: string;
+  /** 0이면 나누지 않음, 아니면 N분마다 새 파일 */
+  splitMinutes: number;
+  /** 리플레이 버퍼: 저장할 길이(초) */
+  replaySeconds: number;
+}
+
+export const DEFAULT_RECORD: Omit<RecordOptions, 'encoder'> = { format: 'mp4', quality: 'high', folder: '', splitMinutes: 0, replaySeconds: 30 };
+
+/** OSN ERecordingQuality: 0 Stream, 1 HighQuality, 2 HigherQuality, 3 Lossless */
+export const RECORD_QUALITY: Record<RecordOptions['quality'], number> = { high: 1, higher: 2, lossless: 3 };
+
+/** 저장된 녹화 설정 다듬기 (잘못된 값은 기본값으로) */
+export function normalizeRecord(v: Partial<RecordOptions> | undefined): Omit<RecordOptions, 'encoder'> {
+  const r = { ...DEFAULT_RECORD, ...(v ?? {}) };
+  return {
+    format: (['mp4', 'mkv', 'mov', 'flv'] as const).includes(r.format) ? r.format : 'mp4',
+    quality: r.quality in RECORD_QUALITY ? r.quality : 'high',
+    folder: typeof r.folder === 'string' ? r.folder : '',
+    splitMinutes: Math.max(0, Math.min(240, Math.round(Number(r.splitMinutes) || 0))),
+    replaySeconds: Math.max(5, Math.min(600, Math.round(Number(r.replaySeconds) || 30))),
+  };
 }
 
 /** 소스 속성 창의 장치·창·모니터 목록 */

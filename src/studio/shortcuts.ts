@@ -3,6 +3,7 @@
 import { useEffect } from 'react';
 import { api } from '../state/app';
 import { toggleDock } from './Dock';
+import { saveReplay } from './engine';
 import { askDeleteSource } from './editor/SourceMenu';
 import { duplicateSource, micChannel, nudgeSource, openSettings, openTransform, selectScene, studioStore, transition, updateChannel } from './store';
 
@@ -19,6 +20,7 @@ export const SHORTCUTS: { keys: string; label: string }[] = [
   { keys: 'Ctrl + K', label: 'AI 에이전트 열기 / 닫기' },
   { keys: 'Ctrl + ,', label: '설정 열기' },
   { keys: 'Ctrl + Shift + L', label: '라이브 하기 / 방송 종료 창 열기' },
+  { keys: 'Ctrl + Shift + S', label: '리플레이 저장 (리플레이 버퍼가 켜져 있을 때)' },
 ];
 
 const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName));
@@ -50,6 +52,10 @@ export function useShortcuts() {
         e.preventDefault();
         if (s.live.state === 'off' || s.live.state === 'live') studioStore.set({ goLiveOpen: true });
         return;
+      }
+      if (ctrl && e.shiftKey && key === 's') {
+        e.preventDefault();
+        return saveReplay();
       }
       if (ctrl && key === 'd' && editor && sel) {
         e.preventDefault();
