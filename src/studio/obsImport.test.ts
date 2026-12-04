@@ -73,6 +73,12 @@ describe('OBS 장면 가져오기', () => {
     expect(JSON.stringify(r)).not.toContain('SECRETHASH123');
     expect(widgetFromUrl('https://toon.at/widget/chatbox/abc')).toBe('toonChat');
     expect(widgetFromUrl('https://example.com/alert')).toBeNull();
+    // 없어진·합쳐진 위젯 주소
+    expect(widgetFromUrl('https://toon.at/widget/roulette/abc')).toBe('toonAlert');
+    expect(widgetFromUrl('https://toon.at/widget/roulette_v2/abc')).toBe('toonGacha');
+    expect(widgetFromUrl('https://toon.at/widget/ticker/abc')).toBe('toonRecent');
+    expect(widgetFromUrl('https://toon.at/widget/luckybox/abc')).toBe('toonLuckybox');
+    expect(widgetFromUrl('https://toon.at/widget/wishlist/abc')).toBe('toonWishlist');
   });
 
   it('칸에 맞춘 항목은 bounds 크기 그대로, 잠금·캡처 대상도 옮긴다', () => {

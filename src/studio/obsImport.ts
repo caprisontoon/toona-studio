@@ -58,15 +58,25 @@ export function widgetFromUrl(url: string): WidgetKind | null {
   if (!/(^|\/\/|\.)toon\.at\//i.test(url) && !/toonation/i.test(url)) return null;
   const u = url.toLowerCase();
   const rules: [RegExp, WidgetKind][] = [
-    [/alert/, 'toonAlert'],
+    // 순서가 중요하다: 더 구체적인 이름을 먼저 본다 (roulette_v2 → 뽑기, 그냥 roulette·video → 통합 알림창)
+    [/roulette_?v2|gacha|draw_?board/, 'toonGacha'],
+    [/alert|roulette|video|media/, 'toonAlert'],
     [/chat/, 'toonChat'],
+    [/qr/, 'toonQr'],
     [/goal/, 'toonGoal'],
-    [/vote|poll/, 'toonVote'],
-    [/roulette/, 'toonRoulette'],
-    [/crew/, 'toonCrew'],
+    [/accum|total|sum/, 'toonTotal'],
+    [/recent|ticker|subtitle|marquee/, 'toonRecent'],
+    [/event/, 'toonEvent'],
+    [/mini/, 'toonMini'],
     [/rank/, 'toonRank'],
-    [/ticker|subtitle|marquee|caption/, 'toonTicker'],
-    [/video|media|youtube/, 'toonVideo'],
+    [/wish/, 'toonWishlist'],
+    [/vote|poll/, 'toonVote'],
+    [/quest|mission/, 'toonQuest'],
+    [/drawing|paint/, 'toonDrawing'],
+    [/lucky/, 'toonLuckybox'],
+    [/play|quiz/, 'toonPlay'],
+    [/wallpaper/, 'toonWallpaper'],
+    [/crew/, 'toonCrew'],
   ];
   return rules.find(([re]) => re.test(u))?.[1] ?? null;
 }

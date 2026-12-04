@@ -18,7 +18,7 @@
 |---|---|---|
 | 편집기 | 미리보기(가로/세로·스튜디오 모드) · 장면 · 소스 · 믹서 | `src/studio/editor/*` |
 | 레이아웃 | 배치 모양 4가지, 요소를 칸에 끌어다 놓기 | `src/studio/LayoutPage.tsx` |
-| 위젯 | 투네이션 위젯 갤러리(카드 + 자세히) · 위젯 설정 창 | `src/studio/widgets/*` |
+| 위젯 | 투네이션 위젯 18종 갤러리(카드 + 자세히) · 위젯 설정 창. 통합 알림창(후원 13종 + 유튜브·치지직·트위치 알림) · 채팅창 · 후원 QR코드 · 후원 목표 · 후원 누적 금액 · 최근 알림 · 이벤트 · 미니후원 · 후원 랭킹 · 위시리스트 · 투표 · 퀘스트 · 그림 후원 · 럭키박스 · 플레이 · 뽑기 후원 · 벽지 · 크루 후원 (노래방은 없어진 서비스라 뺌, 커스텀 사운드는 화면 위젯이 아니라 [웹에서 관리]) | `src/studio/widgets/catalog.ts`, `src/studio/SourceView.tsx` |
 | 소스 추가 · 소스 속성 · 라이브 하기 | 안쪽 창 | `src/studio/windows.tsx` |
 | 설정 | 일반 · 투네이션 연동(로그인) · 송출 · 출력 · 비디오 · 오디오 · 모양 · 업데이트 · 프로그램 정보 | `src/studio/settings/SettingsWindow.tsx` |
 | 오른쪽 도크 | AI 에이전트(Ctrl+K) | `src/studio/Dock.tsx`, `src/studio/AgentPanel.tsx` |

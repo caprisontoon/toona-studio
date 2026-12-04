@@ -6,8 +6,32 @@ import { makeFilter, type FilterType, type SourceFilter } from './filters';
 import { cleanTransform, type SourceTransform } from './transform';
 import { normalizeTransition, type TransitionSettings } from './transitions';
 
-/** 투네이션 위젯 (위젯 메뉴·소스 추가의 [위젯] 탭) */
-export type WidgetKind = 'toonAlert' | 'toonChat' | 'toonGoal' | 'toonVote' | 'toonRoulette' | 'toonCrew' | 'toonRank' | 'toonTicker' | 'toonVideo';
+/**
+ * 투네이션 위젯 (위젯 메뉴·소스 추가의 [위젯] 탭). 투네이션 크리에이터 페이지의 위젯 구성과 같다.
+ * - 통합 알림창 하나가 후원 알림(텍스트·음성·영상·룰렛·위시리스트·투표·퀘스트·그림·기프트·럭키박스·플레이 등)과
+ *   플랫폼 알림(유튜브·치지직·트위치)을 모두 띄운다 → 룰렛·영상 후원은 따로 위젯이 없다.
+ * - 커스텀 사운드는 화면에 보이는 위젯이 아니라 TTS 단어를 소리로 바꾸는 설정이라 소스로 넣지 않는다.
+ * - 노래방은 없어진 서비스라 넣지 않는다.
+ */
+export type WidgetKind =
+  | 'toonAlert'
+  | 'toonChat'
+  | 'toonQr'
+  | 'toonGoal'
+  | 'toonTotal'
+  | 'toonRecent'
+  | 'toonEvent'
+  | 'toonMini'
+  | 'toonRank'
+  | 'toonWishlist'
+  | 'toonVote'
+  | 'toonQuest'
+  | 'toonDrawing'
+  | 'toonLuckybox'
+  | 'toonPlay'
+  | 'toonGacha'
+  | 'toonWallpaper'
+  | 'toonCrew';
 /** 일반 소스 (화면·장치·파일) */
 export type MediaKind = 'game' | 'display' | 'window' | 'webcam' | 'image' | 'media' | 'color' | 'text' | 'browser';
 export type SourceKind = MediaKind | WidgetKind;
@@ -248,31 +272,90 @@ export const KIND_META: Record<SourceKind, KindMeta> = {
   color: { label: '단색', desc: '색으로 채운 판', defaultRect: [0.3, 0.3, 0.4, 0.4] },
   text: { label: '텍스트', desc: '텍스트', defaultRect: [0.03, 0.88, 0.4, 0.08] },
   browser: { label: '브라우저 소스', desc: '웹페이지', defaultRect: [0.25, 0.25, 0.5, 0.5] },
-  toonAlert: { label: '통합 알림창', desc: '후원 알림', widget: true, defaultRect: [0.3, 0.05, 0.4, 0.3] },
-  toonChat: { label: '채팅', desc: '실시간 채팅', widget: true, defaultRect: [0.02, 0.3, 0.24, 0.55] },
+  toonAlert: { label: '통합 알림창', desc: '후원·플랫폼 알림', widget: true, defaultRect: [0.3, 0.05, 0.4, 0.3] },
+  toonChat: { label: '채팅창', desc: '실시간 채팅', widget: true, defaultRect: [0.02, 0.3, 0.24, 0.55] },
+  toonQr: { label: '후원 QR코드', desc: '후원 페이지 QR', widget: true, defaultRect: [0.84, 0.6, 0.14, 0.33] },
   toonGoal: { label: '후원 목표', desc: '진행 막대', widget: true, defaultRect: [0.02, 0.03, 0.22, 0.08] },
+  toonTotal: { label: '후원 누적 금액', desc: '기간 누적 금액', widget: true, defaultRect: [0.02, 0.12, 0.24, 0.07] },
+  toonRecent: { label: '최근 알림', desc: '흐르는 최근 후원', widget: true, defaultRect: [0, 0.93, 1, 0.06] },
+  toonEvent: { label: '이벤트', desc: '후원·알림 목록', widget: true, defaultRect: [0.74, 0.3, 0.24, 0.45] },
+  toonMini: { label: '미니후원', desc: '소액 후원 흘러가기', widget: true, defaultRect: [0, 0.12, 1, 0.5] },
+  toonRank: { label: '후원 랭킹', desc: '후원 금액 순위', widget: true, defaultRect: [0.02, 0.03, 0.2, 0.3] },
+  toonWishlist: { label: '위시리스트', desc: '원하는 선물 목록', widget: true, defaultRect: [0.72, 0.05, 0.26, 0.32] },
   toonVote: { label: '투표', desc: '시청자 투표', widget: true, defaultRect: [0.74, 0.4, 0.24, 0.22] },
-  toonRoulette: { label: '룰렛', desc: '후원 룰렛', widget: true, defaultRect: [0.38, 0.3, 0.24, 0.42] },
-  toonCrew: { label: '크루 후원 순위', desc: '크루 순위', widget: true, defaultRect: [0.76, 0.03, 0.22, 0.35] },
-  toonRank: { label: '후원 순위', desc: '오늘의 후원 순위', widget: true, defaultRect: [0.02, 0.03, 0.2, 0.3] },
-  toonTicker: { label: '후원 자막', desc: '흐르는 후원 자막', widget: true, defaultRect: [0, 0.93, 1, 0.06] },
-  toonVideo: { label: '영상 후원', desc: '영상 후원 재생', widget: true, defaultRect: [0.6, 0.05, 0.36, 0.36] },
+  toonQuest: { label: '퀘스트', desc: '도네이터 요청 수행', widget: true, defaultRect: [0.35, 0.04, 0.3, 0.13] },
+  toonDrawing: { label: '그림 후원', desc: '도네이터 그림', widget: true, defaultRect: [0.33, 0.18, 0.34, 0.56] },
+  toonLuckybox: { label: '럭키박스', desc: '럭키박스 후원', widget: true, defaultRect: [0.36, 0.2, 0.28, 0.32] },
+  toonPlay: { label: '플레이', desc: '퀴즈 후원', widget: true, defaultRect: [0.32, 0.2, 0.36, 0.38] },
+  toonGacha: { label: '뽑기 후원', desc: '뽑기 당첨', widget: true, defaultRect: [0.38, 0.2, 0.24, 0.42] },
+  toonWallpaper: { label: '벽지', desc: '고른 후원 모아 붙이기', widget: true, defaultRect: [0.1, 0.1, 0.8, 0.8] },
+  toonCrew: { label: '크루 후원', desc: '크루 멤버 순위', widget: true, defaultRect: [0.76, 0.03, 0.22, 0.35] },
 };
 
-export const WIDGET_KINDS: WidgetKind[] = ['toonAlert', 'toonChat', 'toonGoal', 'toonVote', 'toonRoulette', 'toonCrew', 'toonRank', 'toonTicker', 'toonVideo'];
+export const WIDGET_KINDS: WidgetKind[] = ['toonAlert', 'toonChat', 'toonQr', 'toonGoal', 'toonTotal', 'toonRecent', 'toonEvent', 'toonMini', 'toonRank', 'toonWishlist', 'toonVote', 'toonQuest', 'toonDrawing', 'toonLuckybox', 'toonPlay', 'toonGacha', 'toonWallpaper', 'toonCrew'];
 export const MEDIA_KINDS: MediaKind[] = ['game', 'display', 'window', 'webcam', 'image', 'media', 'color', 'text', 'browser'];
 export const isWidget = (k: SourceKind): k is WidgetKind => !!KIND_META[k].widget;
 
 export const DEFAULT_WIDGET_SETTINGS: Record<WidgetKind, WidgetOptions> = {
-  toonAlert: { layout: 'above', duration: 5, effect: 'bounce', fontSize: 28, textColor: '#ffffff', highlight: '#ffd84d', tts: true, ttsVoice: '여성 1', minAmount: 1000, sound: '기본 알림음', soundVolume: 70, video: true, videoMax: 60, follow: true, subscribe: true },
-  toonChat: { theme: 'basic', fontSize: 20, lines: 12, hideBots: true, showBadges: true, fadeOut: 0, background: '#000000', bgOpacity: 60 },
-  toonGoal: { title: '오늘의 후원 목표', target: 500000, current: 190000, endDate: '', layout: 'standard', barColor: '#519cff', barBg: '#ffffff33', textColor: '#ffffff', thickness: 48 },
-  toonVote: { showPercent: true, showCount: false, barColor: '#519cff', fontSize: 18 },
-  toonRoulette: { items: '꽝,노래 한 곡,10분 휴식,팔굽혀펴기 10회,한 판 더', price: 3000, spinSeconds: 5, sound: true },
+  toonAlert: {
+    layout: 'above',
+    effect: 'bounce',
+    effectOut: 'fade',
+    textAnim: 'pulse',
+    duration: 5,
+    fontSize: 28,
+    textColor: '#ffffff',
+    highlight: '#18c9ff',
+    template: '{닉네임}님이 {금액}캐시 후원!',
+    minAmount: 1000,
+    tts: true,
+    ttsVoice: '여성 1',
+    sound: '기본 알림음',
+    soundVolume: 70,
+    // 후원 알림 종류
+    alertText: true,
+    alertGame: true,
+    alertSignature: true,
+    alertVoice: true,
+    alertVideo: true,
+    alertRoulette: true,
+    alertWishlist: true,
+    alertVote: true,
+    alertQuest: true,
+    alertDrawing: true,
+    alertGift: true,
+    alertLuckybox: true,
+    alertPlay: true,
+    videoMax: 60,
+    // 플랫폼 알림
+    ytSuperchat: true,
+    ytSponsor: true,
+    chzzkSubscribe: true,
+    chzzkCheese: true,
+    twitchSubscribe: true,
+    twitchFollow: true,
+    twitchBits: true,
+    twitchGiftSub: true,
+    twitchGiftSubCount: true,
+    twitchRaid: true,
+  },
+  toonChat: { source: 'all', style: 'line-box', fontSize: 20, lines: 8, nickColorOn: false, nickColor: '#18c9ff', nickBg: 'dark', fadeOut: 0, hideIcons: false, hiddenNicks: 'Nightbot, MooBot, StreamElements', background: '#000000', bgOpacity: 60, showBadges: true },
+  toonQr: { caption: 'QR로 후원하기', fg: '#000000', bg: '#ffffff', showCaption: true },
+  toonGoal: { title: '오늘의 후원 목표', target: 500000, current: 190000, endDate: '', layout: 'standard', showPercent: true, barColor: '#18c9ff', barBg: '#ffffff', textColor: '#ffffff', thickness: 40, outline: true },
+  toonTotal: { title: '후원누적금액', template: '{금액}원', startDate: '', endDate: '', fontSize: 24, titleColor: '#ffffff', valueColor: '#18c9ff' },
+  toonRecent: { source: 'all', template: '{닉네임}: {금액}원 기부!', count: 5, gap: 10, speed: 2, fontSize: 24, textColor: '#ffffff', nickColor: '#18c9ff', background: '#000000', bgOpacity: 0 },
+  toonEvent: { style: 'line-none', order: 'bottomUp', fontSize: 20, textColor: '#ffffff', nickColorOn: false, nickColor: '#ff0000', lines: 20, fadeOut: 0, hideIcons: false, showDonation: true, showTwitch: true, showYoutube: false, showChzzk: true },
+  toonMini: { style: 'scroll', direction: 'rtl', speed: 2, startPos: 'random', duration: 3, showAmount: false, showNick: false, nickColorOn: false, nickColor: '#ffffff', donorColor: false, minCash: 100, minCashColor: 500, fontSize: 48, textColor: '#ffffff' },
+  toonRank: { style: 'simple', title: '후원랭킹', nameType: 'account', period: 'month', showAmount: true, rows: 5, firstColor: '#ffffff', otherColor: '#ffffff', titleColor: '#ffffff', fontSize: 24 },
+  toonWishlist: { title: '내 위시리스트', items: '그래픽카드, 메인보드, CPU', background: '#808080', opacity: 80, titleColor: '#ffffff', donorColor: '#18c9ff', itemColor: '#18c9ff' },
+  toonVote: { showPercent: true, showCount: true, barColor: '#18c9ff', fontSize: 18 },
+  toonQuest: { style: 'fancy', background: '#000000', bgOpacity: 40, titleColor: '#ffffff', timeColor: '#ffffff', prizeColor: '#ffffff', minCash: 3000, cancelPenalty: 10, failPenaltyCreator: 10, failPenaltyDonor: 10, maxCount: 5, interval: 60, extendTime: true, creatorDecide: true },
+  toonDrawing: { playSeconds: 3, showSeconds: 3, limitOn: true, limitMinutes: 30, minCash: 1000, cashPerL: 100, maxInk: 80 },
+  toonLuckybox: { bgOpacity: 100, nickColor: '#18c9ff', prizeColor: '#ffffff', fontScale: 'normal', minPrize: 5000, loseRate: 10, refundMinutes: '60' },
+  toonPlay: { previewGame: 'initial', bgm: true, bgOpacity: 100, nickColor: '#18c9ff', prizeColor: '#ffffff', fontScale: 'normal', minPrize: 5000, wrongRate: 10, refundMinutes: '60' },
+  toonGacha: { showRemain: true, fontSize: 22, highlight: '#ffd84d' },
+  toonWallpaper: { columns: 4, cardColor: '#fff6b3', cardOpacity: 90, showNick: true },
   toonCrew: { rows: 5, showScore: true, period: 'today' },
-  toonRank: { rows: 5, period: 'today', showAmount: true, title: '오늘의 후원 순위' },
-  toonTicker: { speed: 6, count: 10, fontSize: 22, background: '#000000', bgOpacity: 70 },
-  toonVideo: { maxSeconds: 60, minAmount: 1000, volume: 80, showInfo: true },
 };
 
 /** 소스 행 설명줄 */
@@ -330,7 +413,33 @@ function loadSaved(): Partial<Saved> {
     return {};
   }
 }
-const saved = loadSaved();
+/**
+ * 0.2.7 이하에 있던 위젯 옮기기 (투네이션 위젯 구성에 맞춤):
+ * 후원 자막 → 최근 알림, 룰렛·영상 후원 → 통합 알림창(같은 장면에 이미 있으면 뺀다).
+ */
+export function migrateWidgetSources(scenes: Scene[]): Scene[] {
+  return scenes.map((sc) => {
+    let hasAlert = sc.sources.some((x) => x.kind === 'toonAlert');
+    const sources: StudioSource[] = [];
+    for (const x of sc.sources) {
+      const k = x.kind as string;
+      if (k === 'toonTicker') sources.push({ ...x, kind: 'toonRecent', name: x.name === '후원 자막' ? '최근 알림' : x.name });
+      else if (k === 'toonRoulette' || k === 'toonVideo') {
+        if (hasAlert) continue;
+        hasAlert = true;
+        sources.push({ ...x, kind: 'toonAlert', name: '통합 알림창' });
+      } else if (k in KIND_META) sources.push(x);
+    }
+    return sources.length === sc.sources.length && sources.every((x, i) => x === sc.sources[i]) ? sc : { ...sc, sources };
+  });
+}
+
+const saved = (() => {
+  const v = loadSaved();
+  if (v.scenes) v.scenes = migrateWidgetSources(v.scenes);
+  if (v.collectionData) v.collectionData = Object.fromEntries(Object.entries(v.collectionData).map(([id, d]) => [id, { ...d, scenes: migrateWidgetSources(d.scenes ?? []) }]));
+  return v;
+})();
 
 /** 저장된 배치가 지금 칸 수·요소와 맞는지 (0.1.x의 미니 피드 칸이 남아 있으면 기본 배치로) */
 function validLayout(l: EditorLayout | undefined): l is EditorLayout {
@@ -730,14 +839,18 @@ const VERTICAL_SLOT: Partial<Record<SourceKind, Rect>> = {
   toonGoal: { x: 0.06, y: 0.02, w: 0.88, h: 0.045 },
   webcam: { x: 0.04, y: 0.075, w: 0.92, h: 0.28 },
   toonAlert: { x: 0.06, y: 0.37, w: 0.88, h: 0.15 },
-  toonVideo: { x: 0.04, y: 0.37, w: 0.92, h: 0.2 },
-  toonRoulette: { x: 0.2, y: 0.37, w: 0.6, h: 0.2 },
+  toonQuest: { x: 0.06, y: 0.37, w: 0.88, h: 0.08 },
+  toonLuckybox: { x: 0.15, y: 0.37, w: 0.7, h: 0.18 },
+  toonPlay: { x: 0.1, y: 0.37, w: 0.8, h: 0.2 },
+  toonGacha: { x: 0.2, y: 0.37, w: 0.6, h: 0.2 },
+  toonDrawing: { x: 0.1, y: 0.37, w: 0.8, h: 0.24 },
   toonChat: { x: 0.06, y: 0.54, w: 0.88, h: 0.32 },
   toonRank: { x: 0.06, y: 0.58, w: 0.6, h: 0.22 },
   toonCrew: { x: 0.34, y: 0.58, w: 0.6, h: 0.22 },
   toonVote: { x: 0.1, y: 0.6, w: 0.8, h: 0.16 },
   text: { x: 0.05, y: 0.875, w: 0.9, h: 0.055 },
-  toonTicker: { x: 0, y: 0.95, w: 1, h: 0.035 },
+  toonRecent: { x: 0, y: 0.95, w: 1, h: 0.035 },
+  toonTotal: { x: 0.06, y: 0.07, w: 0.88, h: 0.035 },
 };
 
 /** 세로 화면 위치: 저장된 값이 없으면 종류별 기본 자리, 그것도 없으면 가로 위치를 9:16 화면 안에 맞춘다 */

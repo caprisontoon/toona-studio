@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_DEVICE_CHANNELS, addChannel, bitrateRange, canAddChannel, makeSource, removeChannel, streamReady, studioStore, verticalRect } from './store';
+import { DEFAULT_WIDGET_SETTINGS, KIND_META, MAX_DEVICE_CHANNELS, WIDGET_KINDS, addChannel, bitrateRange, canAddChannel, makeSource, removeChannel, migrateWidgetSources, streamReady, studioStore, verticalRect, type Scene } from './store';
+import { WIDGET_GROUPS, WIDGET_INFO, WIDGET_TABS } from './widgets/catalog';
 
 describe('스튜디오 상태', () => {
   it('세로 화면 위치: 화면 전체 소스는 세로도 꽉 채운다', () => {
@@ -14,7 +15,7 @@ describe('스튜디오 상태', () => {
     expect(verticalRect({ ...makeSource('text'), v })).toBe(v);
   });
   it('세로 화면 자동 배치: 웹캠 · 알림창 · 채팅 · 공지가 서로 겹치지 않는다', () => {
-    const kinds = ['webcam', 'toonAlert', 'toonChat', 'text', 'toonGoal', 'toonTicker'] as const;
+    const kinds = ['webcam', 'toonAlert', 'toonChat', 'text', 'toonGoal', 'toonRecent'] as const;
     const rects = kinds.map((k) => verticalRect(makeSource(k)));
     const overlap = (a: typeof rects[0], b: typeof rects[0]) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
     for (let i = 0; i < rects.length; i++) for (let j = i + 1; j < rects.length; j++) expect(overlap(rects[i], rects[j]), `${kinds[i]} / ${kinds[j]}`).toBe(false);
@@ -95,5 +96,34 @@ describe('장면 컬렉션', () => {
     expect(added).toBe(MAX_DEVICE_CHANNELS - before);
     const mic = studioStore.get().mixer.find((c) => c.kind === 'mic')!;
     expect([mic.volume, mic.muted, mic.device]).toEqual([33, true, '기본 장치']);
+  });
+  it('투네이션 위젯 18종: 모든 종류에 이름·설명·설정·기본값이 있고 묶음에 한 번씩 들어간다 (노래방 없음)', () => {
+    expect(WIDGET_KINDS).toHaveLength(18);
+    expect(WIDGET_KINDS.map((k) => KIND_META[k].label)).not.toContain('노래방');
+    const grouped = WIDGET_GROUPS.flatMap((g) => g.kinds);
+    expect([...grouped].sort()).toEqual([...WIDGET_KINDS].sort());
+    for (const k of WIDGET_KINDS) {
+      expect(KIND_META[k].widget, k).toBe(true);
+      expect(WIDGET_INFO[k].kind).toBe(k);
+      expect(WIDGET_TABS[k].length, k).toBeGreaterThan(0);
+      // 설정 칸의 키는 모두 기본값이 있다 (안내 글 제외)
+      for (const f of WIDGET_TABS[k].flatMap((t) => t.fields)) if (f.type !== 'note') expect(DEFAULT_WIDGET_SETTINGS[k], `${k}.${f.key}`).toHaveProperty(f.key);
+    }
+  });
+  it('예전 위젯 소스 옮기기: 후원 자막 → 최근 알림, 룰렛·영상 후원 → 통합 알림창(이미 있으면 뺌)', () => {
+    const src = (id: string, kind: string, name: string) => ({ ...makeSource('text'), id, kind, name }) as unknown as Scene['sources'][0];
+    const scenes = [
+      { id: 'a', name: 'A', sources: [src('1', 'toonTicker', '후원 자막'), src('2', 'toonRoulette', '룰렛'), src('3', 'toonVideo', '영상 후원'), src('4', 'toonKaraoke', '노래방')] },
+      { id: 'b', name: 'B', sources: [src('5', 'toonAlert', '알림'), src('6', 'toonVideo', '영상 후원')] },
+      { id: 'c', name: 'C', sources: [src('7', 'text', '글자')] },
+    ] as unknown as Scene[];
+    const out = migrateWidgetSources(scenes);
+    expect(out[0].sources.map((x) => [x.kind, x.name])).toEqual([
+      ['toonRecent', '최근 알림'],
+      ['toonAlert', '통합 알림창'],
+    ]);
+    expect(out[1].sources.map((x) => x.kind)).toEqual(['toonAlert']);
+    // 바뀐 게 없는 장면은 그대로
+    expect(out[2]).toBe(scenes[2]);
   });
 });

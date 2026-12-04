@@ -22,5 +22,6 @@
 - 소스 다듬기(`src/studio/transform.ts`, `StudioSource.xf`): x·y·w·h는 회전 전 상자, 회전은 상자 가운데 기준(OBS alignment 0), 자르기는 원본 비율로 저장해 엔진이 픽셀로 바꾼다.
 - 필터(`src/studio/filters.ts`)는 OBS 설정 키·단위 그대로 저장한다 → 엔진에 그대로 넘기고 OBS 장면 가져오기도 그대로 옮긴다.
 - 위젯 설정은 계정 단위(`widgetSettings[kind]`): 같은 종류 위젯 소스는 모두 같은 설정. 지금은 이 PC에 저장, 서버 API가 열리면 계정에 저장.
+- 위젯 종류(`WidgetKind`, 18종)는 투네이션 크리에이터 페이지 위젯 메뉴와 같다 (`src/studio/widgets/catalog.ts`에 설명·설정 칸). 룰렛·영상 후원은 통합 알림창의 알림 종류, 노래방은 없어진 서비스라 넣지 않는다. 종류를 바꾸면 `migrateWidgetSources`(store.ts)로 저장된 장면을 옮긴다.
 - 방송 엔진은 obs-studio-node 0.27.41(Electron 43.7.6용, `electron/obsEngine.ts`). 엔진은 utilityProcess(`engineHost.ts`)에서 돌고 메인은 `engineClient.ts`로 부른다 (OSN을 메인 프로세스에서 직접 부르면 미리보기 닫을 때 멈춤). 화면은 장면 모습을 통째로 보내고 엔진이 차이만 OBS에 반영한다. 위젯·텍스트는 `electron/overlay.ts` 위젯 화면을 브라우저 소스로. 웹(vite)에는 엔진이 없어 송출·녹화는 흉내. Electron 버전을 올리면 OSN도 같이 올린다. 자세히: `docs/studio/방송엔진-OBS.md`
 - 엔진 확인은 윈도우 CI `engine-test` 워크플로(방송 화면 PNG·녹화 MP4를 아티팩트로 남김).
