@@ -13,7 +13,8 @@ import { Confirm, Toggle } from '../../components/ui';
 import { SBtn, Seg, Tag, inputCls } from '../parts';
 import { ChildWindow } from '../Window';
 import { SHORTCUTS } from '../shortcuts';
-import { LAYOUTS, bitrateRange, studioStore, updateChannel, type SettingsTab, type StreamSettings } from '../store';
+import { CHANNEL_META, LAYOUTS, bitrateRange, studioStore, type SettingsTab, type StreamSettings } from '../store';
+import { ChannelDeviceSelect } from '../ChannelWindow';
 import { engineStore, hasEngine, setPreviewMode, useDevices, useEngineNotice } from '../engine';
 import { ENCODER_LABEL, pickEncoder } from '../engineSpec';
 import { canRememberKey, forgetStreamKey, setRememberKey, streamKeyStore } from '../streamKey';
@@ -474,51 +475,17 @@ function EngineRow() {
 
 // ------------------------------------------------------------------ 오디오
 
-const DEVICES: Record<string, string[]> = {
-  desktop: ['스피커 (Realtek)', '헤드셋 (USB Audio)', 'HDMI 출력'],
-  mic: ['USB 마이크 (Yeti)', '헤드셋 마이크 (USB Audio)', '마이크 배열 (Realtek)'],
-  game: ['League of Legends', '전체 데스크톱 소리'],
-  alert: ['투네이션 위젯'],
-};
-
 function Audio() {
   const mixer = useStore(studioStore, (x) => x.mixer);
-  const inputs = useDevices('audio_in');
-  const outputs = useDevices('audio_out');
-  const real = inputs !== null;
+  const real = useDevices('audio_in') !== null;
   return (
     <div>
-      {mixer.map((c) => {
-        const list = c.kind === 'mic' ? inputs : c.kind === 'desktop' ? outputs : null;
-        return (
-          <Row key={c.id} label={c.name} desc={c.kind === 'mic' ? '마이크 장치' : c.kind === 'desktop' ? '들리는 소리 장치' : undefined}>
-            {list ? (
-              <select
-                aria-label={`${c.name} 장치`}
-                value={c.deviceId ?? 'default'}
-                onChange={(e) => updateChannel(c.id, { deviceId: e.target.value, device: e.target.value === 'default' ? '기본 장치' : (list.find((x) => x.value === e.target.value)?.label ?? e.target.value) })}
-                className={`${inputCls} w-64`}
-              >
-                <option value="default">기본 장치</option>
-                {list.map((d) => (
-                  <option key={d.value} value={d.value}>
-                    {d.label}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <select aria-label={`${c.name} 장치`} value={c.device} onChange={(e) => updateChannel(c.id, { device: e.target.value })} className={`${inputCls} w-64`}>
-                {Array.from(new Set([c.device, ...(DEVICES[c.kind] ?? [])])).map((d) => (
-                  <option key={d} value={d}>
-                    {d}
-                  </option>
-                ))}
-              </select>
-            )}
-          </Row>
-        );
-      })}
-      <Note>{real ? '이 PC의 실제 장치예요. 기본 장치는 윈도우 소리 설정을 따라가요.' : '방송 엔진이 켜지면 이 PC의 실제 장치가 보여요. 지금 목록은 예시예요.'}</Note>
+      {mixer.map((c) => (
+        <Row key={c.id} label={c.name} desc={CHANNEL_META[c.kind].desc}>
+          <ChannelDeviceSelect c={c} className="w-64" />
+        </Row>
+      ))}
+      <Note>{real ? '이 PC의 실제 장치예요. 기본 장치는 윈도우 소리 설정을 따라가요. 오디오 소스는 믹서의 [+]로 더 넣을 수 있어요.' : '방송 엔진이 켜지면 이 PC의 실제 장치가 보여요. 지금 목록은 예시예요.'}</Note>
     </div>
   );
 }

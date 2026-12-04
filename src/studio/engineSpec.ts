@@ -1,7 +1,7 @@
 // 방송 엔진(OBS, obs-studio-node)과 화면이 주고받는 모양, 그리고 "우리 소스 → OBS 소스" 바꾸는 규칙.
 // 화면(렌더러)과 메인 프로세스(electron/obsEngine.ts)가 같이 쓴다. 순수 함수만 두어 리눅스에서도 시험한다.
 import type { AudioChannel, MediaKind, SourceKind, StreamSettings } from './store';
-import type { SourceFilter } from './filters';
+import { hexToObsColor, type SourceFilter } from './filters';
 import { normRotation, type SourceTransform } from './transform';
 
 /** OBS 캔버스(기준 화면) 크기. 우리 좌표(0~1)를 이 크기에 곱한다. 송출 크기는 따로 줄인다 */
@@ -102,12 +102,13 @@ export const obsInputName = (sourceId: string) => `toona-src:${sourceId}`;
 // ------------------------------------------------------------------ 소스 → OBS 입력
 
 /** 장치 목록을 받을 수 있는 것: 소스 종류 + 마이크(audio_in)·스피커(audio_out) */
-export type DeviceKind = MediaKind | 'audio_in' | 'audio_out';
+export type DeviceKind = MediaKind | 'audio_in' | 'audio_out' | 'audio_app';
 
 /** 장치를 고르는 소스: OBS 입력 종류와 설정 키 */
 export const DEVICE_INPUT: Partial<Record<DeviceKind, { type: string; key: string }>> = {
   audio_in: { type: 'wasapi_input_capture', key: 'device_id' },
   audio_out: { type: 'wasapi_output_capture', key: 'device_id' },
+  audio_app: { type: 'wasapi_process_output_capture', key: 'window' },
   webcam: { type: 'dshow_input', key: 'video_device_id' },
   display: { type: 'monitor_capture', key: 'monitor_id' },
   window: { type: 'window_capture', key: 'window' },
@@ -156,6 +157,15 @@ export function planInput(src: EngineSource, overlayBase: string): InputPlan {
       return { type: 'game_capture', settings: !device || device === GAME_ANY ? { capture_mode: GAME_ANY } : { capture_mode: 'window', window: device }, fit: 'fit' };
     case 'image':
       return { type: 'image_source', settings: typeof o.file === 'string' && o.file ? { file: o.file } : {}, fit: 'fit' };
+    case 'media':
+      // 동영상·음악 파일: 반복 재생, 보일 때마다 처음부터. 소리는 OBS가 방송에 섞는다
+      return {
+        type: 'ffmpeg_source',
+        settings: typeof o.file === 'string' && o.file ? { is_local_file: true, local_file: o.file, looping: o.loop !== false, restart_on_activate: o.restart !== false, close_when_inactive: false, hw_decode: true } : { is_local_file: true },
+        fit: 'fit',
+      };
+    case 'color':
+      return { type: 'color_source_v3', settings: { color: hexToObsColor(typeof o.color === 'string' ? o.color : '#1f2937'), width: w, height: h }, fit: 'exact' };
     case 'browser':
       return { type: 'browser_source', settings: { url: String(o.url ?? 'about:blank'), width: Number(o.width ?? w), height: Number(o.height ?? h), reroute_audio: true }, fit: 'fit' };
     default:

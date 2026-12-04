@@ -8,7 +8,7 @@ import { cleanTransform, type SourceTransform } from './transform';
 /** 투네이션 위젯 (위젯 메뉴·소스 추가의 [위젯] 탭) */
 export type WidgetKind = 'toonAlert' | 'toonChat' | 'toonGoal' | 'toonVote' | 'toonRoulette' | 'toonCrew' | 'toonRank' | 'toonTicker' | 'toonVideo';
 /** 일반 소스 (화면·장치·파일) */
-export type MediaKind = 'game' | 'display' | 'window' | 'webcam' | 'image' | 'text' | 'browser';
+export type MediaKind = 'game' | 'display' | 'window' | 'webcam' | 'image' | 'media' | 'color' | 'text' | 'browser';
 export type SourceKind = MediaKind | WidgetKind;
 
 export interface Rect {
@@ -98,14 +98,23 @@ export interface AgentMessage {
   undoable?: boolean;
 }
 
+/**
+ * 믹서 채널 종류
+ * - mic / desktop: 기본 마이크 · 데스크톱 소리 (지울 수 없음)
+ * - input / output: 다른 마이크·입력 장치 / 다른 스피커·출력 장치
+ * - app: 프로그램 하나의 소리만 (게임·음악 앱 등, 윈도우 10 2004 이상)
+ * - alert: 투네이션 위젯 소리 (알림음·TTS·영상 후원) 크기
+ */
+export type ChannelKind = 'mic' | 'desktop' | 'input' | 'output' | 'app' | 'alert';
+
 export interface AudioChannel {
   id: string;
   name: string;
   /** 장치 이름 (화면에 보이는 값) */
   device: string;
-  /** 방송 엔진의 장치 id (없으면 기본 장치) */
+  /** 방송 엔진의 장치 id (없으면 기본 장치). 프로그램 소리는 OBS 창 값(제목:클래스:실행 파일) */
   deviceId?: string;
-  kind: 'mic' | 'desktop' | 'game' | 'alert';
+  kind: ChannelKind;
   volume: number;
   muted: boolean;
   /** 소리 필터 (잡음 제거·노이즈 게이트·컴프레서 등) */
@@ -176,6 +185,8 @@ export interface StudioState {
   filterEditor: FilterTarget | null;
   /** 변형 편집 창 (소스 id) */
   transformEditor: string | null;
+  /** 오디오 채널 설정 창 (채널 id) */
+  channelEditor: string | null;
   goLiveOpen: boolean;
   /** 소스 오른쪽 클릭 메뉴 (화면 좌표) */
   contextMenu: { x: number; y: number; sourceId: string } | null;
@@ -211,6 +222,8 @@ export const KIND_META: Record<SourceKind, KindMeta> = {
   window: { label: '창 캡처', desc: 'Chrome', defaultRect: [0.1, 0.1, 0.8, 0.8] },
   webcam: { label: '웹캠', desc: 'HD Webcam C920', defaultRect: [0.74, 0.66, 0.24, 0.3] },
   image: { label: '이미지', desc: '대기화면.png', defaultRect: [0.35, 0.35, 0.3, 0.3] },
+  media: { label: '미디어', desc: '동영상·음악 파일', defaultRect: [0.25, 0.25, 0.5, 0.5] },
+  color: { label: '단색', desc: '색으로 채운 판', defaultRect: [0.3, 0.3, 0.4, 0.4] },
   text: { label: '텍스트', desc: '텍스트', defaultRect: [0.03, 0.88, 0.4, 0.08] },
   browser: { label: '브라우저 소스', desc: '웹페이지', defaultRect: [0.25, 0.25, 0.5, 0.5] },
   toonAlert: { label: '통합 알림창', desc: '후원 알림', widget: true, defaultRect: [0.3, 0.05, 0.4, 0.3] },
@@ -225,7 +238,7 @@ export const KIND_META: Record<SourceKind, KindMeta> = {
 };
 
 export const WIDGET_KINDS: WidgetKind[] = ['toonAlert', 'toonChat', 'toonGoal', 'toonVote', 'toonRoulette', 'toonCrew', 'toonRank', 'toonTicker', 'toonVideo'];
-export const MEDIA_KINDS: MediaKind[] = ['game', 'display', 'window', 'webcam', 'image', 'text', 'browser'];
+export const MEDIA_KINDS: MediaKind[] = ['game', 'display', 'window', 'webcam', 'image', 'media', 'color', 'text', 'browser'];
 export const isWidget = (k: SourceKind): k is WidgetKind => !!KIND_META[k].widget;
 
 export const DEFAULT_WIDGET_SETTINGS: Record<WidgetKind, WidgetOptions> = {
@@ -241,11 +254,14 @@ export const DEFAULT_WIDGET_SETTINGS: Record<WidgetKind, WidgetOptions> = {
 };
 
 /** 소스 행 설명줄 */
-export const sourceDesc = (s: StudioSource) => (isWidget(s.kind) ? '위젯 · 자동 연결' : s.kind === 'text' ? String(s.options?.text ?? '텍스트') : KIND_META[s.kind].desc);
+export const sourceDesc = (s: StudioSource) =>
+  isWidget(s.kind) ? '위젯 · 자동 연결' : s.kind === 'text' ? String(s.options?.text ?? '텍스트') : s.kind === 'color' ? String(s.options?.color ?? '') : s.options?.target ? String(s.options.target) : KIND_META[s.kind].desc;
 
 export const DEFAULT_OPTIONS: Partial<Record<MediaKind, Record<string, string | number | boolean>>> = {
   text: { text: '오늘도 와 주셔서 감사합니다!', fontSize: 44, color: '#ffffff' },
   browser: { url: 'https://toon.at', width: 800, height: 600 },
+  media: { loop: true, restart: true },
+  color: { color: '#1f2937' },
 };
 
 export function makeSource(kind: SourceKind, rect?: Partial<Rect>): StudioSource {
@@ -334,7 +350,7 @@ export const studioStore = createStore<StudioState>({
   live: { state: 'off' },
   recording: null,
   stats: { fps: 0, kbps: 0, cpu: 0, dropped: 0 },
-  mixer: saved.mixer ?? [
+  mixer: migrateMixer(saved.mixer) ?? [
     { id: 'desktop', name: '데스크톱 소리', device: '스피커 (Realtek)', kind: 'desktop', volume: 64, muted: false },
     { id: 'mic', name: '마이크', device: 'USB 마이크 (Yeti)', kind: 'mic', volume: 80, muted: false },
   ],
@@ -363,6 +379,7 @@ export const studioStore = createStore<StudioState>({
   sourceEditor: null,
   filterEditor: null,
   transformEditor: null,
+  channelEditor: null,
   goLiveOpen: false,
   contextMenu: null,
   renamingSourceId: null,
@@ -603,18 +620,46 @@ export function updateChannel(id: string, patch: Partial<AudioChannel>) {
   studioStore.set((s) => ({ mixer: s.mixer.map((c) => (c.id === id ? { ...c, ...patch } : c)) }));
 }
 
-const EXTRA_CHANNELS: Omit<AudioChannel, 'id'>[] = [
-  { name: '게임 소리', device: 'League of Legends', kind: 'game', volume: 50, muted: false },
-  { name: '알림 소리', device: '투네이션 위젯', kind: 'alert', volume: 70, muted: false },
-];
-/** 오디오 소스 추가 (목업): 게임 소리 → 알림 소리 순서로 하나씩 */
-export function addChannel() {
+export type ExtraChannelKind = 'input' | 'output' | 'app' | 'alert';
+export const CHANNEL_META: Record<ChannelKind, { label: string; desc: string; device: string }> = {
+  mic: { label: '마이크', desc: '기본 마이크', device: '기본 장치' },
+  desktop: { label: '데스크톱 소리', desc: '이 PC에서 들리는 소리 전체', device: '기본 장치' },
+  input: { label: '마이크·입력 장치', desc: '다른 마이크, 오디오 인터페이스, 캡처보드 소리', device: '장치를 골라 주세요' },
+  output: { label: '스피커·출력 장치', desc: '다른 스피커·헤드셋으로 나오는 소리', device: '장치를 골라 주세요' },
+  app: { label: '프로그램 소리', desc: '게임·음악 앱 같은 프로그램 하나의 소리만', device: '프로그램을 골라 주세요' },
+  alert: { label: '위젯 소리', desc: '투네이션 알림음·TTS·영상 후원 소리 크기', device: '투네이션 위젯' },
+};
+/** 마이크·데스크톱 소리 말고 더 넣을 수 있는 장치 채널 수 (OBS 오디오 출력 칸) */
+export const MAX_DEVICE_CHANNELS = 6;
+const deviceChannels = (s: StudioState) => s.mixer.filter((c) => c.kind === 'input' || c.kind === 'output' || c.kind === 'app').length;
+export const canAddChannel = (kind: ExtraChannelKind, s = studioStore.get()) => (kind === 'alert' ? !s.mixer.some((c) => c.kind === 'alert') : deviceChannels(s) < MAX_DEVICE_CHANNELS);
+
+/** 오디오 소스 추가. 이름은 종류 이름 (같은 종류가 있으면 번호) */
+export function addChannel(kind: ExtraChannelKind): AudioChannel | null {
   const s = studioStore.get();
-  const next = EXTRA_CHANNELS.find((c) => !s.mixer.some((m) => m.kind === c.kind));
-  if (next) studioStore.set({ mixer: [...s.mixer, { ...next, id: sid('ch') }] });
-  return !!next;
+  if (!canAddChannel(kind, s)) return null;
+  const meta = CHANNEL_META[kind];
+  const same = s.mixer.filter((c) => c.kind === kind).length;
+  const ch: AudioChannel = { id: sid('ch'), name: same ? `${meta.label} ${same + 1}` : meta.label, device: meta.device, kind, volume: kind === 'alert' ? 70 : 80, muted: false };
+  studioStore.set({ mixer: [...s.mixer, ch] });
+  return ch;
 }
-export const canAddChannel = (s: StudioState) => EXTRA_CHANNELS.some((c) => !s.mixer.some((m) => m.kind === c.kind));
+/** 오디오 소스 지우기 (마이크·데스크톱 소리는 지우지 않는다) */
+export function removeChannel(id: string) {
+  studioStore.set((s) => ({ mixer: s.mixer.filter((c) => c.id !== id || c.kind === 'mic' || c.kind === 'desktop'), channelEditor: s.channelEditor === id ? null : s.channelEditor }));
+}
+export const openChannel = (id: string) => studioStore.set({ channelEditor: id });
+
+/** 예전(0.2.4 이하) 목업 채널 옮기기: 게임 소리 → 프로그램 소리(아직 안 고름), 알림 소리 → 위젯 소리 */
+function migrateMixer(list: AudioChannel[] | undefined): AudioChannel[] | undefined {
+  if (!list) return undefined;
+  return list.map((c) => {
+    const k = c.kind as string;
+    if (k === 'game') return { ...c, kind: 'app', device: CHANNEL_META.app.device, deviceId: undefined };
+    if (k === 'alert' && c.name === '알림 소리') return { ...c, name: CHANNEL_META.alert.label };
+    return c;
+  });
+}
 
 export const micChannel = (s = studioStore.get()) => s.mixer.find((c) => c.kind === 'mic') ?? s.mixer[0];
 

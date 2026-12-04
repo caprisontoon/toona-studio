@@ -14,6 +14,28 @@ import type { EngineEvent, EngineSnapshot, OverlayState } from '../src/studio/en
 
 const out = path.resolve(process.env.TOONA_SMOKE_OUT ?? 'smoke-out');
 fs.mkdirSync(out, { recursive: true });
+
+/** 미디어 소스 시험용 소리 파일: 1초짜리 440Hz WAV (16비트 모노 22.05kHz) */
+const wavFile = path.join(out, 'tone.wav');
+{
+  const rate = 22050;
+  const n = rate;
+  const buf = Buffer.alloc(44 + n * 2);
+  buf.write('RIFF', 0);
+  buf.writeUInt32LE(36 + n * 2, 4);
+  buf.write('WAVEfmt ', 8);
+  buf.writeUInt32LE(16, 16);
+  buf.writeUInt16LE(1, 20);
+  buf.writeUInt16LE(1, 22);
+  buf.writeUInt32LE(rate, 24);
+  buf.writeUInt32LE(rate * 2, 28);
+  buf.writeUInt16LE(2, 32);
+  buf.writeUInt16LE(16, 34);
+  buf.write('data', 36);
+  buf.writeUInt32LE(n * 2, 40);
+  for (let i = 0; i < n; i++) buf.writeInt16LE(Math.round(Math.sin((2 * Math.PI * 440 * i) / rate) * 8000), 44 + i * 2);
+  fs.writeFileSync(wavFile, buf);
+}
 const log = (...a: unknown[]) => {
   const line = a.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join(' ');
   console.log(line);
@@ -132,6 +154,9 @@ app.whenReady().then(async () => {
           },
           // 다듬기: 90° 회전 + 좌우 뒤집기 + 왼쪽 30% 자르기
           { id: 'img2', kind: 'image', visible: true, x: 0.42, y: 0.4, w: 0.2, h: 0.36, options: { file: path.resolve('build/icon.png') }, xf: { rotation: 90, flipH: true, crop: { l: 0.3, t: 0, r: 0, b: 0 } } },
+          // 단색 판(왼쪽 아래)과 미디어(시험용 소리 파일, 반복 재생)
+          { id: 'col', kind: 'color', visible: true, x: 0.02, y: 0.55, w: 0.15, h: 0.2, options: { color: '#ff3366' } },
+          { id: 'med', kind: 'media', visible: true, x: 0.2, y: 0.55, w: 0.1, h: 0.1, options: { file: wavFile, loop: true, restart: true } },
           { id: 'dsp', kind: 'display', visible: true, x: 0, y: 0, w: 1, h: 1 },
         ],
       },
@@ -142,6 +167,10 @@ app.whenReady().then(async () => {
     selectedSourceId: 'img',
     mixer: [
       { id: 'desktop', kind: 'desktop', volume: 60, muted: false },
+      // 추가 채널: 다른 입력 장치(기본 장치), 프로그램 소리(아직 안 고름 → 만들지 않음), 위젯 소리 50%
+      { id: 'in2', kind: 'input', volume: 70, muted: false },
+      { id: 'app1', kind: 'app', volume: 70, muted: false },
+      { id: 'wsnd', kind: 'alert', volume: 50, muted: false },
       { id: 'mic', kind: 'mic', volume: 80, muted: true, filters: [{ id: 'ns', type: 'noiseSuppress', enabled: true, settings: {} }, { id: 'ng', type: 'noiseGate', enabled: true, settings: {} }, { id: 'cp', type: 'compressor', enabled: true, settings: {} }] },
     ],
   };
@@ -155,6 +184,20 @@ app.whenReady().then(async () => {
   const names = (k: string) => (fr[k] ?? []).map(([n]) => n.split(':').pop());
   check(names('smoke/img').join(',') === 'fc,fk' && fr['smoke/img']?.[1]?.[1] === false, '소스 필터 (색 보정 + 꺼진 크로마키)');
   check(names('audio/mic').join(',') === 'ns,ng,cp', '마이크 필터 (잡음 제거·노이즈 게이트·컴프레서)');
+
+  // 새 소스 종류: 단색(칸 크기 그대로) · 미디어(ffmpeg)
+  const col = await engine.itemReport('smoke', 'col');
+  check(!!col && col.type === 'color_source_v3' && col.size.w === Math.round(0.15 * 1920) && col.size.h === Math.round(0.2 * 1080), `단색 소스 ${JSON.stringify(col?.size)}`);
+  const med = await engine.itemReport('smoke', 'med');
+  check(!!med && med.type === 'ffmpeg_source', `미디어 소스 ${med?.type}`);
+  // 오디오 채널: 추가 입력은 빈 출력 칸(2)에, 고르지 않은 프로그램 소리는 만들지 않음, 위젯 소리 50% → 위젯 브라우저 소스 배율 0.25
+  const ar = await engine.audioReport();
+  log('오디오', ar);
+  check(ar.in2?.type === 'wasapi_input_capture' && ar.in2.channel === 2 && ar.in2.deviceId === 'default', '추가 입력 장치 채널 (OBS 출력 칸 2)');
+  check(!ar.app1, '프로그램을 안 고른 프로그램 소리는 만들지 않음');
+  const g = await engine.itemReport('smoke', 'g1');
+  check(!!g && Math.abs(g.volume - 0.25) < 0.01, `위젯 소리 크기 ${g?.volume}`);
+  log('프로그램 소리 목록', (await engine.listDevices('audio_app')).items.slice(0, 5));
 
   // 다듬기: 회전·뒤집기·자르기·가운데 기준 위치 (자르기는 원본 크기를 알아야 해서 1초 뒤 다시 맞춘다)
   await sleep(1500);
@@ -186,11 +229,18 @@ app.whenReady().then(async () => {
 
   // 필터 순서 바꾸기 · 하나 빼기
   const img = snap.scenes[0].sources[2];
-  const micCh = snap.mixer[1];
-  engine.sync({ ...snap, scenes: [{ ...snap.scenes[0], sources: snap.scenes[0].sources.map((x) => (x === img ? { ...img, filters: [img.filters![1], img.filters![0]] } : x)) }, snap.scenes[1]], mixer: [snap.mixer[0], { ...micCh, filters: micCh.filters!.slice(1) }] });
+  engine.sync({
+    ...snap,
+    scenes: [{ ...snap.scenes[0], sources: snap.scenes[0].sources.map((x) => (x === img ? { ...img, filters: [img.filters![1], img.filters![0]] } : x)) }, snap.scenes[1]],
+    mixer: snap.mixer.map((c) => (c.id === 'mic' ? { ...c, filters: c.filters!.slice(1) } : c)),
+  });
   await sleep(500);
   const fr2 = await engine.filterReport();
   check(names2(fr2, 'smoke/img') === 'fk,fc' && names2(fr2, 'audio/mic') === 'ng,cp', `필터 순서·삭제 반영 ${JSON.stringify(fr2)}`);
+  // 오디오 채널 지우기
+  engine.sync({ ...snap, mixer: snap.mixer.filter((c) => c.id !== 'in2') });
+  await sleep(300);
+  check(!(await engine.audioReport()).in2, '오디오 채널 지우기');
   engine.sync(snap);
 
   for (const k of ['display', 'webcam', 'window', 'audio_in', 'audio_out'] as const) log('장치', k, (await engine.listDevices(k)).items.slice(0, 5));

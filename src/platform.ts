@@ -108,6 +108,7 @@ export interface DesktopBridge {
     /** OBS 미리보기를 이 자리에 (null이면 숨김) */
     display(name: 'main' | 'edit', rect: DisplayRect | null, dark: boolean): void;
     pickImage(): Promise<string | null>;
+    pickMedia(): Promise<string | null>;
     showFile(file: string): void;
     onEvent(cb: (ev: EngineEvent) => void): () => void;
   };

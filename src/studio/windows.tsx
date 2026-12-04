@@ -3,6 +3,7 @@ import { Radio, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
 import { useStore } from '../state/store';
 import { api } from '../state/app';
+import { Toggle } from '../components/ui';
 import { SBtn, Seg, Tag, inputCls, RangeField } from './parts';
 import { SourceView } from './SourceView';
 import { ChildWindow } from './Window';
@@ -70,6 +71,7 @@ const CAPTURE: Partial<Record<SourceKind, { label: string; options: string[] }>>
   window: { label: '캡처할 창', options: ['Chrome', 'Discord', '카카오톡', 'Spotify'] },
   webcam: { label: '카메라', options: ['HD Webcam C920', 'OBS 가상 카메라', '내장 카메라'] },
   image: { label: '이미지 파일', options: ['대기화면.png', '배경.jpg', '로고.png'] },
+  media: { label: '동영상·음악 파일', options: ['대기 영상.mp4', '오프닝.mp4', '배경 음악.mp3'] },
 };
 
 export function SourceEditor({ id }: { id: string }) {
@@ -114,7 +116,7 @@ export function SourceEditor({ id }: { id: string }) {
             <span className="block text-caption text-text-secondary mb-1">소스 이름</span>
             <input aria-label="소스 이름" value={src.name} onChange={(e) => updateSource(src.id, { name: e.target.value })} className={inputCls} />
           </label>
-          {cap && src.kind === 'image' && hasEngine && (
+          {cap && (src.kind === 'image' || src.kind === 'media') && hasEngine && (
             <div>
               <span className="block text-caption text-text-secondary mb-1">{cap.label}</span>
               <div className="flex items-center gap-2">
@@ -122,7 +124,7 @@ export function SourceEditor({ id }: { id: string }) {
                 <SBtn
                   variant="secondary"
                   onClick={() =>
-                    void desktop?.engine.pickImage().then((file) => {
+                    void (src.kind === 'media' ? desktop?.engine.pickMedia() : desktop?.engine.pickImage())?.then((file) => {
                       if (file) updateSource(src.id, { options: { ...o, file, target: file.split(/[\\/]/).pop() ?? file } });
                     })
                   }
@@ -151,7 +153,7 @@ export function SourceEditor({ id }: { id: string }) {
               {real.length === 0 && <span className="block mt-1 text-micro text-text-tertiary">찾은 항목이 없어요. 장치를 연결하거나 프로그램을 켠 뒤 창을 다시 열어 주세요.</span>}
             </label>
           )}
-          {cap && !real && !(src.kind === 'image' && hasEngine) && (
+          {cap && !real && !((src.kind === 'image' || src.kind === 'media') && hasEngine) && (
             <label className="block">
               <span className="block text-caption text-text-secondary mb-1">{cap.label}</span>
               <select aria-label={cap.label} value={capValue} onChange={(e) => setOpt('target', e.target.value)} className={inputCls}>
@@ -174,6 +176,20 @@ export function SourceEditor({ id }: { id: string }) {
                 <input type="color" aria-label="글자 색" value={String(o.color ?? '#ffffff')} onChange={(e) => setOpt('color', e.target.value)} className="w-10 h-8 rounded-control border border-line bg-surface-raised p-1" />
               </label>
             </>
+          )}
+          {src.kind === 'media' && (
+            <div className="space-y-2">
+              <Check label="반복 재생" desc="끝나면 처음부터 다시 틀어요" on={o.loop !== false} onChange={(v) => setOpt('loop', v)} />
+              <Check label="보일 때마다 처음부터" desc="장면을 바꿔 다시 보이면 처음부터 틀어요" on={o.restart !== false} onChange={(v) => setOpt('restart', v)} />
+              <p className="text-micro text-text-tertiary">파일의 소리는 방송에 같이 나가요. 소리 크기는 파일 자체 크기를 따라요.</p>
+            </div>
+          )}
+          {src.kind === 'color' && (
+            <label className="flex items-center gap-3">
+              <span className="text-caption text-text-secondary">색</span>
+              <input type="color" aria-label="색" value={typeof o.color === 'string' ? o.color : '#1f2937'} onChange={(e) => setOpt('color', e.target.value)} className="w-12 h-9 rounded-control border border-line bg-surface-raised p-1" />
+              <span className="font-num text-caption text-text-tertiary">{String(o.color ?? '')}</span>
+            </label>
           )}
           {src.kind === 'browser' && (
             <>
@@ -348,5 +364,17 @@ export function ConfirmCloseWindow({ onClose, onQuit }: { onClose: () => void; o
     >
       <div className="p-5 text-body text-text">프로그램을 닫으면 방송이 끝나요. 방송을 끝내고 닫을까요?</div>
     </ChildWindow>
+  );
+}
+
+function Check({ label, desc, on, onChange }: { label: string; desc?: string; on: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <div className="flex items-center gap-3">
+      <span className="flex-1">
+        <span className="block text-body text-text">{label}</span>
+        {desc && <span className="block text-micro text-text-tertiary">{desc}</span>}
+      </span>
+      <Toggle on={on} onChange={onChange} label={label} />
+    </div>
   );
 }

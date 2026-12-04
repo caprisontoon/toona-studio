@@ -248,6 +248,14 @@ ipcMain.handle('engine:pickImage', async () => {
   const r = await dialog.showOpenDialog(main!, { title: '이미지 고르기', properties: ['openFile'], filters: [{ name: '이미지', extensions: ['png', 'jpg', 'jpeg', 'gif', 'bmp', 'webp'] }] });
   return r.canceled ? null : (r.filePaths[0] ?? null);
 });
+ipcMain.handle('engine:pickMedia', async () => {
+  const r = await dialog.showOpenDialog(main!, {
+    title: '동영상·음악 파일 고르기',
+    properties: ['openFile'],
+    filters: [{ name: '동영상·음악', extensions: ['mp4', 'mkv', 'mov', 'webm', 'avi', 'flv', 'ts', 'gif', 'mp3', 'wav', 'ogg', 'm4a', 'aac', 'flac'] }],
+  });
+  return r.canceled ? null : (r.filePaths[0] ?? null);
+});
 ipcMain.on('engine:showFile', (_e, file: string) => {
   if (typeof file === 'string' && file && fs.existsSync(file)) shell.showItemInFolder(file);
 });

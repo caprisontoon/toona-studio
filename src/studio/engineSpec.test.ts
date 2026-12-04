@@ -49,6 +49,14 @@ describe('소스 → OBS 입력', () => {
     expect(tr.position).toEqual({ x: 672, y: 351 });
   });
 
+  it('미디어는 ffmpeg 파일 재생(반복·처음부터), 단색은 칸 크기 그대로', () => {
+    const m = planInput(src('media', { options: { file: 'C:/a.mp4', loop: false } }), base);
+    expect(m).toMatchObject({ type: 'ffmpeg_source', fit: 'fit', settings: { is_local_file: true, local_file: 'C:/a.mp4', looping: false, restart_on_activate: true } });
+    expect(planInput(src('media'), base).settings).toEqual({ is_local_file: true });
+    const c = planInput(src('color', { options: { color: '#ff0000' } }), base);
+    expect(c).toEqual({ type: 'color_source_v3', fit: 'exact', settings: { color: 0xff0000ff, width: 960, height: 270 } });
+  });
+
   it('OBS 이름은 id로 만들어 겹치지 않는다', () => {
     expect(obsInputName('abc')).toBe('toona-src:abc');
     expect(overlayUrl(base, 'a b')).toBe(`${base}#/overlay?source=a%20b`);

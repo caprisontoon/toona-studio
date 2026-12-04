@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bitrateRange, makeSource, streamReady, verticalRect } from './store';
+import { MAX_DEVICE_CHANNELS, addChannel, bitrateRange, canAddChannel, makeSource, removeChannel, streamReady, studioStore, verticalRect } from './store';
 
 describe('스튜디오 상태', () => {
   it('세로 화면 위치: 화면 전체 소스는 세로도 꽉 채운다', () => {
@@ -29,5 +29,22 @@ describe('스튜디오 상태', () => {
   it('유튜브 권장 비트레이트', () => {
     expect(bitrateRange({ resolution: '1280x720', fps: 30 })).toEqual([1500, 4000]);
     expect(bitrateRange({ resolution: '1920x1080', fps: 60 })).toEqual([4500, 9000]);
+  });
+  it('오디오 소스 추가: 장치 채널은 6개까지, 위젯 소리는 하나, 마이크·데스크톱은 못 지움', () => {
+    const before = studioStore.get().mixer;
+    const a = addChannel('input')!;
+    const b = addChannel('input')!;
+    expect(a.name).toBe('마이크·입력 장치');
+    expect(b.name).toBe('마이크·입력 장치 2');
+    for (let i = 2; i < MAX_DEVICE_CHANNELS; i++) expect(addChannel(i % 2 ? 'app' : 'output')).not.toBeNull();
+    expect(canAddChannel('output')).toBe(false);
+    expect(addChannel('app')).toBeNull();
+    expect(addChannel('alert')).not.toBeNull();
+    expect(addChannel('alert')).toBeNull();
+    removeChannel(a.id);
+    removeChannel('mic');
+    expect(studioStore.get().mixer.some((c) => c.id === 'mic')).toBe(true);
+    expect(canAddChannel('output')).toBe(true);
+    studioStore.set({ mixer: before });
   });
 });

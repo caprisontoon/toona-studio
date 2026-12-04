@@ -14,7 +14,7 @@ let engine: ObsEngine | null = null;
 const post = (m: unknown) => port.postMessage(m);
 
 /** 메인 프로세스가 부를 수 있는 것만 */
-const METHODS = new Set(['start', 'sync', 'setVideo', 'startStream', 'stopStream', 'startRecording', 'stopRecording', 'listDevices', 'showDisplay', 'hideDisplay', 'screenshot', 'filterReport', 'itemReport', 'shutdown', 'getStatus']);
+const METHODS = new Set(['start', 'sync', 'setVideo', 'startStream', 'stopStream', 'startRecording', 'stopRecording', 'listDevices', 'showDisplay', 'hideDisplay', 'screenshot', 'filterReport', 'itemReport', 'audioReport', 'shutdown', 'getStatus']);
 
 port.on('message', async (e: { data: Msg }) => {
   const m = e.data;

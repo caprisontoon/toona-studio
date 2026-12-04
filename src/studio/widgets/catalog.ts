@@ -36,7 +36,7 @@ export const WIDGET_INFO: Record<WidgetKind, WidgetInfo> = {
 export const MEDIA_GROUPS: { id: string; title: string; kinds: MediaKind[] }[] = [
   { id: 'capture', title: '화면 캡처', kinds: ['game', 'display', 'window'] },
   { id: 'av', title: '카메라', kinds: ['webcam'] },
-  { id: 'media', title: '미디어·글자', kinds: ['image', 'text', 'browser'] },
+  { id: 'media', title: '미디어·글자', kinds: ['image', 'media', 'color', 'text', 'browser'] },
 ];
 
 export const MEDIA_INFO: Record<MediaKind, string> = {
@@ -45,6 +45,8 @@ export const MEDIA_INFO: Record<MediaKind, string> = {
   window: '고른 프로그램 창 하나만 방송해요.',
   webcam: '웹캠·캡처보드 영상을 넣어요.',
   image: '대기 화면·배경 같은 이미지 파일을 넣어요.',
+  media: '동영상·음악 파일을 틀어요. 반복 재생, 보일 때마다 처음부터 재생을 고를 수 있어요.',
+  color: '한 가지 색으로 채운 판이에요. 배경이나 가림막으로 써요.',
   text: '방송 공지·자막 같은 글자를 넣어요.',
   browser: '웹페이지 주소를 넣어 화면에 보여 줘요.',
 };

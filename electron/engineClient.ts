@@ -143,8 +143,14 @@ export class EngineClient {
   /** 방송 화면 PNG (자동 시험용) */
   /** 시험용: OBS 장면 항목의 실제 위치·회전·배율·자르기 */
   itemReport(sceneId: string, sourceId: string) {
-    type R = { position: { x: number; y: number }; rotation: number; scale: { x: number; y: number }; crop: { left: number; top: number; right: number; bottom: number }; alignment: number; size: { w: number; h: number } };
+    type R = { type: string; volume: number; position: { x: number; y: number }; rotation: number; scale: { x: number; y: number }; crop: { left: number; top: number; right: number; bottom: number }; alignment: number; size: { w: number; h: number } };
     return this.call<R | null>('itemReport', [sceneId, sourceId]).catch(() => null);
+  }
+
+  /** 시험용: 오디오 채널 */
+  audioReport() {
+    type R = Record<string, { channel: number; type: string; deviceId: string; deflection: number; muted: boolean }>;
+    return this.call<R>('audioReport', []).catch(() => ({}) as R);
   }
 
   /** 시험용: OBS에 실제로 걸린 필터 */

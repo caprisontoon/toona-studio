@@ -11,6 +11,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { FILTER_META, obsFilterSettings, type SourceFilter } from '../src/studio/filters';
 import { clampCrop, cropPixels, hasCrop, type Crop } from '../src/studio/transform';
+import type { AudioChannel } from '../src/studio/store';
 import {
   CANVAS,
   DEVICE_INPUT,
@@ -121,7 +122,26 @@ interface Tracked {
   /** 자르기: 원하는 비율 (없으면 null) · 마지막으로 적용한 값(원본 크기 포함) */
   crop: Crop | null;
   cropKey: string;
+  /** 위젯 화면(텍스트·투네이션 위젯) 브라우저 소스: 믹서의 위젯 소리 크기를 따른다 */
+  overlay: boolean;
+  volume: number;
 }
+
+interface AudioEntry {
+  input: OsnInput;
+  fader: any;
+  volmeter: any;
+  deviceId: string;
+  filters: FilterSet;
+  /** OBS 오디오 출력 칸 (1 = 데스크톱, 3 = 마이크, 추가 채널은 EXTRA_AUDIO_CHANNELS) */
+  channel: number;
+  type: string;
+}
+
+/** 추가 오디오 채널 종류 → OBS 입력 */
+const EXTRA_AUDIO_TYPES: Partial<Record<AudioChannel['kind'], string>> = { input: 'wasapi_input_capture', output: 'wasapi_output_capture', app: 'wasapi_process_output_capture' };
+/** 추가 오디오 채널이 쓰는 OBS 출력 칸 (0 = 장면 전환, 1 = 데스크톱, 3 = 마이크) */
+const EXTRA_AUDIO_CHANNELS = [2, 4, 5, 6, 7, 8];
 
 export class ObsEngine {
   private osn: Osn = null;
@@ -130,7 +150,7 @@ export class ObsEngine {
   private videoConfig: VideoConfig = { width: 1280, height: 720, fps: 30 };
   private transition: OsnSource | null = null;
   private scenes = new Map<string, { scene: OsnScene; items: Map<string, Tracked>; order: string }>();
-  private audio = new Map<string, { input: OsnInput; fader: any; volmeter: any; deviceId: string; filters: FilterSet }>();
+  private audio = new Map<string, AudioEntry>();
   private programSceneId = '';
   private overlayBase = '';
   private stream: OsnOutput | null = null;
@@ -240,17 +260,8 @@ export class ObsEngine {
   private setupAudio() {
     const osn = this.osn;
     // 채널 1 = 데스크톱 소리, 3 = 마이크 (OBS 기본 배치)
-    const make = (id: string, type: string, channel: number) => {
-      const input: OsnInput = osn.InputFactory.create(type, `toona-audio:${id}`, { device_id: 'default' });
-      osn.Global.setOutputSource(channel, input);
-      const fader = osn.FaderFactory.create(1); // IEC
-      fader.attach(input);
-      const volmeter = osn.VolmeterFactory.create(1);
-      volmeter.attach(input);
-      this.audio.set(id, { input, fader, volmeter, deviceId: 'default', filters: newFilterSet() });
-    };
-    make('desktop', 'wasapi_output_capture', 1);
-    make('mic', 'wasapi_input_capture', 3);
+    this.createAudio('desktop', 'wasapi_output_capture', 1, { device_id: 'default' }, 'default');
+    this.createAudio('mic', 'wasapi_input_capture', 3, { device_id: 'default' }, 'default');
     osn.NodeObs.RegisterVolmeterCallback?.((objs: { sourceName: string; peak: number[] }[]) => {
       for (const o of objs) {
         const id = o.sourceName.replace(/^toona-audio:/, '');
@@ -260,6 +271,94 @@ export class ObsEngine {
     this.levelsTimer = setInterval(() => {
       if (Object.keys(this.levels).length) this.emit({ type: 'levels', levels: { ...this.levels } });
     }, 100);
+  }
+
+  /** 오디오 입력 하나 만들기: OBS 출력 칸에 꽂고 볼륨 조절기·소리 미터를 붙인다 */
+  private createAudio(id: string, type: string, channel: number, settings: Settings, deviceId: string): AudioEntry {
+    const osn = this.osn;
+    const input: OsnInput = osn.InputFactory.create(type, `toona-audio:${id}`, settings);
+    osn.Global.setOutputSource(channel, input);
+    const fader = osn.FaderFactory.create(1); // IEC
+    fader.attach(input);
+    const volmeter = osn.VolmeterFactory.create(1);
+    volmeter.attach(input);
+    const a: AudioEntry = { input, fader, volmeter, deviceId, filters: newFilterSet(), channel, type };
+    this.audio.set(id, a);
+    return a;
+  }
+
+  private releaseAudio(id: string) {
+    const a = this.audio.get(id);
+    if (!a) return;
+    this.audio.delete(id);
+    delete this.levels[id];
+    try {
+      this.osn.Global.setOutputSource(a.channel, null);
+      a.volmeter.detach();
+      a.volmeter.destroy();
+      a.fader.detach();
+      a.fader.destroy();
+      a.input.release();
+    } catch (e) {
+      console.warn('[engine] 오디오 정리 실패', e);
+    }
+  }
+
+  /** 믹서 맞추기: 볼륨·음소거·장치, 추가 채널 만들기/지우기, 위젯 소리 크기 */
+  private syncMixer(mixer: EngineSnapshot['mixer']) {
+    const wanted = new Set<string>(['desktop', 'mic']);
+    let widgetVolume = 1;
+    for (const ch of mixer) {
+      if (ch.kind === 'alert') {
+        // 위젯 소리: 볼륨 막대(0~100)를 소리 크기 배율로 (제곱이 귀로 듣기에 자연스럽다)
+        widgetVolume = ch.muted ? 0 : (Math.max(0, Math.min(100, ch.volume)) / 100) ** 2;
+        continue;
+      }
+      const extraType = EXTRA_AUDIO_TYPES[ch.kind];
+      const key = ch.kind === 'mic' || ch.kind === 'desktop' ? ch.kind : ch.id;
+      const devKey = ch.kind === 'app' ? 'window' : 'device_id';
+      const dev = ch.deviceId || (ch.kind === 'app' ? '' : 'default');
+      let a = this.audio.get(key);
+      if (extraType) {
+        wanted.add(key);
+        if (a && a.type !== extraType) {
+          this.releaseAudio(key);
+          a = undefined;
+        }
+        if (!a) {
+          if (!dev) continue; // 프로그램을 아직 안 골랐다
+          const used = new Set([...this.audio.values()].map((x) => x.channel));
+          const free = EXTRA_AUDIO_CHANNELS.find((n) => !used.has(n));
+          if (!free) continue;
+          try {
+            a = this.createAudio(key, extraType, free, { [devKey]: dev }, dev);
+          } catch (e) {
+            console.warn('[engine] 오디오 채널을 만들지 못했어요', ch.kind, e);
+            continue;
+          }
+        }
+      }
+      if (!a) continue;
+      a.fader.deflection = Math.max(0, Math.min(1, ch.volume / 100));
+      a.input.muted = ch.muted;
+      if (dev !== a.deviceId) {
+        if (!dev) {
+          this.releaseAudio(key); // 프로그램 고르기를 지웠다
+          continue;
+        }
+        a.input.update({ [devKey]: dev });
+        a.deviceId = dev;
+      }
+      this.syncFilters(a.input, a.filters, ch.filters, `audio-${ch.id}`);
+    }
+    for (const id of [...this.audio.keys()]) if (!wanted.has(id)) this.releaseAudio(id);
+    // 위젯·텍스트(위젯 화면 브라우저 소스) 소리 크기
+    for (const entry of this.scenes.values())
+      for (const t of entry.items.values())
+        if (t.overlay && t.volume !== widgetVolume) {
+          t.input.volume = widgetVolume;
+          t.volume = widgetVolume;
+        }
   }
 
   // ---------------------------------------------------------------- 장면·소스 맞추기
@@ -294,18 +393,7 @@ export class ObsEngine {
           this.programSceneId = snap.programSceneId;
         }
       }
-      for (const ch of snap.mixer) {
-        const a = this.audio.get(ch.kind === 'mic' ? 'mic' : ch.kind === 'desktop' ? 'desktop' : ch.id);
-        if (!a) continue;
-        a.fader.deflection = Math.max(0, Math.min(1, ch.volume / 100));
-        a.input.muted = ch.muted;
-        const dev = ch.deviceId || 'default';
-        if (dev !== a.deviceId) {
-          a.input.update({ device_id: dev });
-          a.deviceId = dev;
-        }
-        this.syncFilters(a.input, a.filters, ch.filters, `audio-${ch.id}`);
-      }
+      this.syncMixer(snap.mixer);
       // 스튜디오 모드 미리보기 칸이 보는 장면
       const edit = this.displays.get('edit');
       if (edit && edit.scene !== snap.editSceneId) this.reopenEditDisplay();
@@ -335,7 +423,7 @@ export class ObsEngine {
         // 캔버스가 하나라 지정하지 않는다 (지정하려면 transform도 함께 줘야 함)
         const item = entry.scene.add(input);
         item.boundsAlignment = 0;
-        t = { input, item, settingsKey, type: plan.type, transformKey: '', visible: true, filters: newFilterSet(), crop: null, cropKey: '' };
+        t = { input, item, settingsKey, type: plan.type, transformKey: '', visible: true, filters: newFilterSet(), crop: null, cropKey: '', overlay: plan.type === 'browser_source' && plan.fit === 'exact', volume: 1 };
         entry.items.set(src.id, t);
         entry.order = '';
       } else if (t.settingsKey !== settingsKey) {
@@ -765,7 +853,12 @@ export class ObsEngine {
     const t = this.scenes.get(sceneId)?.items.get(sourceId);
     if (!t) return null;
     const it = t.item;
-    return { position: it.position, rotation: it.rotation, scale: it.scale, crop: it.crop, alignment: it.alignment, size: { w: t.input.width, h: t.input.height } };
+    return { type: t.type, position: it.position, rotation: it.rotation, scale: it.scale, crop: it.crop, alignment: it.alignment, size: { w: t.input.width, h: t.input.height }, volume: t.input.volume };
+  }
+
+  /** 시험용: 오디오 채널 (OBS 출력 칸·입력 종류·장치·볼륨 조절기) */
+  audioReport() {
+    return Object.fromEntries([...this.audio].map(([id, a]) => [id, { channel: a.channel, type: a.type, deviceId: a.deviceId, deflection: Math.round(a.fader.deflection * 100) / 100, muted: a.input.muted }]));
   }
 
   /** 방송 화면 캡처 파일 (자동 시험·진단용). 만든 파일 경로 */
@@ -809,14 +902,7 @@ export class ObsEngine {
       for (const name of [...this.displays.keys()]) this.hideDisplay(name);
     });
     step('소리 정리', () => {
-      for (const a of this.audio.values()) {
-        a.volmeter.detach();
-        a.volmeter.destroy();
-        a.fader.detach();
-        a.fader.destroy();
-        a.input.release();
-      }
-      this.audio.clear();
+      for (const id of [...this.audio.keys()]) this.releaseAudio(id);
     });
     step('장면 정리', () => {
       for (const entry of this.scenes.values()) {

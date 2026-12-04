@@ -1,6 +1,6 @@
 // 편집기 아래 칸: 장면 · 소스 · 믹서 (스트림랩스 SceneSelector / SourceSelector / Mixer 배치).
 // 칸마다 머리줄(굵은 제목 + 오른쪽 아이콘 버튼)과 목록 상자로 되어 있다.
-import { ChevronDown, Copy, Eye, EyeOff, GripVertical, Lock, LockOpen, Monitor, MoreHorizontal, Pencil, Plus, Settings2, SlidersHorizontal, Smartphone, Trash2, Volume2, VolumeX } from 'lucide-react';
+import { ChevronDown, Copy, Eye, EyeOff, GripVertical, Lock, LockOpen, Monitor, MoreHorizontal, Pencil, Plus, Settings, Settings2, SlidersHorizontal, Smartphone, Trash2, Volume2, VolumeX } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useStore } from '../../state/store';
 import { engineStore } from '../engine';
@@ -10,12 +10,14 @@ import { SceneThumb } from './SceneThumb';
 import { askDeleteSource, openSourceMenu } from './SourceMenu';
 import {
   activeScene,
+  CHANNEL_META,
   addChannel,
   addScene,
   canAddChannel,
   deleteScene,
   duplicateScene,
   isWidget,
+  openChannel,
   openFilters,
   programScene,
   renameScene,
@@ -27,6 +29,7 @@ import {
   updateChannel,
   updateSource,
   type AudioChannel,
+  type ExtraChannelKind,
   type DisplayTarget,
   type StudioSource,
 } from '../store';
@@ -304,17 +307,39 @@ function DisplayToggle({ src }: { src: StudioSource }) {
 
 // ------------------------------------------------------------------ 믹서
 
+const ADD_KINDS: ExtraChannelKind[] = ['input', 'output', 'app', 'alert'];
+
 export function MixerPanel() {
   const mixer = useStore(studioStore, (s) => s.mixer);
-  const canAdd = useStore(studioStore, canAddChannel);
+  const can = useStore(studioStore, (s) => ADD_KINDS.map((k) => canAddChannel(k, s)));
+  const [open, setOpen] = useState(false);
+  const anchor = useRef<HTMLSpanElement>(null);
+  const add = (k: ExtraChannelKind) => {
+    setOpen(false);
+    const ch = addChannel(k);
+    // 장치를 골라야 하는 채널은 바로 설정 창을 연다
+    if (ch && k !== 'alert') openChannel(ch.id);
+  };
   return (
     <Panel
       testId="panel-mixer"
       title="믹서"
       actions={
-        <HeadBtn label="오디오 소스 추가" disabled={!canAdd} onClick={addChannel}>
-          <Plus size={16} />
-        </HeadBtn>
+        <span ref={anchor}>
+          <HeadBtn label="오디오 소스 추가" disabled={!can.some(Boolean)} onClick={() => setOpen((v) => !v)}>
+            <Plus size={16} />
+          </HeadBtn>
+          <Popover anchor={anchor.current} open={open} onClose={() => setOpen(false)} align="right" className="w-72 py-1">
+            <div role="menu" aria-label="오디오 소스 종류">
+              {ADD_KINDS.map((k, i) => (
+                <button key={k} role="menuitem" disabled={!can[i]} onClick={() => add(k)} className="w-full px-3 py-2 text-left hover:bg-surface-raised disabled:opacity-40 disabled:hover:bg-transparent">
+                  <div className="text-body font-semibold text-text">{CHANNEL_META[k].label}</div>
+                  <div className="text-micro text-text-tertiary">{k === 'alert' && !can[i] ? '이미 있어요' : CHANNEL_META[k].desc}</div>
+                </button>
+              ))}
+            </div>
+          </Popover>
+        </span>
       }
     >
       <ul className="flex-1 overflow-y-auto px-3 py-1.5 space-y-2.5">
@@ -334,7 +359,9 @@ function Channel({ c }: { c: AudioChannel }) {
   return (
     <li>
       <div className="flex items-center justify-between text-body">
-        <span className="font-semibold text-text truncate" title={c.device}>{c.name}</span>
+        <button onClick={() => openChannel(c.id)} className="font-semibold text-text truncate hover:underline text-left" title={`${c.device} · 눌러서 설정`}>
+          {c.name}
+        </button>
         <span className="font-num text-caption text-text-secondary">{c.muted ? '음소거' : toDb(c.volume)}</span>
       </div>
       {/* 소리 크기 미터: 초록 → 노랑 → 빨강 칸 */}
@@ -355,7 +382,7 @@ function Channel({ c }: { c: AudioChannel }) {
         <button aria-label={c.muted ? `${c.name} 음소거 해제` : `${c.name} 음소거`} aria-pressed={c.muted} onClick={() => updateChannel(c.id, { muted: !c.muted })} className={`w-6 h-6 rounded-tag flex items-center justify-center hover:bg-surface-raised ${c.muted ? 'text-danger' : 'text-text-secondary'}`}>
           {c.muted ? <VolumeX size={15} /> : <Volume2 size={15} />}
         </button>
-        {(c.kind === 'mic' || c.kind === 'desktop') && (
+        {c.kind !== 'alert' && (
           <button
             aria-label={`${c.name} 필터`}
             title={c.filters?.length ? `필터 ${c.filters.length}개` : '필터 (잡음 제거 등)'}
@@ -365,6 +392,9 @@ function Channel({ c }: { c: AudioChannel }) {
             <SlidersHorizontal size={14} />
           </button>
         )}
+        <button aria-label={`${c.name} 설정`} title="설정 (장치·이름)" onClick={() => openChannel(c.id)} className="w-6 h-6 rounded-tag flex items-center justify-center text-text-secondary hover:bg-surface-raised">
+          <Settings size={14} />
+        </button>
       </div>
     </li>
   );
