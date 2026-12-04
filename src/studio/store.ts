@@ -1,0 +1,509 @@
+// 투네이션 스튜디오 상태: 장면·소스·믹서·송출 설정·편집기 배치·위젯 설정·AI 에이전트 대화.
+// 화면 배치는 스트림랩스 데스크톱(1.22)을 따르고, 내용은 리모컨 안 방송 스튜디오(2.3~2.8)에서 옮겼다.
+// 실제 캡처·인코딩·송출은 다음 단계(OBS 엔진)에서 붙인다. 지금 [라이브 하기]는 흉내만 낸다.
+import { createStore } from '../state/store';
+
+/** 투네이션 위젯 (위젯 메뉴·소스 추가의 [위젯] 탭) */
+export type WidgetKind = 'toonAlert' | 'toonChat' | 'toonGoal' | 'toonVote' | 'toonRoulette' | 'toonCrew' | 'toonRank' | 'toonTicker' | 'toonVideo';
+/** 일반 소스 (화면·장치·파일) */
+export type MediaKind = 'game' | 'display' | 'window' | 'webcam' | 'image' | 'text' | 'browser';
+export type SourceKind = MediaKind | WidgetKind;
+
+export interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** 가로/세로 모드에서 어느 화면에 보이는지 */
+export type DisplayTarget = 'both' | 'horizontal' | 'vertical';
+
+export interface StudioSource extends Rect {
+  id: string;
+  kind: SourceKind;
+  name: string;
+  visible: boolean;
+  locked: boolean;
+  /** 가로/세로 모드: 세로 화면(9:16)에서의 위치 (없으면 가로 위치를 세로 화면에 맞춰 자동 배치) */
+  v?: Rect;
+  /** 가로/세로 모드: 보일 화면 */
+  display?: DisplayTarget;
+  /** 일반 소스 설정 (텍스트 문구, 캡처 대상 등). 위젯 설정은 widgetSettings(계정 단위)에 있다 */
+  options?: Record<string, string | number | boolean>;
+}
+
+export interface Scene {
+  id: string;
+  name: string;
+  /** 0번이 맨 위 레이어 */
+  sources: StudioSource[];
+}
+
+export interface StreamSettings {
+  platform: 'youtube' | 'custom';
+  method: 'account' | 'key';
+  /** 계정 연결(목업): 연결된 채널 이름 */
+  channel: string;
+  key: string;
+  server: string;
+  resolution: '1920x1080' | '1280x720';
+  verticalResolution: '1080x1920' | '720x1280';
+  fps: 30 | 60;
+  bitrate: number;
+  /** auto = 이 PC에서 되는 하드웨어 인코더를 자동으로 (인텔 QuickSync → NVIDIA → AMD → 소프트웨어) */
+  encoder: 'auto' | 'nvenc' | 'x264' | 'qsv' | 'amf';
+  title: string;
+  privacy: 'public' | 'unlisted' | 'private';
+}
+
+export type LiveState = { state: 'off' } | { state: 'starting' } | { state: 'live'; since: number } | { state: 'stopping' };
+
+/** 계획 카드의 할 일 한 줄 */
+export interface PlanItem {
+  icon: SourceKind | 'scene' | 'stream' | 'mic' | 'bell' | 'heart' | 'gauge' | 'sparkle';
+  name: string;
+  desc?: string;
+  op: '추가' | '변경' | '삭제';
+}
+
+export interface AgentMessage {
+  id: string;
+  role: 'user' | 'agent';
+  text: string;
+  /** 실행 계획 카드: 승인 대기 / 적용됨 / 취소됨 / 되돌림 */
+  plan?: {
+    title: string;
+    items: PlanItem[];
+    status: 'pending' | 'applied' | 'canceled' | 'undone';
+    /** 위험한 일(방송 시작 등): 빨강 카드 + [확인하고 실행] */
+    risk?: 'confirm';
+    summary?: string;
+    sub?: string;
+    sceneName?: string;
+  };
+  /** 방송 전 점검 결과 */
+  checks?: { id: string; label: string; ok: boolean; detail: string; fix?: string }[];
+  undoable?: boolean;
+}
+
+export interface AudioChannel {
+  id: string;
+  name: string;
+  device: string;
+  kind: 'mic' | 'desktop' | 'game' | 'alert';
+  volume: number;
+  muted: boolean;
+}
+
+/** 에이전트가 방금 바꾼 것: 미리보기 점선 */
+export interface AgentHighlight {
+  sceneId: string;
+  sourceIds: string[];
+  newScene: boolean;
+  until: number;
+}
+
+/** 방송 중 에이전트가 먼저 거는 알림 */
+export interface AgentNotice {
+  id: string;
+  title: string;
+  text: string;
+}
+
+/** 편집기 요소 (레이아웃 편집기에서 칸에 배치) */
+export type ElementId = 'display' | 'minifeed' | 'scenes' | 'sources' | 'mixer';
+export type LayoutId = 'default' | 'classic' | 'sidebar' | 'pyramid';
+export interface EditorLayout {
+  id: LayoutId;
+  /** 칸 번호 → 요소 */
+  slots: (ElementId | null)[];
+}
+
+export type Page = 'editor' | 'layout' | 'widgets';
+export type SettingsTab = 'general' | 'toonation' | 'stream' | 'output' | 'video' | 'audio' | 'appearance' | 'update' | 'about';
+export type DockTab = 'agent' | 'pending';
+
+export type WidgetOptions = Record<string, string | number | boolean>;
+
+export interface StudioState {
+  page: Page;
+  scenes: Scene[];
+  /** 편집 중인 장면 (스튜디오 모드가 꺼져 있으면 방송에도 이 장면이 나간다) */
+  activeSceneId: string;
+  /** 스튜디오 모드: 지금 방송에 나가는 장면 */
+  programSceneId: string;
+  selectedSourceId: string | null;
+  /** 가로/세로 모드에서 선택한 화면 */
+  selectedDisplay: 'horizontal' | 'vertical';
+  dualOutput: boolean;
+  studioMode: boolean;
+  layout: EditorLayout;
+  /** 편집기 아래 줄(장면·소스·믹서) 높이 px */
+  bottomHeight: number;
+  /** 미니 피드 접힘 */
+  feedCollapsed: boolean;
+  /** 위젯 설정 (계정 단위: 같은 위젯 소스는 모두 같은 설정, 스트림랩스와 같다) */
+  widgetSettings: Record<WidgetKind, WidgetOptions>;
+  live: LiveState;
+  recording: { since: number } | null;
+  stats: { fps: number; kbps: number; cpu: number; dropped: number };
+  mixer: AudioChannel[];
+  stream: StreamSettings;
+  // 창·모달
+  settingsTab: SettingsTab | null;
+  /** 위젯 설정 창: 위젯 종류 */
+  widgetEditor: WidgetKind | null;
+  /** 소스 추가 창 (스트림랩스 Source Showcase) */
+  addSource: { tab: 'media' | 'widgets'; pick: SourceKind | null } | null;
+  /** 소스 속성 창 (일반 소스) */
+  sourceEditor: string | null;
+  goLiveOpen: boolean;
+  /** 오른쪽 도크 (AI 에이전트 · 대기 중인 후원) */
+  dock: { open: boolean; tab: DockTab };
+  agent: AgentMessage[];
+  agentBusy: boolean;
+  agentFocus: number;
+  highlight: AgentHighlight | null;
+  notice: AgentNotice | null;
+  checksRun: boolean;
+}
+
+let seq = 1;
+export const sid = (p = 's') => `${p}${Date.now().toString(36)}${(seq++).toString(36)}`;
+
+export interface KindMeta {
+  label: string;
+  desc: string;
+  widget?: boolean;
+  defaultRect: [number, number, number, number];
+}
+
+export const KIND_META: Record<SourceKind, KindMeta> = {
+  game: { label: '게임 캡처', desc: 'League of Legends', defaultRect: [0, 0, 1, 1] },
+  display: { label: '화면 캡처', desc: '모니터 1 · 2560×1440', defaultRect: [0, 0, 1, 1] },
+  window: { label: '창 캡처', desc: 'Chrome', defaultRect: [0.1, 0.1, 0.8, 0.8] },
+  webcam: { label: '웹캠', desc: 'HD Webcam C920', defaultRect: [0.74, 0.66, 0.24, 0.3] },
+  image: { label: '이미지', desc: '대기화면.png', defaultRect: [0.35, 0.35, 0.3, 0.3] },
+  text: { label: '텍스트', desc: '텍스트', defaultRect: [0.03, 0.88, 0.4, 0.08] },
+  browser: { label: '브라우저 소스', desc: '웹페이지', defaultRect: [0.25, 0.25, 0.5, 0.5] },
+  toonAlert: { label: '통합 알림창', desc: '후원 알림', widget: true, defaultRect: [0.3, 0.05, 0.4, 0.3] },
+  toonChat: { label: '채팅', desc: '실시간 채팅', widget: true, defaultRect: [0.02, 0.3, 0.24, 0.55] },
+  toonGoal: { label: '후원 목표', desc: '진행 막대', widget: true, defaultRect: [0.02, 0.03, 0.22, 0.08] },
+  toonVote: { label: '투표', desc: '시청자 투표', widget: true, defaultRect: [0.74, 0.4, 0.24, 0.22] },
+  toonRoulette: { label: '룰렛', desc: '후원 룰렛', widget: true, defaultRect: [0.38, 0.3, 0.24, 0.42] },
+  toonCrew: { label: '크루 후원 순위', desc: '크루 순위', widget: true, defaultRect: [0.76, 0.03, 0.22, 0.35] },
+  toonRank: { label: '후원 순위', desc: '오늘의 후원 순위', widget: true, defaultRect: [0.02, 0.03, 0.2, 0.3] },
+  toonTicker: { label: '후원 자막', desc: '흐르는 후원 자막', widget: true, defaultRect: [0, 0.93, 1, 0.06] },
+  toonVideo: { label: '영상 후원', desc: '영상 후원 재생', widget: true, defaultRect: [0.6, 0.05, 0.36, 0.36] },
+};
+
+export const WIDGET_KINDS: WidgetKind[] = ['toonAlert', 'toonChat', 'toonGoal', 'toonVote', 'toonRoulette', 'toonCrew', 'toonRank', 'toonTicker', 'toonVideo'];
+export const MEDIA_KINDS: MediaKind[] = ['game', 'display', 'window', 'webcam', 'image', 'text', 'browser'];
+export const isWidget = (k: SourceKind): k is WidgetKind => !!KIND_META[k].widget;
+
+export const DEFAULT_WIDGET_SETTINGS: Record<WidgetKind, WidgetOptions> = {
+  toonAlert: { layout: 'above', duration: 5, effect: 'bounce', fontSize: 28, textColor: '#ffffff', highlight: '#ffd84d', tts: true, ttsVoice: '여성 1', minAmount: 1000, sound: '기본 알림음', soundVolume: 70, video: true, videoMax: 60, follow: true, subscribe: true },
+  toonChat: { theme: 'basic', fontSize: 20, lines: 12, hideBots: true, showBadges: true, fadeOut: 0, background: '#000000', bgOpacity: 60 },
+  toonGoal: { title: '오늘의 후원 목표', target: 500000, current: 190000, endDate: '', layout: 'standard', barColor: '#519cff', barBg: '#ffffff33', textColor: '#ffffff', thickness: 48 },
+  toonVote: { showPercent: true, showCount: false, barColor: '#519cff', fontSize: 18 },
+  toonRoulette: { items: '꽝,노래 한 곡,10분 휴식,팔굽혀펴기 10회,한 판 더', price: 3000, spinSeconds: 5, sound: true },
+  toonCrew: { rows: 5, showScore: true, period: 'today' },
+  toonRank: { rows: 5, period: 'today', showAmount: true, title: '오늘의 후원 순위' },
+  toonTicker: { speed: 6, count: 10, fontSize: 22, background: '#000000', bgOpacity: 70 },
+  toonVideo: { maxSeconds: 60, minAmount: 1000, volume: 80, showInfo: true },
+};
+
+/** 소스 행 설명줄 */
+export const sourceDesc = (s: StudioSource) => (isWidget(s.kind) ? '위젯 · 자동 연결' : s.kind === 'text' ? String(s.options?.text ?? '텍스트') : KIND_META[s.kind].desc);
+
+export const DEFAULT_OPTIONS: Partial<Record<MediaKind, Record<string, string | number | boolean>>> = {
+  text: { text: '오늘도 와 주셔서 감사합니다!', fontSize: 44, color: '#ffffff' },
+  browser: { url: 'https://toon.at', width: 800, height: 600 },
+};
+
+export function makeSource(kind: SourceKind, rect?: Partial<Rect>): StudioSource {
+  const [x, y, w, h] = KIND_META[kind].defaultRect;
+  const opts = isWidget(kind) ? undefined : DEFAULT_OPTIONS[kind];
+  return { id: sid(), kind, name: KIND_META[kind].label, visible: true, locked: false, display: 'both', x, y, w, h, ...rect, options: opts ? { ...opts } : undefined };
+}
+
+// ------------------------------------------------------------------ 처음 장면
+
+const notice = makeSource('text', { x: 0.03, y: 0.88, w: 0.4, h: 0.07 });
+notice.name = '방송 공지 텍스트';
+notice.visible = false;
+notice.options = { ...notice.options, text: '오늘은 9시까지 방송해요' };
+const screen = makeSource('display');
+screen.locked = true;
+const talk: Scene = {
+  id: 'scene-talk',
+  name: '토크 방송',
+  sources: [makeSource('toonAlert', { x: 0.31, y: 0.06, w: 0.4, h: 0.3 }), makeSource('toonChat', { x: 0.7, y: 0.2, w: 0.26, h: 0.64 }), notice, makeSource('webcam', { x: 0.06, y: 0.2, w: 0.58, h: 0.64 }), screen],
+};
+const waiting: Scene = { id: 'scene-wait', name: '방송 대기 화면', sources: [makeSource('text', { x: 0.25, y: 0.45, w: 0.5, h: 0.1 }), makeSource('image', { x: 0, y: 0, w: 1, h: 1 })] };
+waiting.sources[0].options = { ...waiting.sources[0].options, text: '잠시 후 방송이 시작됩니다' };
+
+export const LAYOUTS: Record<LayoutId, { name: string; desc: string; slots: number; defaults: ElementId[] }> = {
+  default: { name: '기본', desc: '미리보기 · 미니 피드 · 아래 3칸', slots: 5, defaults: ['display', 'minifeed', 'scenes', 'sources', 'mixer'] },
+  classic: { name: '클래식', desc: '미리보기 · 아래 4칸', slots: 5, defaults: ['display', 'minifeed', 'scenes', 'sources', 'mixer'] },
+  sidebar: { name: '오른쪽 열', desc: '큰 미리보기 · 오른쪽 세로 3칸', slots: 5, defaults: ['display', 'minifeed', 'scenes', 'sources', 'mixer'] },
+  pyramid: { name: '피라미드', desc: '미리보기 · 2칸 · 2칸', slots: 5, defaults: ['display', 'scenes', 'sources', 'mixer', 'minifeed'] },
+};
+
+/**
+ * 장면·소스·오디오·송출 설정·배치·위젯 설정을 이 PC(localStorage)에 남긴다.
+ * 스트림 키는 남기지 않는다 (OBS 엔진 단계에서 OS 보안 저장소에 넣는다).
+ */
+const SAVE_KEY = 'toona.studio';
+type Saved = Pick<StudioState, 'scenes' | 'activeSceneId' | 'mixer' | 'stream' | 'layout' | 'bottomHeight' | 'widgetSettings' | 'dualOutput' | 'feedCollapsed'>;
+function loadSaved(): Partial<Saved> {
+  try {
+    const raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(SAVE_KEY);
+    const v = raw ? (JSON.parse(raw) as Partial<Saved>) : {};
+    return Array.isArray(v.scenes) && v.scenes.length && Array.isArray(v.mixer) ? v : {};
+  } catch {
+    return {};
+  }
+}
+const saved = loadSaved();
+const firstScene = saved.scenes?.some((x) => x.id === saved.activeSceneId) ? saved.activeSceneId! : (saved.scenes?.[0].id ?? talk.id);
+
+export const studioStore = createStore<StudioState>({
+  page: 'editor',
+  scenes: saved.scenes ?? [talk, waiting],
+  activeSceneId: firstScene,
+  programSceneId: firstScene,
+  selectedSourceId: null,
+  selectedDisplay: 'horizontal',
+  dualOutput: saved.dualOutput ?? false,
+  studioMode: false,
+  layout: saved.layout && saved.layout.id in LAYOUTS ? saved.layout : { id: 'default', slots: [...LAYOUTS.default.defaults] },
+  bottomHeight: saved.bottomHeight ?? 240,
+  feedCollapsed: saved.feedCollapsed ?? false,
+  widgetSettings: Object.fromEntries(Object.entries(DEFAULT_WIDGET_SETTINGS).map(([k, v]) => [k, { ...v, ...saved.widgetSettings?.[k as WidgetKind] }])) as Record<WidgetKind, WidgetOptions>,
+  live: { state: 'off' },
+  recording: null,
+  stats: { fps: 0, kbps: 0, cpu: 0, dropped: 0 },
+  mixer: saved.mixer ?? [
+    { id: 'desktop', name: '데스크톱 소리', device: '스피커 (Realtek)', kind: 'desktop', volume: 64, muted: false },
+    { id: 'mic', name: '마이크', device: 'USB 마이크 (Yeti)', kind: 'mic', volume: 80, muted: false },
+  ],
+  stream: {
+    platform: 'youtube',
+    method: 'key',
+    channel: '',
+    server: 'rtmp://a.rtmp.youtube.com/live2',
+    // 노트북 기준 기본값: 720p 30fps (유튜브 권장 1,500~4,000kbps), 인코더 자동
+    resolution: '1280x720',
+    verticalResolution: '720x1280',
+    fps: 30,
+    bitrate: 4000,
+    encoder: 'auto',
+    title: '',
+    privacy: 'public',
+    ...saved.stream,
+    key: '',
+  },
+  settingsTab: null,
+  widgetEditor: null,
+  addSource: null,
+  sourceEditor: null,
+  goLiveOpen: false,
+  dock: { open: false, tab: 'agent' },
+  agent: [
+    {
+      id: 'hello',
+      role: 'agent',
+      text: '안녕하세요, 투네이션 방송 에이전트예요. 장면 만들기, 방송 전 점검, 알림·소리 제어를 말로 시켜 주세요. 무엇을 바꿀지 먼저 보여 드리고, 승인해야 적용해요.',
+    },
+  ],
+  agentBusy: false,
+  agentFocus: 0,
+  highlight: null,
+  notice: null,
+  checksRun: false,
+});
+
+let saveTimer: ReturnType<typeof setTimeout> | undefined;
+let lastSaved: Saved | null = null;
+const SAVED_KEYS: (keyof Saved)[] = ['scenes', 'activeSceneId', 'mixer', 'stream', 'layout', 'bottomHeight', 'widgetSettings', 'dualOutput', 'feedCollapsed'];
+studioStore.subscribe(() => {
+  const s = studioStore.get();
+  if (lastSaved && SAVED_KEYS.every((k) => lastSaved![k] === s[k])) return;
+  lastSaved = Object.fromEntries(SAVED_KEYS.map((k) => [k, s[k]])) as unknown as Saved;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    try {
+      localStorage.setItem(SAVE_KEY, JSON.stringify({ ...lastSaved, stream: { ...lastSaved!.stream, key: '' } }));
+    } catch {
+      /* 저장 실패는 무시 */
+    }
+  }, 400);
+});
+
+// ------------------------------------------------------------------ 편의 함수
+
+export const activeScene = (s = studioStore.get()) => s.scenes.find((x) => x.id === s.activeSceneId) ?? s.scenes[0];
+/** 방송에 나가는 장면: 스튜디오 모드면 따로 고른 장면, 아니면 편집 중인 장면 */
+export const programScene = (s = studioStore.get()) => (s.studioMode ? (s.scenes.find((x) => x.id === s.programSceneId) ?? activeScene(s)) : activeScene(s));
+
+export function updateScene(sceneId: string, fn: (scene: Scene) => Scene) {
+  studioStore.set((s) => ({ scenes: s.scenes.map((x) => (x.id === sceneId ? fn(x) : x)) }));
+}
+
+export function updateSource(id: string, patch: Partial<StudioSource>) {
+  const scene = activeScene();
+  updateScene(scene.id, (sc) => ({ ...sc, sources: sc.sources.map((x) => (x.id === id ? { ...x, ...patch } : x)) }));
+}
+
+export function findSource(id: string | null, s = studioStore.get()) {
+  if (!id) return undefined;
+  return activeScene(s).sources.find((x) => x.id === id);
+}
+
+/** 소스를 지금 장면 맨 위에 추가하고 선택한다 */
+export function addSource(kind: SourceKind) {
+  const src = makeSource(kind);
+  updateScene(activeScene().id, (sc) => ({ ...sc, sources: [src, ...sc.sources] }));
+  studioStore.set({ selectedSourceId: src.id });
+  return src;
+}
+
+export function removeSource(id: string) {
+  updateScene(activeScene().id, (sc) => ({ ...sc, sources: sc.sources.filter((x) => x.id !== id) }));
+  if (studioStore.get().selectedSourceId === id) studioStore.set({ selectedSourceId: null });
+}
+
+const move = <T,>(list: T[], from: number, to: number) => {
+  const next = [...list];
+  const [it] = next.splice(from, 1);
+  next.splice(Math.max(0, Math.min(next.length, to)), 0, it);
+  return next;
+};
+
+export function moveSource(id: string, dir: -1 | 1) {
+  updateScene(activeScene().id, (sc) => {
+    const i = sc.sources.findIndex((x) => x.id === id);
+    if (i < 0 || i + dir < 0 || i + dir >= sc.sources.length) return sc;
+    return { ...sc, sources: move(sc.sources, i, i + dir) };
+  });
+}
+
+/** 끌어서 순서 바꾸기: from 자리의 소스를 to 자리(놓인 줄 앞)로 */
+export function reorderSource(from: number, to: number) {
+  updateScene(activeScene().id, (sc) => ({ ...sc, sources: move(sc.sources, from, to > from ? to - 1 : to) }));
+}
+
+export function reorderScene(from: number, to: number) {
+  studioStore.set((s) => ({ scenes: move(s.scenes, from, to > from ? to - 1 : to) }));
+}
+
+export function addScene(name?: string): Scene {
+  const s = studioStore.get();
+  let n = 1;
+  while (!name && s.scenes.some((x) => x.name === `새 장면 ${n}`)) n++;
+  const scene: Scene = { id: sid('scene'), name: name ?? `새 장면 ${n}`, sources: [] };
+  studioStore.set((st) => ({ scenes: [...st.scenes, scene] }));
+  selectScene(scene.id);
+  return scene;
+}
+
+export function renameScene(id: string, name: string) {
+  if (name.trim()) updateScene(id, (sc) => ({ ...sc, name: name.trim() }));
+}
+
+export function duplicateScene(id: string) {
+  const s = studioStore.get();
+  const i = s.scenes.findIndex((x) => x.id === id);
+  if (i < 0) return;
+  const src = s.scenes[i];
+  const copy: Scene = { id: sid('scene'), name: `${src.name} 복사본`, sources: src.sources.map((x) => ({ ...x, id: sid(), options: x.options && { ...x.options }, v: x.v && { ...x.v } })) };
+  const scenes = [...s.scenes];
+  scenes.splice(i + 1, 0, copy);
+  studioStore.set({ scenes });
+}
+
+export function deleteScene(id: string) {
+  const s = studioStore.get();
+  if (s.scenes.length <= 1) return;
+  const scenes = s.scenes.filter((x) => x.id !== id);
+  studioStore.set({
+    scenes,
+    ...(s.activeSceneId === id ? { activeSceneId: scenes[0].id, selectedSourceId: null } : {}),
+    ...(s.programSceneId === id ? { programSceneId: s.activeSceneId === id ? scenes[0].id : s.activeSceneId } : {}),
+  });
+}
+
+/** 장면 고르기: 스튜디오 모드가 꺼져 있으면 방송 장면도 같이 바뀐다 */
+export function selectScene(id: string) {
+  studioStore.set((s) => ({ activeSceneId: id, ...(s.studioMode ? {} : { programSceneId: id }), selectedSourceId: null, highlight: s.highlight?.sceneId === id ? s.highlight : null }));
+}
+
+/** 스튜디오 모드 [전환]: 편집 화면의 장면을 방송 화면으로 */
+export function transition() {
+  studioStore.set((s) => ({ programSceneId: s.activeSceneId }));
+}
+
+export function setStudioMode(on: boolean) {
+  studioStore.set((s) => ({ studioMode: on, programSceneId: on ? s.programSceneId : s.activeSceneId }));
+}
+
+export function updateChannel(id: string, patch: Partial<AudioChannel>) {
+  studioStore.set((s) => ({ mixer: s.mixer.map((c) => (c.id === id ? { ...c, ...patch } : c)) }));
+}
+
+const EXTRA_CHANNELS: Omit<AudioChannel, 'id'>[] = [
+  { name: '게임 소리', device: 'League of Legends', kind: 'game', volume: 50, muted: false },
+  { name: '알림 소리', device: '투네이션 위젯', kind: 'alert', volume: 70, muted: false },
+];
+/** 오디오 소스 추가 (목업): 게임 소리 → 알림 소리 순서로 하나씩 */
+export function addChannel() {
+  const s = studioStore.get();
+  const next = EXTRA_CHANNELS.find((c) => !s.mixer.some((m) => m.kind === c.kind));
+  if (next) studioStore.set({ mixer: [...s.mixer, { ...next, id: sid('ch') }] });
+  return !!next;
+}
+export const canAddChannel = (s: StudioState) => EXTRA_CHANNELS.some((c) => !s.mixer.some((m) => m.kind === c.kind));
+
+export const micChannel = (s = studioStore.get()) => s.mixer.find((c) => c.kind === 'mic') ?? s.mixer[0];
+
+export const streamReady = (s = studioStore.get().stream) => (s.method === 'account' ? !!s.channel : s.key.trim().length >= 8);
+
+/** 유튜브 권장 비트레이트 범위 (kbps) */
+export function bitrateRange(s: Pick<StreamSettings, 'resolution' | 'fps'>): [number, number] {
+  if (s.resolution === '1920x1080') return s.fps === 60 ? [4500, 9000] : [3000, 6000];
+  return s.fps === 60 ? [2250, 6000] : [1500, 4000];
+}
+export const resLabel = (s: Pick<StreamSettings, 'resolution'>) => (s.resolution === '1920x1080' ? '1080p' : '720p');
+
+export function setWidgetOption(kind: WidgetKind, key: string, value: string | number | boolean) {
+  studioStore.set((s) => ({ widgetSettings: { ...s.widgetSettings, [kind]: { ...s.widgetSettings[kind], [key]: value } } }));
+}
+
+/** 세로 화면 위치: 저장된 값이 없으면 가로 위치를 9:16 화면 안에 맞춘다 (가운데 정렬) */
+export function verticalRect(src: StudioSource): Rect {
+  if (src.v) return src.v;
+  // 화면 전체 소스(게임·화면 캡처)는 세로 화면도 꽉 채운다
+  if (src.w >= 0.99 && src.h >= 0.99) return { x: 0, y: 0, w: 1, h: 1 };
+  // 가로 화면(16×9) 위 크기를 그대로 세로 화면(9×16)에 옮기고, 폭이 넘치면 비율을 지켜 줄인다
+  const pw = src.w * 16;
+  const ph = src.h * 9;
+  const k = Math.min(1, 9 / pw);
+  const w = (pw * k) / 9;
+  const h = Math.min(1, (ph * k) / 16);
+  const cx = src.x + src.w / 2;
+  return { x: Math.max(0, Math.min(1 - w, cx - w / 2)), y: Math.max(0, Math.min(1 - h, src.y)), w, h };
+}
+
+/** 에이전트가 바꾼 소스 표시: 8초 뒤 자동으로 사라진다 */
+let hlTimer: ReturnType<typeof setTimeout> | undefined;
+export function setHighlight(h: Omit<AgentHighlight, 'until'> | null) {
+  clearTimeout(hlTimer);
+  if (!h) return studioStore.set({ highlight: null });
+  studioStore.set({ highlight: { ...h, until: Date.now() + 8000 } });
+  hlTimer = setTimeout(() => studioStore.set({ highlight: null }), 8000);
+}
+
+export const openSettings = (tab: SettingsTab = 'general') => studioStore.set({ settingsTab: tab });
+export const openDock = (tab: DockTab) => studioStore.set({ dock: { open: true, tab } });

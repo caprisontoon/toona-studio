@@ -1,0 +1,132 @@
+// 투네이션 스튜디오 화면 전체: 제목줄 / 위쪽 메뉴 / (편집기·레이아웃·위젯) + 오른쪽 도크 / 상태 줄, 그리고 안쪽 창들.
+import { useEffect, useState } from 'react';
+import { Download } from 'lucide-react';
+import { useStore } from './state/store';
+import { settingsStore } from './state/app';
+import { APP_VERSION } from './state/data';
+import { Toasts } from './components/ui';
+import { desktop, type UpdateStatus } from './platform';
+import { StatusBar, TitleBar, TopNav } from './studio/shell/Shell';
+import { Editor } from './studio/editor/Editor';
+import { LayoutPage } from './studio/LayoutPage';
+import { WidgetsPage } from './studio/widgets/WidgetsPage';
+import { WidgetEditor } from './studio/widgets/WidgetEditor';
+import { SettingsWindow } from './studio/settings/SettingsWindow';
+import { AddSourceWindow, ConfirmCloseWindow, GoLiveWindow, SourceEditor } from './studio/windows';
+import { DockPanel, DockRail, NoticeCard, toggleDock } from './studio/Dock';
+import { stopStream } from './studio/agent';
+import { SBtn } from './studio/parts';
+import { studioStore } from './studio/store';
+
+export default function App() {
+  const theme = useStore(settingsStore, (s) => s.theme);
+  const page = useStore(studioStore, (s) => s.page);
+  const settingsTab = useStore(studioStore, (s) => s.settingsTab);
+  const widgetEditor = useStore(studioStore, (s) => s.widgetEditor);
+  const addSource = useStore(studioStore, (s) => s.addSource);
+  const sourceEditor = useStore(studioStore, (s) => s.sourceEditor);
+  const goLive = useStore(studioStore, (s) => s.goLiveOpen);
+  const liveState = useStore(studioStore, (s) => s.live.state);
+  const [confirmClose, setConfirmClose] = useState(false);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', theme === 'dark');
+  }, [theme]);
+
+  // 방송 중 창 닫기 확인: 메인 프로세스에 방송 상태를 알린다
+  useEffect(() => desktop?.app.setLive(liveState !== 'off'), [liveState]);
+  useEffect(() => desktop?.app.onConfirmClose(() => setConfirmClose(true)), []);
+
+  // 단축키: Ctrl+K = AI 에이전트
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        toggleDock('agent');
+      }
+    };
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
+  }, []);
+
+  return (
+    <div className="h-full flex flex-col bg-canvas text-text">
+      <TitleBar />
+      <TopNav />
+      <div className="flex-1 min-h-0 flex">
+        <main className="flex-1 min-w-0 min-h-0">{page === 'layout' ? <LayoutPage /> : page === 'widgets' ? <WidgetsPage /> : <Editor />}</main>
+        <DockPanel />
+        <DockRail />
+      </div>
+      <StatusBar />
+      <NoticeCard />
+      {addSource && <AddSourceWindow tab={addSource.tab} pick={addSource.pick} />}
+      {sourceEditor && <SourceEditor id={sourceEditor} />}
+      {widgetEditor && <WidgetEditor key={widgetEditor} kind={widgetEditor} />}
+      {goLive && <GoLiveWindow />}
+      {settingsTab && <SettingsWindow tab={settingsTab} />}
+      {confirmClose && (
+        <ConfirmCloseWindow
+          onClose={() => setConfirmClose(false)}
+          onQuit={() => {
+            stopStream();
+            setTimeout(() => desktop?.app.closeNow(), 1000);
+          }}
+        />
+      )}
+      <UpdatePrompt />
+      <Toasts />
+    </div>
+  );
+}
+
+/** 새 버전 알림 (electron/updater.ts). [나중에]는 이번 실행 동안 다시 묻지 않는다. 방송 중에는 묻지 않는다 */
+function UpdatePrompt() {
+  const [s, setS] = useState<UpdateStatus>({ state: 'idle' });
+  const live = useStore(studioStore, (x) => x.live.state !== 'off');
+  useEffect(() => {
+    if (!desktop?.updates) return;
+    void desktop.updates.status().then(setS);
+    return desktop.updates.onStatus(setS);
+  }, []);
+  if (!desktop?.updates || live || !(s.state === 'available' || s.state === 'downloading' || s.state === 'downloaded')) return null;
+  return (
+    <div className="fixed inset-0 z-alert flex items-center justify-center bg-scrim p-4">
+      <div role="alertdialog" aria-label="업데이트" className="pop w-[380px] max-w-full rounded-card bg-surface border border-line shadow-float p-5 text-text">
+        {s.state === 'available' ? (
+          <>
+            <div className="flex items-center gap-2">
+              <Download size={18} className="shrink-0 text-link" />
+              <p className="text-[0.9375rem] font-bold">새 버전이 있어요</p>
+            </div>
+            <p className="mt-2 text-body text-text-secondary">
+              <span className="font-num">v{APP_VERSION}</span> → <span className="font-num font-semibold text-text">v{s.version}</span>
+            </p>
+            <p className="mt-1.5 text-caption text-text-tertiary">업데이트하면 프로그램이 잠시 닫혔다가 다시 켜져요.</p>
+            <div className="mt-5 flex justify-end gap-2">
+              <SBtn variant="ghost" onClick={() => void desktop!.updates.dismiss()}>
+                나중에
+              </SBtn>
+              <SBtn variant="primary" onClick={() => void desktop!.updates.download()}>
+                업데이트
+              </SBtn>
+            </div>
+          </>
+        ) : (
+          <>
+            <p className="text-[0.9375rem] font-bold">
+              투네이션 스튜디오 <span className="font-num">v{s.version}</span>
+            </p>
+            <div className="mt-4 h-2 rounded-pill bg-surface-raised border border-line overflow-hidden" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={s.state === 'downloaded' ? 100 : s.percent}>
+              <div className="h-full bg-brand transition-all" style={{ width: `${s.state === 'downloaded' ? 100 : s.percent}%` }} />
+            </div>
+            <p className="mt-2 flex justify-between text-caption text-text-secondary">
+              <span>{s.state === 'downloaded' ? '설치하고 다시 켜요.' : '업데이트 파일을 받는 중이에요.'}</span>
+              <span className="font-num">{s.state === 'downloaded' ? 100 : Math.round(s.percent)}%</span>
+            </p>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

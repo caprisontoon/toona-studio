@@ -1,0 +1,527 @@
+// 설정 창 (스트림랩스 설정 창 배치: 왼쪽 메뉴 + 오른쪽 내용).
+// 투네이션 로그인은 리모컨처럼 여기 [투네이션 연동]에 있다.
+import { Download, ExternalLink, LogIn, LogOut, RefreshCw } from 'lucide-react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { api, settingsStore } from '../../state/app';
+import { APP_VERSION } from '../../state/data';
+import { useStore } from '../../state/store';
+import { useData } from '../../lib/hooks';
+import { canUseServer, dataSource, switchDataSource } from '../../lib/dataSource';
+import { isProductionHost, parseControllerUrl } from '../../api/toonaServer';
+import { desktop, openUrl, type AppInfo, type UpdateStatus } from '../../platform';
+import { Confirm, Toggle } from '../../components/ui';
+import { SBtn, Seg, Tag, inputCls } from '../parts';
+import { ChildWindow } from '../Window';
+import { LAYOUTS, bitrateRange, studioStore, updateChannel, type SettingsTab, type StreamSettings } from '../store';
+
+const TABS: { id: SettingsTab; label: string }[] = [
+  { id: 'general', label: '일반' },
+  { id: 'toonation', label: '투네이션 연동' },
+  { id: 'stream', label: '송출' },
+  { id: 'output', label: '출력' },
+  { id: 'video', label: '비디오' },
+  { id: 'audio', label: '오디오' },
+  { id: 'appearance', label: '모양' },
+  { id: 'update', label: '업데이트' },
+  { id: 'about', label: '프로그램 정보' },
+];
+
+export function SettingsWindow({ tab }: { tab: SettingsTab }) {
+  const close = () => studioStore.set({ settingsTab: null });
+  const title = TABS.find((t) => t.id === tab)?.label ?? '설정';
+  return (
+    <ChildWindow testId="settings" title="설정" onClose={close} width={900} height={640} footer={<><span className="flex-1" /><SBtn variant="primary" onClick={close}>닫기</SBtn></>}>
+      <div className="h-full flex">
+        <nav aria-label="설정 메뉴" className="w-[200px] shrink-0 border-r border-line bg-surface py-2 overflow-y-auto">
+          {TABS.map((t) => (
+            <button
+              key={t.id}
+              aria-current={t.id === tab ? 'page' : undefined}
+              onClick={() => studioStore.set({ settingsTab: t.id })}
+              className={`w-full h-10 px-4 text-left text-body ${t.id === tab ? 'bg-surface-raised font-bold text-text shadow-[inset_-2px_0_0_rgb(var(--brand))]' : 'text-text-secondary hover:bg-surface-raised/60 hover:text-text'}`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </nav>
+        <div className="flex-1 min-w-0 overflow-y-auto px-6 py-5">
+          <h2 className="mb-4 text-[1.125rem] font-bold text-text">{title}</h2>
+          <div className="max-w-[600px]">
+            {tab === 'general' ? <General /> : tab === 'toonation' ? <Toonation /> : tab === 'stream' ? <Stream /> : tab === 'output' ? <Output /> : tab === 'video' ? <Video /> : tab === 'audio' ? <Audio /> : tab === 'appearance' ? <Appearance /> : tab === 'update' ? <Update /> : <About />}
+          </div>
+        </div>
+      </div>
+    </ChildWindow>
+  );
+}
+
+// ------------------------------------------------------------------ 공통 줄
+
+function Row({ label, desc, children }: { label: ReactNode; desc?: ReactNode; children: ReactNode }) {
+  return (
+    <div className="flex items-center gap-4 py-3 border-b border-line-subtle">
+      <div className="flex-1 min-w-0">
+        <div className="text-body font-semibold text-text">{label}</div>
+        {desc && <div className="mt-0.5 text-caption text-text-tertiary">{desc}</div>}
+      </div>
+      <div className="shrink-0">{children}</div>
+    </div>
+  );
+}
+
+function Note({ children }: { children: ReactNode }) {
+  return <p className="mt-4 rounded-control bg-surface-raised border border-line px-3 py-2 text-caption text-text-secondary leading-relaxed">{children}</p>;
+}
+
+const setStream = (patch: Partial<StreamSettings>) => studioStore.set((s) => ({ stream: { ...s.stream, ...patch } }));
+
+// ------------------------------------------------------------------ 일반
+
+function General() {
+  const layout = useStore(studioStore, (s) => s.layout.id);
+  const [reset, setReset] = useState(false);
+  return (
+    <div>
+      <Row label="방송 중에 창을 닫을 때 확인" desc="방송 중에 X를 누르면 방송을 끝내고 닫을지 먼저 물어봐요.">
+        <Tag tone="success">항상 켜짐</Tag>
+      </Row>
+      <Row label="편집기 배치" desc={`지금: ${LAYOUTS[layout].name} · 위쪽 메뉴 [레이아웃]에서 바꿔요.`}>
+        <SBtn size="sm" onClick={() => studioStore.set({ settingsTab: null, page: 'layout' })}>레이아웃 열기</SBtn>
+      </Row>
+      <Row label="장면·소스 처음 상태로" desc="장면·소스·오디오·위젯 설정을 처음 상태로 되돌려요. 투네이션 계정 설정은 그대로예요.">
+        <SBtn size="sm" variant="secondary" onClick={() => setReset(true)}>
+          처음 상태로
+        </SBtn>
+      </Row>
+      <Note>장면·소스·편집기 배치는 이 PC에 저장돼요. 스트림 키는 저장하지 않아요 (송출 엔진을 붙일 때 Windows 보안 저장소에 넣을 예정이에요).</Note>
+      {reset && (
+        <Confirm
+          danger
+          message="장면·소스를 처음 상태로 되돌릴까요?"
+          note="되돌린 뒤에는 다시 살릴 수 없어요."
+          confirmLabel="처음 상태로"
+          onCancel={() => setReset(false)}
+          onConfirm={() => {
+            try {
+              localStorage.removeItem('toona.studio');
+            } catch {
+              /* noop */
+            }
+            location.reload();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ 투네이션 연동 (로그인)
+
+function Toonation() {
+  const user = useData((d) => d.session.user);
+  const phase = useData((d) => d.session.phase);
+  const live = useData((d) => d.live);
+  const [logout, setLogout] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
+  const loggedIn = phase === 'ready' && !!user;
+  const login = async () => {
+    setBusy(true);
+    setMsg(null);
+    // 서버 연동: 투네이션 웹 로그인 창 (캡차·SNS 로그인은 웹페이지가 처리한다). 예시 데이터: 바로 들어간다
+    const r = dataSource === 'server' ? await api.serverLogin('web') : await api.loginWithSns('예시 계정');
+    setBusy(false);
+    if (!r.ok) setMsg({ tone: 'error', text: 'error' in r ? r.error : '로그인하지 못했어요.' });
+  };
+  const status = !loggedIn
+    ? { dot: 'bg-text-tertiary', text: '로그인 전' }
+    : dataSource === 'mock'
+      ? { dot: 'bg-warning', text: '예시 데이터로 체험 중' }
+      : live.state === 'connected'
+        ? { dot: 'bg-live', text: `실시간 연결됨 · 받은 후원 ${live.received}건` }
+        : live.state === 'connecting'
+          ? { dot: 'bg-warning', text: '실시간 연결 중…' }
+          : live.state === 'error'
+            ? { dot: 'bg-danger', text: live.message }
+            : { dot: 'bg-text-tertiary', text: '실시간 연결 안 됨' };
+  return (
+    <div className="space-y-5">
+      <div className="rounded-card border border-line bg-surface px-4 py-4 flex items-center gap-4">
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-2">
+            <span className={`w-2.5 h-2.5 shrink-0 rounded-pill ${status.dot}`} />
+            <span className="text-body font-bold text-text break-all">{loggedIn ? user!.nickname : '투네이션 계정에 로그인하세요'}</span>
+          </div>
+          <p className="mt-1 text-caption text-text-secondary break-all">{loggedIn ? `${user!.loginMethod} · ${status.text}` : '로그인하면 내 위젯이 자동으로 연결되고 후원 알림·대기 중인 후원이 보여요.'}</p>
+        </div>
+        {loggedIn ? (
+          <SBtn variant="secondary" onClick={() => setLogout(true)}>
+            <LogOut size={14} /> 로그아웃
+          </SBtn>
+        ) : (
+          <SBtn variant="primary" size="lg" disabled={busy} onClick={() => void login()} data-testid="login">
+            <LogIn size={15} /> {busy ? '로그인 창 여는 중…' : '투네이션 로그인'}
+          </SBtn>
+        )}
+      </div>
+      {msg && <p className={`text-caption break-all ${msg.tone === 'error' ? 'text-danger' : 'text-text-secondary'}`}>{msg.text}</p>}
+      {dataSource === 'server' ? <ServerSection loggedIn={loggedIn} /> : <MockSection />}
+      {logout && (
+        <Confirm
+          confirmLabel="로그아웃"
+          message="투네이션 계정에서 로그아웃할까요?"
+          note="장면·소스는 그대로 남아요. 위젯은 다시 로그인하면 연결돼요."
+          onCancel={() => setLogout(false)}
+          onConfirm={() => {
+            setLogout(false);
+            api.logout();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function MockSection() {
+  return (
+    <div className="rounded-card border border-warning-line bg-warning-tint px-4 py-3 space-y-2">
+      <p className="text-body font-semibold text-text">지금은 예시 데이터로 보고 있어요</p>
+      <p className="text-caption text-text-secondary">후원·대기 중인 후원·위젯 내용이 실제 계정이 아닌 예시예요.{canUseServer ? ' 투네이션 서버(기본: 개발 서버 dev.toon.at)로 바꾸면 내 계정으로 로그인해요.' : ' 설치형 프로그램에서 투네이션 서버로 로그인할 수 있어요.'}</p>
+      {canUseServer && (
+        <SBtn size="sm" variant="primary" onClick={() => switchDataSource('server')}>
+          투네이션 서버로 전환
+        </SBtn>
+      )}
+    </div>
+  );
+}
+
+/** 서버 주소·웹 리모컨 주소 연결·연동 기록 (리모컨 설정 > 투네이션 연동과 같다) */
+function ServerSection({ loggedIn }: { loggedIn: boolean }) {
+  const [host, setHost] = useState('');
+  const [ws, setWs] = useState('');
+  const [apiHost, setApiHost] = useState('');
+  const [apiDefault, setApiDefault] = useState('');
+  const [initial, setInitial] = useState({ host: '', ws: '', api: '' });
+  const [msg, setMsg] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
+  const [more, setMore] = useState(false);
+  useEffect(() => {
+    void desktop?.server.info().then((i) => {
+      setHost(i.host);
+      setWs(i.wsBase);
+      setApiHost(i.apiHost);
+      setApiDefault(i.apiDefault);
+      setInitial({ host: i.host, ws: i.wsBase, api: i.apiHost });
+    });
+  }, []);
+  const save = async () => {
+    try {
+      const info = await desktop!.server.configure(host, ws, apiHost);
+      if (info.host !== initial.host) return location.reload();
+      setInitial({ host: info.host, ws: info.wsBase, api: info.apiHost });
+      setMsg({ tone: 'ok', text: '저장했어요. 실시간 연결을 다시 시작해요.' });
+      await desktop!.server.disconnect();
+      void desktop!.server.connect();
+    } catch (e) {
+      setMsg({ tone: 'error', text: (e as Error).message });
+    }
+  };
+  const exportLog = async () => {
+    const r = await desktop!.server.exportLog();
+    if (r.ok) setMsg({ tone: 'ok', text: `연동 기록을 저장했어요: ${r.path}` });
+  };
+  return (
+    <div className="space-y-4">
+      <label className="block">
+        <span className="block text-caption font-semibold text-text-secondary mb-1">서버 주소</span>
+        <input aria-label="서버 주소" className={inputCls} value={host} onChange={(e) => setHost(e.target.value)} placeholder="https://dev.toon.at" />
+        {host && isProductionHost(host) && <span className="block mt-1 text-micro font-semibold text-danger">운영 서버예요. 일시정지·볼륨 같은 조작이 실제 방송에 바로 반영돼요.</span>}
+      </label>
+      {!loggedIn && <ControllerConnect />}
+      <button onClick={() => setMore((v) => !v)} className="text-caption font-semibold text-link">
+        {more ? '고급 설정 접기' : '고급 설정 (웹소켓·통합 API 주소)'}
+      </button>
+      {more && (
+        <div className="space-y-4">
+          <label className="block">
+            <span className="block text-caption font-semibold text-text-secondary mb-1">웹소켓 주소 (비우면 자동으로 찾아요)</span>
+            <input aria-label="웹소켓 주소" className={inputCls} value={ws} onChange={(e) => setWs(e.target.value)} placeholder="wss://…" />
+          </label>
+          <label className="block">
+            <span className="block text-caption font-semibold text-text-secondary mb-1">통합 API 주소 (비우면 {apiDefault || '자동'})</span>
+            <input aria-label="통합 API 주소" className={inputCls} value={apiHost} onChange={(e) => setApiHost(e.target.value)} placeholder={apiDefault} />
+          </label>
+        </div>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <SBtn size="sm" variant="primary" disabled={host === initial.host && ws === initial.ws && apiHost === initial.api} onClick={() => void save()}>
+          저장
+        </SBtn>
+        <SBtn size="sm" disabled={!loggedIn} onClick={() => void api.serverReload()}>
+          <RefreshCw size={13} /> 서버에서 다시 받기
+        </SBtn>
+        <SBtn size="sm" onClick={() => void exportLog()}>
+          연동 기록 저장
+        </SBtn>
+        <SBtn size="sm" variant="ghost" onClick={() => switchDataSource('mock')}>
+          예시 데이터로 체험
+        </SBtn>
+      </div>
+      {msg && <p className={`text-caption break-all ${msg.tone === 'error' ? 'text-danger' : 'text-text-secondary'}`}>{msg.text}</p>}
+      <ul className="text-caption text-text-tertiary space-y-1 list-disc pl-4">
+        <li>로그인하면 후원 알림(미니 피드)·대기 중인 후원·알림 일시정지가 실제 계정으로 동작해요.</li>
+        <li>위젯 설정은 아직 이 PC에 저장해요. 위젯 설정 서버 API가 열리면 계정에 저장해요.</li>
+        <li>화면이 이상하면 [연동 기록 저장]으로 만든 파일을 전달해 주세요. 알림창 해시·토큰은 가려서 저장돼요.</li>
+      </ul>
+    </div>
+  );
+}
+
+/** 웹 리모컨 주소(…/widget/controller/<해시>)로 바로 연결 */
+function ControllerConnect() {
+  const [url, setUrl] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const c = parseControllerUrl(url);
+  const connect = async () => {
+    setBusy(true);
+    setError(null);
+    const r = await api.serverLogin('controller', url);
+    setBusy(false);
+    if (r.ok) setUrl('');
+    else setError(r.error);
+  };
+  return (
+    <div>
+      <span className="block text-caption font-semibold text-text-secondary mb-1">또는 웹 리모컨 주소로 연결</span>
+      <div className="flex gap-2">
+        <input aria-label="웹 리모컨 주소" type="password" autoComplete="off" className={`${inputCls} flex-1`} placeholder="https://…/widget/controller/…" value={url} onChange={(e) => setUrl(e.target.value)} />
+        <SBtn variant="secondary" disabled={!c || busy} onClick={() => void connect()}>
+          {busy ? '연결 중…' : '연결'}
+        </SBtn>
+      </div>
+      <p className={`mt-1 text-micro ${url.trim() && !c ? 'text-danger' : c && isProductionHost(c.host) ? 'text-danger font-semibold' : 'text-text-tertiary'}`}>
+        {!url.trim() ? '이 주소는 비밀번호처럼 다뤄 주세요. 화면에 보이지 않게 가려서 받아요.' : !c ? '…/widget/controller/… 형식의 주소가 아니에요.' : isProductionHost(c.host) ? '운영 서버 주소예요. 조작이 실제 방송에 바로 반영돼요.' : `서버: ${new URL(c.host).host}`}
+      </p>
+      {error && <p className="mt-1 text-caption text-danger">{error}</p>}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ 송출
+
+function Stream() {
+  const s = useStore(studioStore, (x) => x.stream);
+  const live = useStore(studioStore, (x) => x.live.state !== 'off');
+  return (
+    <div>
+      <Row label="방송 플랫폼">
+        <Seg label="방송 플랫폼" value={s.platform} options={[['youtube', '유튜브'], ['custom', '직접 입력 (RTMP)']]} onChange={(platform) => setStream({ platform, server: platform === 'youtube' ? 'rtmp://a.rtmp.youtube.com/live2' : s.server })} />
+      </Row>
+      <div className="py-3 border-b border-line-subtle space-y-3">
+        <label className="block">
+          <span className="block text-body font-semibold text-text mb-1">서버 주소</span>
+          <input aria-label="서버 주소" disabled={live || s.platform === 'youtube'} className={inputCls} value={s.server} onChange={(e) => setStream({ server: e.target.value })} placeholder="rtmp://…" />
+        </label>
+        <label className="block">
+          <span className="block text-body font-semibold text-text mb-1">스트림 키</span>
+          <input aria-label="스트림 키" type="password" autoComplete="off" disabled={live} className={inputCls} value={s.key} onChange={(e) => setStream({ key: e.target.value, method: 'key' })} placeholder="방송 플랫폼에서 복사한 스트림 키" />
+          <span className="block mt-1 text-micro text-text-tertiary">스트림 키는 화면에 가려서 보이고, 프로그램을 닫으면 지워져요 (이 PC에 저장하지 않아요).</span>
+        </label>
+        {s.platform === 'youtube' && (
+          <button onClick={() => openUrl('https://studio.youtube.com/channel/UC/livestreaming')} className="inline-flex items-center gap-1 text-caption font-semibold text-link">
+            유튜브 스튜디오에서 스트림 키 복사 <ExternalLink size={12} />
+          </button>
+        )}
+      </div>
+      <Note>지금 [라이브 하기]는 흉내만 내요. 실제 송출은 다음 단계에서 OBS 엔진을 붙이면 동작해요.</Note>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ 출력
+
+function Output() {
+  const s = useStore(studioStore, (x) => x.stream);
+  const [lo, hi] = bitrateRange(s);
+  return (
+    <div>
+      <Row label="인코더" desc="자동: 이 PC에서 되는 하드웨어 인코더를 골라요 (인텔 QuickSync → NVIDIA → AMD → 소프트웨어).">
+        <select aria-label="인코더" value={s.encoder} onChange={(e) => setStream({ encoder: e.target.value as StreamSettings['encoder'] })} className={`${inputCls} w-56`}>
+          <option value="auto">자동 (추천)</option>
+          <option value="qsv">인텔 QuickSync</option>
+          <option value="nvenc">NVIDIA NVENC</option>
+          <option value="amf">AMD AMF</option>
+          <option value="x264">소프트웨어 (x264)</option>
+        </select>
+      </Row>
+      <Row label="비트레이트" desc={`유튜브 권장: ${lo.toLocaleString()}~${hi.toLocaleString()} kbps`}>
+        <span className="relative block w-56">
+          <input aria-label="비트레이트" inputMode="numeric" value={s.bitrate.toLocaleString()} onChange={(e) => setStream({ bitrate: Math.min(50000, Number(e.target.value.replace(/[^\d]/g, '')) || 0) })} className={`${inputCls} pr-14 font-num`} />
+          <span className="absolute right-3 top-1/2 -translate-y-1/2 text-caption text-text-tertiary">kbps</span>
+        </span>
+      </Row>
+      {(s.bitrate < lo || s.bitrate > hi) && <p className="pt-2 text-caption text-warning-text">권장 범위를 벗어났어요. 화질이 떨어지거나 끊길 수 있어요.</p>}
+      <Row label="녹화 파일 위치" desc="녹화는 지금 목업이라 파일을 만들지 않아요.">
+        <span className="text-caption text-text-secondary font-num">동영상\투네이션 스튜디오</span>
+      </Row>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ 비디오
+
+function Video() {
+  const s = useStore(studioStore, (x) => x.stream);
+  const dual = useStore(studioStore, (x) => x.dualOutput);
+  return (
+    <div>
+      <Row label="가로 화면 해상도" desc="방송에 나가는 크기예요. 노트북은 720p를 추천해요.">
+        <Seg label="가로 화면 해상도" value={s.resolution} options={[['1920x1080', '1080p'], ['1280x720', '720p']]} onChange={(resolution) => setStream({ resolution })} />
+      </Row>
+      <Row label="세로 화면 해상도" desc={dual ? '가로/세로 모드에서 세로 방송에 쓰여요.' : '위쪽 메뉴에서 [가로/세로 모드]를 켜면 쓰여요.'}>
+        <Seg label="세로 화면 해상도" value={s.verticalResolution} options={[['1080x1920', '1080×1920'], ['720x1280', '720×1280']]} onChange={(verticalResolution) => setStream({ verticalResolution })} />
+      </Row>
+      <Row label="초당 프레임 (FPS)">
+        <Seg label="초당 프레임" value={s.fps} options={[[30, '30'], [60, '60']]} onChange={(fps) => setStream({ fps })} />
+      </Row>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ 오디오
+
+const DEVICES: Record<string, string[]> = {
+  desktop: ['스피커 (Realtek)', '헤드셋 (USB Audio)', 'HDMI 출력'],
+  mic: ['USB 마이크 (Yeti)', '헤드셋 마이크 (USB Audio)', '마이크 배열 (Realtek)'],
+  game: ['League of Legends', '전체 데스크톱 소리'],
+  alert: ['투네이션 위젯'],
+};
+
+function Audio() {
+  const mixer = useStore(studioStore, (x) => x.mixer);
+  return (
+    <div>
+      {mixer.map((c) => (
+        <Row key={c.id} label={c.name} desc={c.kind === 'mic' ? '마이크 장치' : c.kind === 'desktop' ? '들리는 소리 장치' : undefined}>
+          <select aria-label={`${c.name} 장치`} value={c.device} onChange={(e) => updateChannel(c.id, { device: e.target.value })} className={`${inputCls} w-64`}>
+            {Array.from(new Set([c.device, ...(DEVICES[c.kind] ?? [])])).map((d) => (
+              <option key={d} value={d}>
+                {d}
+              </option>
+            ))}
+          </select>
+        </Row>
+      ))}
+      <Note>장치 목록은 예시예요. OBS 엔진을 붙이면 이 PC의 실제 장치가 보여요.</Note>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ 모양
+
+function Appearance() {
+  const theme = useStore(settingsStore, (s) => s.theme);
+  return (
+    <div>
+      <Row label="테마">
+        <Seg label="테마" value={theme} options={[['dark', '다크'], ['light', '라이트']]} onChange={(t) => api.updateSettings({ theme: t })} />
+      </Row>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ 업데이트
+
+function Update() {
+  const [st, setSt] = useState<UpdateStatus>({ state: desktop ? 'idle' : 'unsupported' });
+  const [auto, setAuto] = useState(true);
+  useEffect(() => {
+    if (!desktop) return;
+    void desktop.updates.status().then(setSt);
+    void desktop.updates.getAuto().then(setAuto);
+    return desktop.updates.onStatus(setSt);
+  }, []);
+  const text =
+    st.state === 'checking' ? '새 버전을 확인하는 중…'
+    : st.state === 'latest' ? '최신 버전이에요.'
+    : st.state === 'available' ? `새 버전 ${st.version}이 있어요.`
+    : st.state === 'downloading' ? `${st.version} 받는 중… ${Math.round(st.percent)}%`
+    : st.state === 'downloaded' ? `${st.version}을 받았어요. 곧 다시 시작해서 설치해요.`
+    : st.state === 'error' ? `확인하지 못했어요: ${st.message}`
+    : st.state === 'unsupported' ? '설치한 프로그램에서만 업데이트를 확인해요.'
+    : '아직 확인하지 않았어요.';
+  return (
+    <div>
+      <Row label={`지금 버전 ${APP_VERSION}`} desc={text}>
+        {st.state === 'available' ? (
+          <SBtn variant="primary" onClick={() => void desktop?.updates.download()}>
+            <Download size={14} /> 받고 다시 시작
+          </SBtn>
+        ) : (
+          <SBtn disabled={!desktop || st.state === 'checking' || st.state === 'downloading' || st.state === 'unsupported'} onClick={() => void desktop?.updates.check()}>
+            <RefreshCw size={14} /> 지금 확인
+          </SBtn>
+        )}
+      </Row>
+      <Row label="자동으로 확인" desc="프로그램을 켤 때 새 버전이 있는지 확인하고 알려 줘요.">
+        <Toggle
+          on={auto}
+          disabled={!desktop}
+          label="자동으로 확인"
+          onChange={(v) => {
+            setAuto(v);
+            void desktop?.updates.setAuto(v);
+          }}
+        />
+      </Row>
+      <Note>방송 중에는 업데이트를 설치하지 않아요. 새 버전은 GitHub 릴리스에서 받아요.</Note>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ 프로그램 정보
+
+const SOURCE_URL = 'https://github.com/caprisontoon/toona-studio';
+
+function About() {
+  const [info, setInfo] = useState<AppInfo | null>(null);
+  useEffect(() => void desktop?.app.info().then(setInfo), []);
+  return (
+    <div className="space-y-4 text-body text-text">
+      <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2">
+        <dt className="text-text-secondary">프로그램</dt>
+        <dd className="font-semibold">투네이션 스튜디오 {APP_VERSION}</dd>
+        {info && (
+          <>
+            <dt className="text-text-secondary">Electron</dt>
+            <dd className="font-num">{info.electron} (Chromium {info.chrome})</dd>
+          </>
+        )}
+        <dt className="text-text-secondary">라이선스</dt>
+        <dd>GPL-2.0 이상 (OBS 엔진 라이선스를 따라요)</dd>
+        <dt className="text-text-secondary">소스 코드</dt>
+        <dd>
+          <button className="inline-flex items-center gap-1 font-semibold text-link" onClick={() => openUrl(SOURCE_URL)}>
+            {SOURCE_URL.replace('https://', '')} <ExternalLink size={12} />
+          </button>
+        </dd>
+        <dt className="text-text-secondary">공식 홈페이지</dt>
+        <dd>
+          <button className="inline-flex items-center gap-1 font-semibold text-link" onClick={() => openUrl('https://toon.at')}>
+            toon.at <ExternalLink size={12} />
+          </button>
+        </dd>
+      </dl>
+      <div>
+        <h3 className="mb-1.5 text-caption font-bold text-text-secondary">오픈소스 고지</h3>
+        <ul className="text-caption text-text-tertiary space-y-1 list-disc pl-4">
+          <li>Electron · Chromium (MIT, BSD) · React (MIT) · Tailwind CSS (MIT) · lucide 아이콘 (ISC)</li>
+          <li>제주고딕 글꼴 (SIL Open Font License 1.1)</li>
+          <li>OBS Studio · obs-studio-node (GPL-2.0) — 송출 엔진 단계에서 들어가요</li>
+          <li>화면 배치는 OBS 기반 방송 프로그램들의 일반적인 구성을 참고했고, 다른 회사의 로고·이름·아이콘은 쓰지 않았어요.</li>
+        </ul>
+      </div>
+    </div>
+  );
+}

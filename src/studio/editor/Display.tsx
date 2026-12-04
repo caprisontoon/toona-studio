@@ -1,0 +1,203 @@
+// 편집기 미리보기 영역 (스트림랩스 Display).
+// - 기본: 가로(16:9) 화면 하나
+// - 가로/세로 모드: 가로 화면 + 세로(9:16) 화면 나란히. 소스마다 보일 화면을 고른다
+// - 스튜디오 모드: 편집 화면(왼쪽) · [전환] · 방송 화면(오른쪽)
+// 소스를 누르면 선택(테두리 + 손잡이 + 이름표), 끌면 이동, 오른쪽 아래 손잡이로 크기 조절. 방송 화면은 고칠 수 없다.
+import { ArrowRight, Plus, Sparkles, SquareArrowOutUpRight } from 'lucide-react';
+import { useRef } from 'react';
+import { useStore } from '../../state/store';
+import { focusAgent } from '../agent';
+import { SBtn } from '../parts';
+import { SourceView } from '../SourceView';
+import { activeScene, isWidget, programScene, setHighlight, studioStore, transition, updateSource, verticalRect, type Rect, type Scene, type StudioSource } from '../store';
+
+type Orientation = 'horizontal' | 'vertical';
+
+export function DisplayArea() {
+  const dual = useStore(studioStore, (s) => s.dualOutput);
+  const studio = useStore(studioStore, (s) => s.studioMode);
+  const scene = useStore(studioStore, (s) => activeScene(s));
+  const program = useStore(studioStore, (s) => programScene(s));
+  const same = scene.id === program.id;
+
+  if (studio) {
+    return (
+      <div className="h-full flex items-stretch gap-3 p-3">
+        <Labeled label="편집 화면" sub={scene.name}>
+          <Canvases scene={scene} editable dual={dual} />
+        </Labeled>
+        <div className="shrink-0 flex flex-col items-center justify-center gap-2">
+          <SBtn variant="primary" onClick={transition} disabled={same} aria-label="방송 화면으로 전환">
+            전환 <ArrowRight size={15} />
+          </SBtn>
+          <span className="text-micro text-text-tertiary">{same ? '같은 장면' : '편집 → 방송'}</span>
+        </div>
+        <Labeled label="방송 화면" sub={program.name} live>
+          <Canvases scene={program} editable={false} dual={dual} />
+        </Labeled>
+      </div>
+    );
+  }
+  return (
+    <div className="h-full p-3">
+      <Canvases scene={scene} editable dual={dual} />
+    </div>
+  );
+}
+
+function Labeled({ label, sub, live, children }: { label: string; sub: string; live?: boolean; children: React.ReactNode }) {
+  const isLive = useStore(studioStore, (s) => s.live.state === 'live');
+  return (
+    <div className="flex-1 min-w-0 flex flex-col gap-1.5">
+      <div className="h-5 flex items-center gap-2 text-caption">
+        <span className="font-bold text-text">{label}</span>
+        <span className="text-text-tertiary truncate">{sub}</span>
+        {live && isLive && <span className="ml-auto h-[18px] px-1.5 rounded-tag bg-danger-strong text-white text-[10px] font-extrabold leading-[18px]">LIVE</span>}
+      </div>
+      <div className="flex-1 min-h-0">{children}</div>
+    </div>
+  );
+}
+
+/** 가로 화면 (+ 가로/세로 모드면 세로 화면) */
+function Canvases({ scene, editable, dual }: { scene: Scene; editable: boolean; dual: boolean }) {
+  const res = useStore(studioStore, (s) => s.stream);
+  if (!dual) return <Fit ratio={16 / 9}><Canvas scene={scene} orientation="horizontal" editable={editable} chip={`${res.resolution.replace('x', '×')} · ${res.fps}fps`} /></Fit>;
+  return (
+    <div className="h-full flex gap-3">
+      <div className="flex-[16] min-w-0 flex flex-col gap-1">
+        <span className="text-micro font-semibold text-text-tertiary">가로 · {res.resolution.replace('x', '×')}</span>
+        <div className="flex-1 min-h-0"><Fit ratio={16 / 9}><Canvas scene={scene} orientation="horizontal" editable={editable} /></Fit></div>
+      </div>
+      <div className="flex-[6] min-w-0 flex flex-col gap-1">
+        <span className="text-micro font-semibold text-text-tertiary">세로 · {res.verticalResolution.replace('x', '×')}</span>
+        <div className="flex-1 min-h-0"><Fit ratio={9 / 16}><Canvas scene={scene} orientation="vertical" editable={editable} /></Fit></div>
+      </div>
+    </div>
+  );
+}
+
+/** 주어진 비율로 칸 안에 가장 크게 (가운데 정렬) */
+function Fit({ ratio, children }: { ratio: number; children: React.ReactNode }) {
+  return (
+    <div className="w-full h-full flex items-center justify-center" style={{ containerType: 'size' }}>
+      <div style={{ aspectRatio: String(ratio), width: `min(100cqw, calc(100cqh * ${ratio}))` }} className="relative">
+        {children}
+      </div>
+    </div>
+  );
+}
+
+const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
+const rectOf = (src: StudioSource, o: Orientation): Rect => (o === 'vertical' ? verticalRect(src) : src);
+const shows = (src: StudioSource, o: Orientation) => src.visible && (src.display ?? 'both') !== (o === 'vertical' ? 'horizontal' : 'vertical');
+
+function Canvas({ scene, orientation, editable, chip }: { scene: Scene; orientation: Orientation; editable: boolean; chip?: string }) {
+  const selected = useStore(studioStore, (s) => (s.selectedDisplay === orientation || !s.dualOutput ? s.selectedSourceId : null));
+  const highlight = useStore(studioStore, (s) => (s.highlight?.sceneId === scene.id ? s.highlight : null));
+  const isLive = useStore(studioStore, (s) => s.live.state === 'live');
+  const isProgram = useStore(studioStore, (s) => programScene(s).id === scene.id);
+  const ref = useRef<HTMLDivElement>(null);
+  const W = orientation === 'vertical' ? 1080 : 1920;
+  const H = orientation === 'vertical' ? 1920 : 1080;
+
+  const startDrag = (e: React.PointerEvent, src: StudioSource, mode: 'move' | 'resize') => {
+    e.stopPropagation();
+    if (!editable) return;
+    studioStore.set({ selectedSourceId: src.id, selectedDisplay: orientation });
+    if (highlight && !highlight.sourceIds.includes(src.id)) setHighlight(null);
+    if (src.locked || !ref.current) return;
+    const box = ref.current.getBoundingClientRect();
+    const sx = e.clientX;
+    const sy = e.clientY;
+    const start = rectOf(src, orientation);
+    const apply = (r: Rect) => (orientation === 'vertical' ? updateSource(src.id, { v: r }) : updateSource(src.id, r));
+    const move = (ev: PointerEvent) => {
+      const dx = (ev.clientX - sx) / box.width;
+      const dy = (ev.clientY - sy) / box.height;
+      if (mode === 'move') apply({ ...start, x: clamp(start.x + dx, -0.5, 1), y: clamp(start.y + dy, -0.5, 1) });
+      else apply({ ...start, w: clamp(start.w + dx, 0.03, 1.5), h: clamp(start.h + dy, 0.03, 1.5) });
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
+
+  const sel = scene.sources.find((x) => x.id === selected && shows(x, orientation));
+  const selRect = sel && rectOf(sel, orientation);
+  return (
+    <div
+      ref={ref}
+      data-testid={`display-${orientation}${editable ? '' : '-program'}`}
+      onPointerDown={() => editable && studioStore.set({ selectedSourceId: null })}
+      onDoubleClick={() => sel && editable && studioStore.set(isWidget(sel.kind) ? { widgetEditor: sel.kind } : { sourceEditor: sel.id })}
+      className="absolute inset-0 bg-black overflow-hidden select-none"
+      style={{ containerType: 'size' }}
+    >
+      {[...scene.sources].reverse().map((src) => {
+        if (!shows(src, orientation)) return null;
+        const r = rectOf(src, orientation);
+        return (
+          <div
+            key={src.id}
+            onPointerDown={(e) => startDrag(e, src, 'move')}
+            className={`absolute ${editable && !src.locked ? 'cursor-move' : ''} ${highlight?.sourceIds.includes(src.id) ? 'outline-2 outline-dashed outline-offset-[3px] outline-brand-bi' : ''}`}
+            style={{ left: `${r.x * 100}%`, top: `${r.y * 100}%`, width: `${r.w * 100}%`, height: `${r.h * 100}%` }}
+          >
+            <SourceView src={src} />
+          </div>
+        );
+      })}
+
+      {/* 선택 표시: 맨 위에 따로 그려 다른 소스에 가리지 않게 */}
+      {sel && selRect && editable && (
+        <div className="absolute pointer-events-none border-2 border-brand-bi" style={{ left: `${selRect.x * 100}%`, top: `${selRect.y * 100}%`, width: `${selRect.w * 100}%`, height: `${selRect.h * 100}%` }}>
+          <span className="absolute -top-[22px] -left-0.5 h-5 px-2 rounded-t-[4px] bg-brand-bi text-black text-[11px] font-bold leading-5 whitespace-nowrap">
+            {sel.name} · {Math.round(selRect.w * W)}×{Math.round(selRect.h * H)}
+          </span>
+          {!sel.locked && (
+            <>
+              {['-left-[5px] -top-[5px]', '-right-[5px] -top-[5px]', '-left-[5px] -bottom-[5px]'].map((c) => (
+                <span key={c} className={`absolute ${c} w-2 h-2 bg-white border border-brand-bi`} />
+              ))}
+              <span aria-label="크기 조절" onPointerDown={(e) => startDrag(e, sel, 'resize')} className="pointer-events-auto absolute -right-[6px] -bottom-[6px] w-2.5 h-2.5 bg-white border border-brand-bi cursor-nwse-resize" />
+            </>
+          )}
+        </div>
+      )}
+
+      {/* 방송 중: 방송에 나가는 화면 테두리 빨강 */}
+      <span aria-hidden className={`absolute inset-0 pointer-events-none ${isLive && isProgram ? 'ring-2 ring-inset ring-danger-strong' : ''}`} />
+      {chip && <span className="absolute top-2 right-2 h-6 px-2 rounded-tag bg-black/70 text-white/85 text-[11px] font-num leading-6 pointer-events-none">{chip}</span>}
+      {highlight && editable && (
+        <span className="absolute bottom-3 left-1/2 -translate-x-1/2 h-7 px-3 rounded-pill bg-black/80 border border-brand-bi text-white text-caption font-semibold flex items-center gap-1.5 whitespace-nowrap pointer-events-none">
+          <Sparkles size={13} className="text-brand-bi" /> 에이전트가 추가한 소스 {highlight.sourceIds.length}개
+        </span>
+      )}
+      {scene.sources.length === 0 && editable && <EmptyScene />}
+    </div>
+  );
+}
+
+function EmptyScene() {
+  return (
+    <div className="absolute inset-4 rounded-[8px] border border-dashed border-white/25 flex flex-col items-center justify-center text-center" onPointerDown={(e) => e.stopPropagation()}>
+      <span className="w-[52px] h-[52px] rounded-card bg-white/10 flex items-center justify-center text-white/80">
+        <SquareArrowOutUpRight size={22} />
+      </span>
+      <div className="mt-4 text-[18px] font-bold text-white">아직 소스가 없어요</div>
+      <div className="mt-1 text-body text-white/70">소스를 추가하거나 AI 에이전트에게 장면 구성을 맡겨 보세요</div>
+      <div className="mt-4 flex gap-2">
+        <SBtn variant="primary" size="lg" onClick={() => studioStore.set({ addSource: { tab: 'media', pick: null } })}>
+          <Plus size={15} /> 소스 추가
+        </SBtn>
+        <SBtn variant="secondary" size="lg" onClick={focusAgent}>
+          <Sparkles size={15} /> 에이전트에게 맡기기
+        </SBtn>
+      </div>
+    </div>
+  );
+}

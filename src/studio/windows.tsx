@@ -1,0 +1,291 @@
+// 편집기에서 여는 안쪽 창들: 소스 추가(스트림랩스 Source Showcase) · 소스 속성 · 라이브 하기 · 방송 종료 확인
+import { Radio, TriangleAlert } from 'lucide-react';
+import { useState } from 'react';
+import { useStore } from '../state/store';
+import { api } from '../state/app';
+import { SBtn, Seg, Tag, inputCls, RangeField } from './parts';
+import { SourceView } from './SourceView';
+import { ChildWindow } from './Window';
+import { SearchBox, Showcase } from './widgets/Showcase';
+import { startStream, stopStream } from './agent';
+import { KIND_META, activeScene, addSource, bitrateRange, findSource, isWidget, openSettings, resLabel, streamReady, studioStore, updateSource, type SourceKind, type StreamSettings } from './store';
+
+// ------------------------------------------------------------------ 소스 추가
+
+export function AddSourceWindow({ tab, pick }: { tab: 'media' | 'widgets'; pick: SourceKind | null }) {
+  const [q, setQ] = useState('');
+  const scene = useStore(studioStore, (s) => activeScene(s).name);
+  const close = () => studioStore.set({ addSource: null });
+  const set = (patch: Partial<{ tab: 'media' | 'widgets'; pick: SourceKind | null }>) => studioStore.set((s) => ({ addSource: { tab, pick, ...s.addSource, ...patch } }));
+  const add = (k: SourceKind) => {
+    const src = addSource(k);
+    studioStore.set({ addSource: null, selectedSourceId: src.id, ...(isWidget(k) ? { widgetEditor: k } : { sourceEditor: src.id }) });
+  };
+  const tabBtn = (id: 'media' | 'widgets', label: string) => (
+    <button key={id} role="tab" aria-selected={tab === id} onClick={() => set({ tab: id, pick: null })} className={`h-11 px-1 text-body font-semibold border-b-2 -mb-px ${tab === id ? 'border-brand text-text' : 'border-transparent text-text-secondary hover:text-text'}`}>
+      {label}
+    </button>
+  );
+  return (
+    <ChildWindow
+      testId="add-source"
+      title={`소스 추가 · 「${scene}」 장면`}
+      onClose={close}
+      width={1080}
+      height={720}
+      footer={
+        <>
+          <span className="flex-1 text-caption text-text-tertiary">카드를 두 번 누르면 바로 추가돼요.</span>
+          <SBtn variant="ghost" onClick={close}>
+            닫기
+          </SBtn>
+          <SBtn variant="primary" disabled={!pick} onClick={() => pick && add(pick)}>
+            소스 추가
+          </SBtn>
+        </>
+      }
+    >
+      <div className="h-full flex flex-col">
+        <div role="tablist" className="shrink-0 flex items-center gap-6 px-4 border-b border-line">
+          {tabBtn('media', '일반 소스')}
+          {tabBtn('widgets', '투네이션 위젯')}
+          <span className="flex-1" />
+          <SearchBox value={q} onChange={setQ} />
+        </div>
+        <div className="flex-1 min-h-0">
+          <Showcase tab={tab} pick={pick} onPick={(k) => set({ pick: k })} onAdd={add} query={q} />
+        </div>
+      </div>
+    </ChildWindow>
+  );
+}
+
+// ------------------------------------------------------------------ 소스 속성 (일반 소스)
+
+const CAPTURE: Partial<Record<SourceKind, { label: string; options: string[] }>> = {
+  game: { label: '캡처할 게임', options: ['League of Legends', 'VALORANT', 'MapleStory', '전체 화면 게임 자동'] },
+  display: { label: '캡처할 모니터', options: ['모니터 1 · 2560×1440', '모니터 2 · 1920×1080'] },
+  window: { label: '캡처할 창', options: ['Chrome', 'Discord', '카카오톡', 'Spotify'] },
+  webcam: { label: '카메라', options: ['HD Webcam C920', 'OBS 가상 카메라', '내장 카메라'] },
+  image: { label: '이미지 파일', options: ['대기화면.png', '배경.jpg', '로고.png'] },
+};
+
+export function SourceEditor({ id }: { id: string }) {
+  const src = useStore(studioStore, (s) => findSource(id, s));
+  const close = () => studioStore.set({ sourceEditor: null });
+  if (!src) return null;
+  const o = src.options ?? {};
+  const setOpt = (k: string, v: string | number | boolean) => updateSource(src.id, { options: { ...o, [k]: v } });
+  const cap = CAPTURE[src.kind];
+  const capValue = String(o.target ?? KIND_META[src.kind].desc);
+  return (
+    <ChildWindow testId="source-editor" title={`${src.name} 속성`} onClose={close} width={760} height={600} footer={<><span className="flex-1 text-caption text-text-tertiary">바꾼 값은 바로 적용돼요.</span><SBtn variant="primary" onClick={close}>닫기</SBtn></>}>
+      <div className="h-full flex flex-col">
+        <div className="h-[220px] shrink-0 bg-surface-sunken flex items-center justify-center">
+          <div className="relative h-[196px] aspect-video rounded-[4px] overflow-hidden bg-black" style={{ containerType: 'size' }}>
+            <div className="absolute inset-0">
+              <SourceView src={{ ...src, options: { ...o } }} />
+            </div>
+          </div>
+        </div>
+        <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-4 border-t border-line">
+          <label className="block">
+            <span className="block text-caption text-text-secondary mb-1">소스 이름</span>
+            <input aria-label="소스 이름" value={src.name} onChange={(e) => updateSource(src.id, { name: e.target.value })} className={inputCls} />
+          </label>
+          {cap && (
+            <label className="block">
+              <span className="block text-caption text-text-secondary mb-1">{cap.label}</span>
+              <select aria-label={cap.label} value={capValue} onChange={(e) => setOpt('target', e.target.value)} className={inputCls}>
+                {Array.from(new Set([capValue, ...cap.options])).map((v) => (
+                  <option key={v}>{v}</option>
+                ))}
+              </select>
+              <span className="block mt-1 text-micro text-text-tertiary">목록은 예시예요. OBS 엔진을 붙이면 이 PC의 실제 게임·창·장치가 보여요.</span>
+            </label>
+          )}
+          {src.kind === 'text' && (
+            <>
+              <label className="block">
+                <span className="block text-caption text-text-secondary mb-1">문구</span>
+                <textarea aria-label="문구" rows={2} value={String(o.text ?? '')} onChange={(e) => setOpt('text', e.target.value)} className={`${inputCls} h-auto py-2`} />
+              </label>
+              <RangeField label="글자 크기" value={Number(o.fontSize ?? 44)} min={16} max={120} unit="px" onChange={(v) => setOpt('fontSize', v)} />
+              <label className="flex items-center gap-2">
+                <span className="text-caption text-text-secondary">글자 색</span>
+                <input type="color" aria-label="글자 색" value={String(o.color ?? '#ffffff')} onChange={(e) => setOpt('color', e.target.value)} className="w-10 h-8 rounded-control border border-line bg-surface-raised p-1" />
+              </label>
+            </>
+          )}
+          {src.kind === 'browser' && (
+            <>
+              <label className="block">
+                <span className="block text-caption text-text-secondary mb-1">웹페이지 주소</span>
+                <input aria-label="웹페이지 주소" value={String(o.url ?? '')} onChange={(e) => setOpt('url', e.target.value)} className={inputCls} placeholder="https://" />
+              </label>
+              <div className="grid grid-cols-2 gap-3">
+                {(['width', 'height'] as const).map((k) => (
+                  <label key={k} className="block">
+                    <span className="block text-caption text-text-secondary mb-1">{k === 'width' ? '너비' : '높이'} (px)</span>
+                    <input type="number" aria-label={k === 'width' ? '너비' : '높이'} value={Number(o[k] ?? 0)} onChange={(e) => setOpt(k, Number(e.target.value))} className={`${inputCls} font-num`} />
+                  </label>
+                ))}
+              </div>
+              <p className="text-micro text-text-tertiary">투네이션 위젯은 브라우저 소스 대신 [투네이션 위젯]에서 추가하면 주소 없이 자동으로 연결돼요.</p>
+            </>
+          )}
+        </div>
+      </div>
+    </ChildWindow>
+  );
+}
+
+// ------------------------------------------------------------------ 라이브 하기 / 방송 종료
+
+export function GoLiveWindow() {
+  const live = useStore(studioStore, (s) => s.live);
+  const close = () => studioStore.set({ goLiveOpen: false });
+  if (live.state === 'live') return <StopConfirm onClose={close} />;
+  return <GoLive onClose={close} />;
+}
+
+function GoLive({ onClose }: { onClose: () => void }) {
+  const s = useStore(studioStore, (x) => x.stream);
+  const dual = useStore(studioStore, (x) => x.dualOutput);
+  const ready = streamReady(s);
+  const [lo, hi] = bitrateRange(s);
+  const set = (patch: Partial<StreamSettings>) => studioStore.set((x) => ({ stream: { ...x.stream, ...patch } }));
+  const go = () => {
+    if (!startStream()) return;
+    onClose();
+    api.toast('방송을 시작했어요 (흉내: 실제 송출은 OBS 엔진을 붙인 뒤 돼요)');
+  };
+  return (
+    <ChildWindow
+      testId="golive-window"
+      title="라이브 하기"
+      onClose={onClose}
+      width={640}
+      height={600}
+      footer={
+        <>
+          <span className="flex-1" />
+          <SBtn variant="ghost" onClick={onClose}>
+            취소
+          </SBtn>
+          <SBtn variant="live" disabled={!ready} onClick={go} data-testid="golive-confirm">
+            <Radio size={14} /> 방송 시작
+          </SBtn>
+        </>
+      }
+    >
+      <div className="h-full overflow-y-auto p-5 space-y-5">
+        <div className="flex items-start gap-2 rounded-control border border-warning-line bg-warning-tint px-3 py-2 text-caption text-text-secondary">
+          <TriangleAlert size={15} className="shrink-0 mt-0.5 text-warning" />
+          지금은 방송 시작을 흉내만 내요. 실제 송출은 다음 단계에서 OBS 엔진을 붙이면 동작해요.
+        </div>
+        <section className="space-y-3">
+          <h3 className="text-body font-bold text-text">방송 정보</h3>
+          <label className="block">
+            <span className="block text-caption text-text-secondary mb-1">방송 제목</span>
+            <input aria-label="방송 제목" value={s.title} onChange={(e) => set({ title: e.target.value })} placeholder="오늘의 방송 제목" className={inputCls} />
+          </label>
+          <div className="flex items-center gap-3">
+            <span className="text-caption text-text-secondary w-16">공개 범위</span>
+            <Seg label="공개 범위" value={s.privacy} options={[['public', '공개'], ['unlisted', '일부 공개'], ['private', '비공개']]} onChange={(privacy) => set({ privacy })} />
+          </div>
+        </section>
+        <section className="space-y-2">
+          <h3 className="text-body font-bold text-text">송출</h3>
+          <dl className="grid grid-cols-[auto_1fr_auto] items-center gap-x-4 gap-y-2 text-body">
+            <dt className="text-text-secondary">방송 플랫폼</dt>
+            <dd className="text-text">{s.platform === 'youtube' ? '유튜브' : '직접 입력 (RTMP)'}</dd>
+            <dd />
+            <dt className="text-text-secondary">스트림 키</dt>
+            <dd>{ready ? <Tag tone="success">입력됨</Tag> : <Tag tone="danger">없음</Tag>}</dd>
+            <dd>
+              <SBtn size="sm" onClick={() => openSettings('stream')}>
+                {ready ? '바꾸기' : '입력하기'}
+              </SBtn>
+            </dd>
+            <dt className="text-text-secondary">화질</dt>
+            <dd className="text-text font-num">
+              {resLabel(s)} {s.fps}fps · {s.bitrate.toLocaleString()}kbps {(s.bitrate < lo || s.bitrate > hi) && <span className="text-warning-text text-caption">(권장 범위 밖)</span>}
+            </dd>
+            <dd>
+              <SBtn size="sm" onClick={() => openSettings('output')}>
+                바꾸기
+              </SBtn>
+            </dd>
+            {dual && (
+              <>
+                <dt className="text-text-secondary">세로 화면</dt>
+                <dd className="text-text font-num">{s.verticalResolution.replace('x', '×')} 같이 송출</dd>
+                <dd />
+              </>
+            )}
+          </dl>
+        </section>
+        {!ready && <p className="text-caption text-danger">방송 플랫폼의 스트림 키를 넣어야 방송을 시작할 수 있어요.</p>}
+      </div>
+    </ChildWindow>
+  );
+}
+
+function StopConfirm({ onClose }: { onClose: () => void }) {
+  return (
+    <ChildWindow
+      testId="stop-window"
+      title="방송 종료"
+      onClose={onClose}
+      width={420}
+      height={220}
+      footer={
+        <>
+          <span className="flex-1" />
+          <SBtn variant="ghost" onClick={onClose}>
+            계속 방송
+          </SBtn>
+          <SBtn
+            variant="danger"
+            onClick={() => {
+              stopStream();
+              onClose();
+            }}
+            data-testid="stop-confirm"
+          >
+            방송 종료
+          </SBtn>
+        </>
+      }
+    >
+      <div className="p-5 text-body text-text">방송을 끝낼까요? 시청자 화면에서 방송이 바로 끝나요.</div>
+    </ChildWindow>
+  );
+}
+
+/** 방송 중에 프로그램 창을 닫으려 할 때 */
+export function ConfirmCloseWindow({ onClose, onQuit }: { onClose: () => void; onQuit: () => void }) {
+  return (
+    <ChildWindow
+      testId="confirm-close"
+      title="방송 중이에요"
+      onClose={onClose}
+      width={440}
+      height={230}
+      footer={
+        <>
+          <span className="flex-1" />
+          <SBtn variant="ghost" onClick={onClose}>
+            취소
+          </SBtn>
+          <SBtn variant="danger" onClick={onQuit}>
+            방송 끝내고 닫기
+          </SBtn>
+        </>
+      }
+    >
+      <div className="p-5 text-body text-text">프로그램을 닫으면 방송이 끝나요. 방송을 끝내고 닫을까요?</div>
+    </ChildWindow>
+  );
+}
