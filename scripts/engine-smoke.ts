@@ -19,6 +19,7 @@ const log = (...a: unknown[]) => {
   console.log(line);
   fs.appendFileSync(path.join(out, 'log.txt'), line + '\n');
 };
+const names2 = (fr: Record<string, [string, boolean][]>, k: string) => (fr[k] ?? []).map(([n]) => n.split(':').pop()).join(',');
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 let failed = false;
 const check = (ok: boolean, what: string) => {
@@ -114,7 +115,21 @@ app.whenReady().then(async () => {
         sources: [
           { id: 't1', kind: 'text', visible: true, x: 0.15, y: 0.08, w: 0.7, h: 0.14, options: overlayState.sources.t1.options },
           { id: 'g1', kind: 'toonGoal', visible: true, x: 0.05, y: 0.82, w: 0.4, h: 0.1 },
-          { id: 'img', kind: 'image', visible: true, x: 0.7, y: 0.45, w: 0.22, h: 0.39, options: { file: path.resolve('build/icon.png') } },
+          {
+            id: 'img',
+            kind: 'image',
+            visible: true,
+            x: 0.7,
+            y: 0.45,
+            w: 0.22,
+            h: 0.39,
+            options: { file: path.resolve('build/icon.png') },
+            // 필터: 색 보정(흑백) + 크로마키(꺼 둠)
+            filters: [
+              { id: 'fc', type: 'colorCorrection', enabled: true, settings: { saturation: -1 } },
+              { id: 'fk', type: 'chromaKey', enabled: false, settings: {} },
+            ],
+          },
           { id: 'dsp', kind: 'display', visible: true, x: 0, y: 0, w: 1, h: 1 },
         ],
       },
@@ -125,11 +140,19 @@ app.whenReady().then(async () => {
     selectedSourceId: 'img',
     mixer: [
       { id: 'desktop', kind: 'desktop', volume: 60, muted: false },
-      { id: 'mic', kind: 'mic', volume: 80, muted: true },
+      { id: 'mic', kind: 'mic', volume: 80, muted: true, filters: [{ id: 'ns', type: 'noiseSuppress', enabled: true, settings: {} }, { id: 'ng', type: 'noiseGate', enabled: true, settings: {} }, { id: 'cp', type: 'compressor', enabled: true, settings: {} }] },
     ],
   };
   engine.sync(snap);
   check(true, '장면 맞추기 (예외 없음)');
+
+  // 필터가 OBS에 실제로 걸렸는지 (이름·순서·켜짐)
+  await sleep(500);
+  const fr = await engine.filterReport();
+  log('필터', fr);
+  const names = (k: string) => (fr[k] ?? []).map(([n]) => n.split(':').pop());
+  check(names('smoke/img').join(',') === 'fc,fk' && fr['smoke/img']?.[1]?.[1] === false, '소스 필터 (색 보정 + 꺼진 크로마키)');
+  check(names('audio/mic').join(',') === 'ns,ng,cp', '마이크 필터 (잡음 제거·노이즈 게이트·컴프레서)');
 
   // 미리보기 창 붙이기 (예외만 확인)
   const win = new BrowserWindow({ width: 1280, height: 800, show: true, backgroundColor: '#0e0f12' });
@@ -149,6 +172,15 @@ app.whenReady().then(async () => {
   const shot2 = await engine.screenshot(out);
   check(!!shot2, `장면 바꾼 뒤 캡처 ${shot2}`);
   dumpImage(shot2, 'shot2');
+  engine.sync(snap);
+
+  // 필터 순서 바꾸기 · 하나 빼기
+  const img = snap.scenes[0].sources[2];
+  const micCh = snap.mixer[1];
+  engine.sync({ ...snap, scenes: [{ ...snap.scenes[0], sources: snap.scenes[0].sources.map((x) => (x === img ? { ...img, filters: [img.filters![1], img.filters![0]] } : x)) }, snap.scenes[1]], mixer: [snap.mixer[0], { ...micCh, filters: micCh.filters!.slice(1) }] });
+  await sleep(500);
+  const fr2 = await engine.filterReport();
+  check(names2(fr2, 'smoke/img') === 'fk,fc' && names2(fr2, 'audio/mic') === 'ng,cp', `필터 순서·삭제 반영 ${JSON.stringify(fr2)}`);
   engine.sync(snap);
 
   for (const k of ['display', 'webcam', 'window', 'audio_in', 'audio_out'] as const) log('장치', k, (await engine.listDevices(k)).items.slice(0, 5));

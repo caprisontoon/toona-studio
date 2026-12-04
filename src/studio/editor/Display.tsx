@@ -16,6 +16,7 @@ import { dataSource } from '../../lib/dataSource';
 import { openSourceMenu } from './SourceMenu';
 import { SBtn } from '../parts';
 import { SourceView } from '../SourceView';
+import { cssFilterOf } from '../filters';
 import { activeScene, isWidget, openSettings, programScene, setHighlight, studioStore, transition, updateSource, verticalRect, type Rect, type Scene, type StudioSource } from '../store';
 
 type Orientation = 'horizontal' | 'vertical';
@@ -153,7 +154,7 @@ function Canvas({ scene, orientation, editable, chip }: { scene: Scene; orientat
             onPointerDown={(e) => e.button === 0 && startDrag(e, src, 'move')}
             onContextMenu={(e) => editable && openSourceMenu(e, src, orientation)}
             className={`absolute ${editable && !src.locked ? 'cursor-move' : ''} ${highlight?.sourceIds.includes(src.id) ? 'outline-2 outline-dashed outline-offset-[3px] outline-brand-bi' : ''}`}
-            style={{ left: `${r.x * 100}%`, top: `${r.y * 100}%`, width: `${r.w * 100}%`, height: `${r.h * 100}%` }}
+            style={{ left: `${r.x * 100}%`, top: `${r.y * 100}%`, width: `${r.w * 100}%`, height: `${r.h * 100}%`, filter: cssFilterOf(src.filters) }}
           >
             <SourceView src={src} />
           </div>

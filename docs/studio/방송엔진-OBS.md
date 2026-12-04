@@ -1,4 +1,4 @@
-# 투네이션 스튜디오 방송 엔진 (OBS) — 0.2.0
+# 투네이션 스튜디오 방송 엔진 (OBS) — 0.2.3
 
 설치형 투네이션 스튜디오(Windows)에서 실제로 화면을 캡처하고 송출·녹화한다.
 엔진은 OBS Studio의 엔진(libobs)을 Electron에서 쓰게 해 주는 **obs-studio-node(OSN)** 를 쓴다.
@@ -37,6 +37,17 @@ src/studio/agent.ts  ─▶  송출·녹화 시작/멈춤           바뀐 것�
 | 브라우저 | `browser_source` (주소) | 칸 안에 비율 유지 |
 | 텍스트 · 투네이션 위젯 | `browser_source` (위젯 화면 서버) | 칸 크기 그대로 |
 | 데스크톱 소리 / 마이크 | `wasapi_output_capture` (채널 1) / `wasapi_input_capture` (채널 3) | — |
+
+## 필터 (src/studio/filters.ts)
+
+- 소스와 믹서 채널(마이크·데스크톱 소리)에 OBS 필터를 건다. 값은 **OBS 설정 키·단위 그대로** 저장해 엔진에 그대로 넘긴다.
+- 엔진은 소스마다 필터를 `toona-filter:<주인>:<필터 id>` 이름으로 만들고, 값이 바뀐 것만 고치고, 켜짐·순서(목록 위부터 적용)·삭제를 맞춘다.
+- 편집 화면(가벼운 미리보기)은 색 보정만 CSS로 비슷하게 보여 준다. 크로마키 등은 실제 화면(OBS)에서만 보인다.
+
+| 우리 필터 | OBS 필터 id |
+|---|---|
+| 크로마키 · 색 키 · 색 보정 · 선명하게 · 흐르기 | `chroma_key_filter_v2` · `color_key_filter_v2` · `color_filter_v2` · `sharpness_filter_v2` · `scroll_filter` |
+| 잡음 제거(AI=rnnoise / 가벼운=speex) · 노이즈 게이트 · 컴프레서 · 볼륨 키우기 · 리미터 | `noise_suppress_filter_v2` · `noise_gate_filter` · `compressor_filter` · `gain_filter` · `limiter_filter` |
 
 ## 위젯 화면 (electron/overlay.ts, src/overlay/OverlayApp.tsx)
 
@@ -77,6 +88,7 @@ src/studio/agent.ts  ─▶  송출·녹화 시작/멈춤           바뀐 것�
 
 1. 위젯 화면 서버와 엔진 켜기 (`ready` 상태와 인코더 목록 확인)
 2. 장면 구성: 텍스트 · 후원 목표 위젯 · 이미지 · 화면 캡처, 두 번째 장면, 믹서
+   - 필터: 이미지에 색 보정(흑백)·꺼진 크로마키, 마이크에 잡음 제거·노이즈 게이트·컴프레서 → OBS에 실제로 걸린 이름·순서·켜짐 확인, 순서 바꾸기·삭제 반영 확인
 3. 미리보기 화면 만들기, 방송 화면 PNG 캡처 → 장면 고친 뒤 다시 캡처
 4. 장치 목록(모니터·웹캠·창·마이크·스피커)
 5. 녹화 5초 → MP4 파일 크기 확인

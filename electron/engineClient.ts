@@ -141,6 +141,11 @@ export class EngineClient {
   }
 
   /** 방송 화면 PNG (자동 시험용) */
+  /** 시험용: OBS에 실제로 걸린 필터 */
+  filterReport() {
+    return this.call<Record<string, [string, boolean][]>>('filterReport', []).catch(() => ({}) as Record<string, [string, boolean][]>);
+  }
+
   screenshot(dir: string) {
     return this.call<string | null>('screenshot', [dir], 20_000).catch(() => null);
   }

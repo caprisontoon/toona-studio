@@ -10,7 +10,7 @@ import { SearchBox, Showcase } from './widgets/Showcase';
 import { startStream, stopStream } from './agent';
 import { hasEngine, useDevices, useEngineNotice } from './engine';
 import { desktop } from '../platform';
-import { KIND_META, activeScene, addSource, bitrateRange, findSource, isWidget, openSettings, resLabel, streamReady, studioStore, updateSource, type SourceKind, type StreamSettings } from './store';
+import { KIND_META, activeScene, addSource, bitrateRange, findSource, isWidget, openFilters, openSettings, resLabel, streamReady, studioStore, updateSource, type SourceKind, type StreamSettings } from './store';
 
 // ------------------------------------------------------------------ 소스 추가
 
@@ -84,7 +84,23 @@ export function SourceEditor({ id }: { id: string }) {
   const cap = CAPTURE[src.kind];
   const capValue = String(o.target ?? KIND_META[src.kind].desc);
   return (
-    <ChildWindow testId="source-editor" title={`${src.name} 속성`} onClose={close} width={760} height={600} footer={<><span className="flex-1 text-caption text-text-tertiary">바꾼 값은 바로 적용돼요.</span><SBtn variant="primary" onClick={close}>닫기</SBtn></>}>
+    <ChildWindow testId="source-editor" title={`${src.name} 속성`} onClose={close} width={760} height={600} footer={
+        <>
+          <span className="flex-1 text-caption text-text-tertiary">바꾼 값은 바로 적용돼요.</span>
+          <SBtn
+            variant="secondary"
+            onClick={() => {
+              close();
+              openFilters({ target: 'source', id: src.id });
+            }}
+          >
+            필터{src.filters?.length ? ` (${src.filters.length})` : ''}…
+          </SBtn>
+          <SBtn variant="primary" onClick={close}>
+            닫기
+          </SBtn>
+        </>
+      }>
       <div className="h-full flex flex-col">
         <div className="h-[220px] shrink-0 bg-surface-sunken flex items-center justify-center">
           <div className="relative h-[196px] aspect-video rounded-[4px] overflow-hidden bg-black" style={{ containerType: 'size' }}>

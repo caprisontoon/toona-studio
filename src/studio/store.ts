@@ -2,6 +2,7 @@
 // 화면 배치는 스트림랩스 데스크톱(1.22)을 따르고, 내용은 리모컨 안 방송 스튜디오(2.3~2.8)에서 옮겼다.
 // 실제 캡처·인코딩·송출은 방송 엔진(OBS)이 이 상태를 받아 한다 (src/studio/engine.ts, electron/obsEngine.ts).
 import { createStore } from '../state/store';
+import { makeFilter, type FilterType, type SourceFilter } from './filters';
 
 /** 투네이션 위젯 (위젯 메뉴·소스 추가의 [위젯] 탭) */
 export type WidgetKind = 'toonAlert' | 'toonChat' | 'toonGoal' | 'toonVote' | 'toonRoulette' | 'toonCrew' | 'toonRank' | 'toonTicker' | 'toonVideo';
@@ -31,6 +32,8 @@ export interface StudioSource extends Rect {
   display?: DisplayTarget;
   /** 일반 소스 설정 (텍스트 문구, 캡처 대상 등). 위젯 설정은 widgetSettings(계정 단위)에 있다 */
   options?: Record<string, string | number | boolean>;
+  /** 화면 필터 (크로마키·색 보정 등, 위에서부터 차례로 적용) */
+  filters?: SourceFilter[];
 }
 
 export interface Scene {
@@ -102,6 +105,8 @@ export interface AudioChannel {
   kind: 'mic' | 'desktop' | 'game' | 'alert';
   volume: number;
   muted: boolean;
+  /** 소리 필터 (잡음 제거·노이즈 게이트·컴프레서 등) */
+  filters?: SourceFilter[];
 }
 
 /** 에이전트가 방금 바꾼 것: 미리보기 점선 */
@@ -164,6 +169,8 @@ export interface StudioState {
   addSource: { tab: 'media' | 'widgets'; pick: SourceKind | null } | null;
   /** 소스 속성 창 (일반 소스) */
   sourceEditor: string | null;
+  /** 필터 창: 소스(지금 장면) 또는 믹서 채널 */
+  filterEditor: FilterTarget | null;
   goLiveOpen: boolean;
   /** 소스 오른쪽 클릭 메뉴 (화면 좌표) */
   contextMenu: { x: number; y: number; sourceId: string } | null;
@@ -349,6 +356,7 @@ export const studioStore = createStore<StudioState>({
   widgetEditor: null,
   addSource: null,
   sourceEditor: null,
+  filterEditor: null,
   goLiveOpen: false,
   contextMenu: null,
   renamingSourceId: null,
@@ -425,7 +433,7 @@ export function duplicateSource(id: string) {
   const i = sc.sources.findIndex((x) => x.id === id);
   if (i < 0) return;
   const src = sc.sources[i];
-  const copy: StudioSource = { ...src, id: sid(), name: `${src.name} 복사본`, x: Math.min(1 - src.w, src.x + 0.02), y: Math.min(1 - src.h, src.y + 0.02), options: src.options && { ...src.options }, v: src.v && { ...src.v } };
+  const copy: StudioSource = { ...src, id: sid(), name: `${src.name} 복사본`, x: Math.min(1 - src.w, src.x + 0.02), y: Math.min(1 - src.h, src.y + 0.02), options: src.options && { ...src.options }, v: src.v && { ...src.v }, filters: src.filters?.map((f) => ({ ...f, settings: { ...f.settings } })) };
   updateScene(sc.id, (s) => ({ ...s, sources: [...s.sources.slice(0, i), copy, ...s.sources.slice(i)] }));
   studioStore.set({ selectedSourceId: copy.id });
   return copy;
@@ -507,7 +515,7 @@ export function duplicateScene(id: string) {
   const i = s.scenes.findIndex((x) => x.id === id);
   if (i < 0) return;
   const src = s.scenes[i];
-  const copy: Scene = { id: sid('scene'), name: `${src.name} 복사본`, sources: src.sources.map((x) => ({ ...x, id: sid(), options: x.options && { ...x.options }, v: x.v && { ...x.v } })) };
+  const copy: Scene = { id: sid('scene'), name: `${src.name} 복사본`, sources: src.sources.map((x) => ({ ...x, id: sid(), options: x.options && { ...x.options }, v: x.v && { ...x.v }, filters: x.filters?.map((f) => ({ ...f, settings: { ...f.settings } })) })) };
   const scenes = [...s.scenes];
   scenes.splice(i + 1, 0, copy);
   studioStore.set({ scenes });
@@ -615,3 +623,38 @@ export function setHighlight(h: Omit<AgentHighlight, 'until'> | null) {
 }
 
 export const openSettings = (tab: SettingsTab = 'general') => studioStore.set({ settingsTab: tab });
+
+// ------------------------------------------------------------------ 필터
+
+/** 필터를 거는 대상: 지금 장면의 소스 또는 믹서 채널 */
+export type FilterTarget = { target: 'source'; id: string } | { target: 'audio'; id: string };
+
+export const openFilters = (t: FilterTarget) => studioStore.set({ filterEditor: t, contextMenu: null });
+
+export function targetFilters(t: FilterTarget, s = studioStore.get()): SourceFilter[] {
+  return (t.target === 'source' ? findSource(t.id, s)?.filters : s.mixer.find((c) => c.id === t.id)?.filters) ?? [];
+}
+
+function setFilters(t: FilterTarget, fn: (list: SourceFilter[]) => SourceFilter[]) {
+  const list = fn(targetFilters(t));
+  if (t.target === 'source') updateSource(t.id, { filters: list });
+  else updateChannel(t.id, { filters: list });
+}
+
+export function addFilter(t: FilterTarget, type: FilterType) {
+  const f = makeFilter(type);
+  setFilters(t, (l) => [...l, f]);
+  return f;
+}
+export function updateFilter(t: FilterTarget, filterId: string, patch: Partial<SourceFilter>) {
+  setFilters(t, (l) => l.map((f) => (f.id === filterId ? { ...f, ...patch, settings: patch.settings ? { ...f.settings, ...patch.settings } : f.settings } : f)));
+}
+export function removeFilter(t: FilterTarget, filterId: string) {
+  setFilters(t, (l) => l.filter((f) => f.id !== filterId));
+}
+export function moveFilter(t: FilterTarget, filterId: string, dir: -1 | 1) {
+  setFilters(t, (l) => {
+    const i = l.findIndex((f) => f.id === filterId);
+    return i < 0 || i + dir < 0 || i + dir >= l.length ? l : move(l, i, i + dir);
+  });
+}

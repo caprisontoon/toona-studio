@@ -1,6 +1,6 @@
 // 편집기 아래 칸: 장면 · 소스 · 믹서 (스트림랩스 SceneSelector / SourceSelector / Mixer 배치).
 // 칸마다 머리줄(굵은 제목 + 오른쪽 아이콘 버튼)과 목록 상자로 되어 있다.
-import { ChevronDown, Copy, Eye, EyeOff, GripVertical, Lock, LockOpen, Monitor, MoreHorizontal, Pencil, Plus, Settings2, Smartphone, Trash2, Volume2, VolumeX } from 'lucide-react';
+import { ChevronDown, Copy, Eye, EyeOff, GripVertical, Lock, LockOpen, Monitor, MoreHorizontal, Pencil, Plus, Settings2, SlidersHorizontal, Smartphone, Trash2, Volume2, VolumeX } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useStore } from '../../state/store';
 import { engineStore } from '../engine';
@@ -16,6 +16,7 @@ import {
   deleteScene,
   duplicateScene,
   isWidget,
+  openFilters,
   programScene,
   renameScene,
   reorderScene,
@@ -354,6 +355,16 @@ function Channel({ c }: { c: AudioChannel }) {
         <button aria-label={c.muted ? `${c.name} 음소거 해제` : `${c.name} 음소거`} aria-pressed={c.muted} onClick={() => updateChannel(c.id, { muted: !c.muted })} className={`w-6 h-6 rounded-tag flex items-center justify-center hover:bg-surface-raised ${c.muted ? 'text-danger' : 'text-text-secondary'}`}>
           {c.muted ? <VolumeX size={15} /> : <Volume2 size={15} />}
         </button>
+        {(c.kind === 'mic' || c.kind === 'desktop') && (
+          <button
+            aria-label={`${c.name} 필터`}
+            title={c.filters?.length ? `필터 ${c.filters.length}개` : '필터 (잡음 제거 등)'}
+            onClick={() => openFilters({ target: 'audio', id: c.id })}
+            className={`relative w-6 h-6 rounded-tag flex items-center justify-center hover:bg-surface-raised ${c.filters?.some((f) => f.enabled) ? 'text-brand' : 'text-text-secondary'}`}
+          >
+            <SlidersHorizontal size={14} />
+          </button>
+        )}
       </div>
     </li>
   );

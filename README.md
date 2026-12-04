@@ -24,6 +24,7 @@
 | 오른쪽 도크 | AI 에이전트(Ctrl+K) | `src/studio/Dock.tsx`, `src/studio/AgentPanel.tsx` |
 | 창 틀 | 제목줄 · 위쪽 메뉴 · 상태 줄 | `src/studio/shell/Shell.tsx` |
 | 시작 안내 | 처음 켤 때: 투네이션 로그인 → 장면 고르기 → 스트림 키 | `src/studio/Onboarding.tsx` |
+| 필터 | 소스(크로마키·색 보정 등) · 믹서 채널(잡음 제거·노이즈 게이트·컴프레서 등) | `src/studio/FiltersWindow.tsx`, `src/studio/filters.ts` |
 | 소스 오른쪽 클릭 메뉴 · 삭제 확인 | 소스 목록·미리보기에서 | `src/studio/editor/SourceMenu.tsx` |
 | 단축키 | 목록은 설정 > 단축키 | `src/studio/shortcuts.ts` |
 

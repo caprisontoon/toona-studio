@@ -1,9 +1,9 @@
 // 소스 오른쪽 클릭 메뉴 (소스 목록·미리보기 화면에서 연다)와 소스 삭제 확인.
-import { ArrowDownToLine, ArrowUpToLine, ChevronDown, ChevronUp, Copy, Eye, EyeOff, Lock, LockOpen, Maximize, Pencil, Settings2, Trash2, Crosshair } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpToLine, ChevronDown, ChevronUp, Copy, Eye, EyeOff, Lock, LockOpen, Maximize, Pencil, Settings2, SlidersHorizontal, Trash2, Crosshair } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useStore } from '../../state/store';
 import { Confirm } from '../../components/ui';
-import { duplicateSource, findSource, fitSource, isWidget, moveSource, moveSourceTo, removeSource, studioStore, updateSource, type StudioSource } from '../store';
+import { duplicateSource, findSource, fitSource, isWidget, moveSource, moveSourceTo, openFilters, removeSource, studioStore, updateSource, type StudioSource } from '../store';
 import { openSourceSettings } from './Panels';
 
 /** 오른쪽 클릭으로 메뉴 열기 */
@@ -61,6 +61,9 @@ export function SourceContextMenu() {
       <div className="px-3 pt-1 pb-1.5 text-micro font-semibold text-text-tertiary truncate">{src.name}</div>
       <Item icon={<Settings2 size={14} />} onClick={run(() => openSourceSettings(src))} hint="두 번 클릭">
         {isWidget(src.kind) ? '위젯 설정' : '속성'}
+      </Item>
+      <Item icon={<SlidersHorizontal size={14} />} onClick={run(() => openFilters({ target: 'source', id: src.id }))}>
+        필터{src.filters?.length ? ` (${src.filters.length})` : ''}
       </Item>
       <Item icon={<Pencil size={14} />} onClick={run(() => studioStore.set({ renamingSourceId: src.id }))} hint="F2">
         이름 바꾸기

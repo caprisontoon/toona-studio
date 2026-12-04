@@ -9,6 +9,7 @@
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { FILTER_META, obsFilterSettings, type SourceFilter } from '../src/studio/filters';
 import {
   CANVAS,
   DEVICE_INPUT,
@@ -89,7 +90,22 @@ export interface EnginePaths {
   appVersion: string;
 }
 
+/** OBS에 붙인 필터 하나 */
+interface TrackedFilter {
+  filter: any;
+  type: string;
+  settingsKey: string;
+  enabled: boolean;
+}
+/** 입력 하나에 붙인 필터들 */
+interface FilterSet {
+  map: Map<string, TrackedFilter>;
+  order: string;
+}
+const newFilterSet = (): FilterSet => ({ map: new Map(), order: '' });
+
 interface Tracked {
+  filters: FilterSet;
   input: OsnInput;
   item: OsnSceneItem;
   /** 마지막으로 적용한 입력 설정 (바뀐 경우만 update) */
@@ -106,7 +122,7 @@ export class ObsEngine {
   private videoConfig: VideoConfig = { width: 1280, height: 720, fps: 30 };
   private transition: OsnSource | null = null;
   private scenes = new Map<string, { scene: OsnScene; items: Map<string, Tracked>; order: string }>();
-  private audio = new Map<string, { input: OsnInput; fader: any; volmeter: any; deviceId: string }>();
+  private audio = new Map<string, { input: OsnInput; fader: any; volmeter: any; deviceId: string; filters: FilterSet }>();
   private programSceneId = '';
   private overlayBase = '';
   private stream: OsnOutput | null = null;
@@ -219,7 +235,7 @@ export class ObsEngine {
       fader.attach(input);
       const volmeter = osn.VolmeterFactory.create(1);
       volmeter.attach(input);
-      this.audio.set(id, { input, fader, volmeter, deviceId: 'default' });
+      this.audio.set(id, { input, fader, volmeter, deviceId: 'default', filters: newFilterSet() });
     };
     make('desktop', 'wasapi_output_capture', 1);
     make('mic', 'wasapi_input_capture', 3);
@@ -276,6 +292,7 @@ export class ObsEngine {
           a.input.update({ device_id: dev });
           a.deviceId = dev;
         }
+        this.syncFilters(a.input, a.filters, ch.filters, `audio-${ch.id}`);
       }
       // 스튜디오 모드 미리보기 칸이 보는 장면
       const edit = this.displays.get('edit');
@@ -307,7 +324,7 @@ export class ObsEngine {
         const item = entry.scene.add(input);
         item.alignment = 5; // 왼쪽 위
         item.boundsAlignment = 0;
-        t = { input, item, settingsKey, type: plan.type, transformKey: '', visible: true };
+        t = { input, item, settingsKey, type: plan.type, transformKey: '', visible: true, filters: newFilterSet() };
         entry.items.set(src.id, t);
         entry.order = '';
       } else if (t.settingsKey !== settingsKey) {
@@ -329,6 +346,7 @@ export class ObsEngine {
       }
       const sel = src.id === selected;
       if (t.item.selected !== sel) t.item.selected = sel;
+      this.syncFilters(t.input, t.filters, src.filters, src.id);
     }
     for (const [id, t] of entry.items) {
       if (seen.has(id)) continue;
@@ -341,6 +359,69 @@ export class ObsEngine {
     if (order !== entry.order) {
       for (const src of [...sources].reverse()) entry.items.get(src.id)?.item.moveTop();
       entry.order = order;
+    }
+  }
+
+  /** 필터 맞추기: 없는 건 만들고, 바뀐 설정·켜짐만 고치고, 빠진 건 떼고, 순서를 맞춘다 */
+  private syncFilters(input: OsnInput, set: FilterSet, list: SourceFilter[] | undefined, owner: string) {
+    const osn = this.osn;
+    const want = (list ?? []).filter((f) => FILTER_META[f.type]);
+    const seen = new Set<string>();
+    for (const f of want) {
+      seen.add(f.id);
+      const meta = FILTER_META[f.type];
+      const settings = obsFilterSettings(f);
+      const settingsKey = JSON.stringify(settings);
+      let t = set.map.get(f.id);
+      if (t && t.type !== meta.obsId) {
+        this.dropFilter(input, t);
+        set.map.delete(f.id);
+        t = undefined;
+      }
+      if (!t) {
+        try {
+          const filter = osn.FilterFactory.create(meta.obsId, `toona-filter:${owner}:${f.id}`, settings);
+          if (!filter) continue;
+          (input as any).addFilter(filter);
+          t = { filter, type: meta.obsId, settingsKey, enabled: true };
+          set.map.set(f.id, t);
+          set.order = '';
+        } catch (e) {
+          console.warn('[engine] 필터를 만들지 못했어요', meta.obsId, e);
+          continue;
+        }
+      } else if (t.settingsKey !== settingsKey) {
+        t.filter.update(settings);
+        t.settingsKey = settingsKey;
+      }
+      if (t.enabled !== f.enabled) {
+        t.filter.enabled = f.enabled;
+        t.enabled = f.enabled;
+      }
+    }
+    for (const [id, t] of set.map) {
+      if (seen.has(id)) continue;
+      this.dropFilter(input, t);
+      set.map.delete(id);
+      set.order = '';
+    }
+    // 순서: 차례로 맨 아래로 보내면 목록 순서와 같아진다 (위에서부터 적용)
+    const order = want.map((f) => f.id).join(',');
+    if (order !== set.order) {
+      for (const f of want) {
+        const t = set.map.get(f.id);
+        if (t) (input as any).setFilterOrder(t.filter, 3 /* Bottom */);
+      }
+      set.order = order;
+    }
+  }
+
+  private dropFilter(input: OsnInput, t: TrackedFilter) {
+    try {
+      (input as any).removeFilter(t.filter);
+      t.filter.release();
+    } catch {
+      /* 이미 없음 */
     }
   }
 
@@ -628,6 +709,22 @@ export class ObsEngine {
     if (!d) return;
     this.hideDisplay('edit');
     this.showDisplay(d.handle, 'edit', d.rect, d.dark);
+  }
+
+  /** 시험용: OBS에 실제로 걸린 필터 (소스·소리 입력별 [이름, 켜짐]) */
+  filterReport(): Record<string, [string, boolean][]> {
+    const out: Record<string, [string, boolean][]> = {};
+    const read = (key: string, input: OsnInput) => {
+      try {
+        const list = ((input as any).filters ?? []) as any[];
+        if (list.length) out[key] = list.map((f) => [String(f.name), !!f.enabled]);
+      } catch (e) {
+        out[key] = [[`오류: ${String(e)}`, false]];
+      }
+    };
+    for (const [sceneId, entry] of this.scenes) for (const [id, t] of entry.items) read(`${sceneId}/${id}`, t.input);
+    for (const [id, a] of this.audio) read(`audio/${id}`, a.input);
+    return out;
   }
 
   /** 방송 화면 캡처 파일 (자동 시험·진단용). 만든 파일 경로 */

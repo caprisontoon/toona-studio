@@ -1,6 +1,7 @@
 // 방송 엔진(OBS, obs-studio-node)과 화면이 주고받는 모양, 그리고 "우리 소스 → OBS 소스" 바꾸는 규칙.
 // 화면(렌더러)과 메인 프로세스(electron/obsEngine.ts)가 같이 쓴다. 순수 함수만 두어 리눅스에서도 시험한다.
 import type { AudioChannel, MediaKind, SourceKind, StreamSettings } from './store';
+import type { SourceFilter } from './filters';
 
 /** OBS 캔버스(기준 화면) 크기. 우리 좌표(0~1)를 이 크기에 곱한다. 송출 크기는 따로 줄인다 */
 export const CANVAS = { width: 1920, height: 1080 } as const;
@@ -41,6 +42,7 @@ export interface EngineSource {
   w: number;
   h: number;
   options?: Record<string, string | number | boolean>;
+  filters?: SourceFilter[];
 }
 
 export interface EngineScene {
@@ -57,7 +59,7 @@ export interface EngineSnapshot {
   /** 편집 중인 장면 (스튜디오 모드일 때 왼쪽 미리보기) */
   editSceneId: string;
   selectedSourceId: string | null;
-  mixer: Pick<AudioChannel, 'id' | 'kind' | 'volume' | 'muted' | 'deviceId'>[];
+  mixer: Pick<AudioChannel, 'id' | 'kind' | 'volume' | 'muted' | 'deviceId' | 'filters'>[];
 }
 
 /** 송출 화면 설정 (방송·녹화 중이 아닐 때만 바꾼다) */
