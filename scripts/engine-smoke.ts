@@ -258,6 +258,16 @@ app.whenReady().then(async () => {
   check(!(await engine.audioReport()).in2, '오디오 채널 지우기');
   engine.sync(snap);
 
+  // 장면 컬렉션 바꾸기: 장면이 통째로 바뀐다 → 방송 장면을 먼저 바꾸고 예전 장면은 정리
+  engine.sync({ ...snap, scenes: [{ id: 'col2', sources: [{ id: 'c2', kind: 'color', visible: true, x: 0, y: 0, w: 0.5, h: 0.5, options: { color: '#3366ff' } }] }], programSceneId: 'col2', editSceneId: 'col2', selectedSourceId: null });
+  await sleep(800);
+  const c2 = await engine.itemReport('col2', 'c2');
+  const old = await engine.itemReport('smoke', 'img');
+  check(!!c2 && c2.type === 'color_source_v3' && !old, `장면 컬렉션 바꾸기 (새 장면 ${c2?.type}, 예전 장면 정리 ${!old})`);
+  engine.sync(snap);
+  await sleep(800);
+  check(!!(await engine.itemReport('smoke', 'img')) && !(await engine.itemReport('col2', 'c2')), '원래 컬렉션으로 돌아오기');
+
   for (const k of ['display', 'webcam', 'window', 'audio_in', 'audio_out'] as const) log('장치', k, (await engine.listDevices(k)).items.slice(0, 5));
 
   // 녹화 5초

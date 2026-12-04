@@ -427,12 +427,6 @@ export class ObsEngine {
         }
         this.syncScene(entry, sc.sources, snap.selectedSourceId);
       }
-      for (const [id, entry] of this.scenes) {
-        if (seen.has(id)) continue;
-        for (const t of entry.items.values()) this.dropItem(t);
-        entry.scene.release();
-        this.scenes.delete(id);
-      }
       this.applyTransition(snap);
       // 방송 장면 바꾸기 (고른 전환 효과로)
       if (snap.programSceneId !== this.programSceneId) {
@@ -442,6 +436,13 @@ export class ObsEngine {
           else (this.transition as any).set(target.scene);
           this.programSceneId = snap.programSceneId;
         }
+      }
+      // 없어진 장면 정리 (장면 삭제·컬렉션 바꾸기). 방송 장면을 먼저 바꾼 뒤에 지운다
+      for (const [id, entry] of this.scenes) {
+        if (seen.has(id)) continue;
+        for (const t of entry.items.values()) this.dropItem(t);
+        entry.scene.release();
+        this.scenes.delete(id);
       }
       this.syncMixer(snap.mixer);
       // 스튜디오 모드 미리보기 칸이 보는 장면

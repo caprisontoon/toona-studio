@@ -1,6 +1,6 @@
 // 편집기 아래 칸: 장면 · 소스 · 믹서 (스트림랩스 SceneSelector / SourceSelector / Mixer 배치).
 // 칸마다 머리줄(굵은 제목 + 오른쪽 아이콘 버튼)과 목록 상자로 되어 있다.
-import { Blend, ChevronDown, Copy, Eye, EyeOff, GripVertical, Lock, LockOpen, Monitor, MoreHorizontal, Pencil, Plus, Settings, Settings2, SlidersHorizontal, Smartphone, Trash2, Volume2, VolumeX } from 'lucide-react';
+import { Blend, Check, ChevronDown, Copy, FileUp, FolderCog, Eye, EyeOff, GripVertical, Lock, LockOpen, Monitor, MoreHorizontal, Pencil, Plus, Settings, Settings2, SlidersHorizontal, Smartphone, Trash2, Volume2, VolumeX } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useStore } from '../../state/store';
 import { engineStore } from '../engine';
@@ -27,6 +27,7 @@ import {
   selectScene,
   sourceDesc,
   studioStore,
+  switchCollection,
   updateChannel,
   updateSource,
   type AudioChannel,
@@ -71,6 +72,46 @@ export function HeadBtn({ label, onClick, children, disabled, active }: { label:
 
 // ------------------------------------------------------------------ 장면
 
+/** 장면 칸 제목: "장면 · 컬렉션 이름 ▾" → 컬렉션 바꾸기 · 관리 · OBS 장면 가져오기 */
+function CollectionPicker() {
+  const collections = useStore(studioStore, (s) => s.collections);
+  const currentId = useStore(studioStore, (s) => s.collectionId);
+  const [open, setOpen] = useState(false);
+  const anchor = useRef<HTMLButtonElement>(null);
+  const current = collections.find((c) => c.id === currentId);
+  const pick = (fn: () => void) => {
+    setOpen(false);
+    fn();
+  };
+  return (
+    <>
+      <button ref={anchor} aria-label={`장면 컬렉션: ${current?.name ?? ''}`} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="flex items-center gap-1 min-w-0 rounded-control hover:bg-surface-raised px-1 -mx-1">
+        <span>장면</span>
+        <span className="max-w-[140px] truncate text-caption font-semibold text-text-tertiary">· {current?.name}</span>
+        <ChevronDown size={13} className="shrink-0 text-text-tertiary" />
+      </button>
+      <Popover anchor={anchor.current} open={open} onClose={() => setOpen(false)} className="w-64 py-1">
+        <div role="menu" aria-label="장면 컬렉션">
+          <div className="px-3 pt-1 pb-1.5 text-micro font-bold text-text-tertiary">장면 컬렉션</div>
+          {collections.map((c) => (
+            <button key={c.id} role="menuitemradio" aria-checked={c.id === currentId} onClick={() => pick(() => switchCollection(c.id))} className="w-full px-3 py-1.5 flex items-center gap-2 text-left text-body text-text hover:bg-surface-raised">
+              <span className="w-4 shrink-0 text-link">{c.id === currentId && <Check size={14} />}</span>
+              <span className="truncate">{c.name}</span>
+            </button>
+          ))}
+          <div className="my-1 border-t border-line" />
+          <button role="menuitem" onClick={() => pick(() => studioStore.set({ collectionsOpen: 'manage' }))} className="w-full px-3 py-1.5 flex items-center gap-2 text-left text-body text-text hover:bg-surface-raised">
+            <FolderCog size={14} className="text-text-secondary" /> 컬렉션 관리…
+          </button>
+          <button role="menuitem" onClick={() => pick(() => studioStore.set({ collectionsOpen: 'import' }))} className="w-full px-3 py-1.5 flex items-center gap-2 text-left text-body text-text hover:bg-surface-raised">
+            <FileUp size={14} className="text-text-secondary" /> OBS 장면 가져오기…
+          </button>
+        </div>
+      </Popover>
+    </>
+  );
+}
+
 export function ScenesPanel() {
   const scenes = useStore(studioStore, (s) => s.scenes);
   const activeId = useStore(studioStore, (s) => s.activeSceneId);
@@ -84,7 +125,7 @@ export function ScenesPanel() {
     <Panel
       testId="panel-scenes"
       collapsible
-      title="장면"
+      title={<CollectionPicker />}
       actions={
         <>
           <HeadBtn label={`장면 전환 효과 (${transitionLabel(transitionNow)})`} onClick={() => studioStore.set({ transitionOpen: true })}>

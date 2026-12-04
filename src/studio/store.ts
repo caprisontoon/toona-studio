@@ -47,6 +47,17 @@ export interface Scene {
   sources: StudioSource[];
 }
 
+/** 장면 컬렉션: 장면 묶음 하나 (예: 게임 방송용, 토크 방송용). 믹서·위젯 설정은 모든 컬렉션이 같이 쓴다 */
+export interface SceneCollection {
+  id: string;
+  name: string;
+}
+/** 지금 열려 있지 않은 컬렉션의 장면 */
+export interface CollectionData {
+  scenes: Scene[];
+  activeSceneId: string;
+}
+
 export interface StreamSettings {
   platform: 'youtube' | 'custom';
   method: 'account' | 'key';
@@ -154,6 +165,12 @@ export type WidgetOptions = Record<string, string | number | boolean>;
 
 export interface StudioState {
   page: Page;
+  /** 장면 컬렉션 목록 (지금 컬렉션의 장면은 scenes에, 나머지는 collectionData에) */
+  collections: SceneCollection[];
+  collectionId: string;
+  collectionData: Record<string, CollectionData>;
+  /** 장면 컬렉션 관리 창 (import = OBS 장면 가져오기 화면으로 열기) */
+  collectionsOpen: null | 'manage' | 'import';
   scenes: Scene[];
   /** 편집 중인 장면 (스튜디오 모드가 꺼져 있으면 방송에도 이 장면이 나간다) */
   activeSceneId: string;
@@ -303,7 +320,7 @@ export const LAYOUTS: Record<LayoutId, { name: string; desc: string; slots: numb
  * 스트림 키는 여기에 남기지 않는다 (기억하기는 메인 프로세스가 윈도우 보안 저장소로 암호화해 저장, src/studio/streamKey.ts).
  */
 const SAVE_KEY = 'toona.studio';
-type Saved = Pick<StudioState, 'scenes' | 'activeSceneId' | 'mixer' | 'stream' | 'layout' | 'bottomHeight' | 'widgetSettings' | 'dualOutput' | 'transition'>;
+type Saved = Pick<StudioState, 'scenes' | 'activeSceneId' | 'mixer' | 'stream' | 'layout' | 'bottomHeight' | 'widgetSettings' | 'dualOutput' | 'transition' | 'collections' | 'collectionId' | 'collectionData'>;
 function loadSaved(): Partial<Saved> {
   try {
     const raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(SAVE_KEY);
@@ -338,10 +355,24 @@ export function finishOnboarding() {
   }
   studioStore.set({ onboarding: false });
 }
+/** 저장된 컬렉션 목록 다듬기 (0.2.6 이하는 컬렉션이 없어 지금 장면을 '기본 장면' 컬렉션으로) */
+function loadCollections(v: Partial<Saved>): Pick<StudioState, 'collections' | 'collectionId' | 'collectionData'> {
+  const list = Array.isArray(v.collections) ? v.collections.filter((c) => c && typeof c.id === 'string' && typeof c.name === 'string') : [];
+  if (!list.length || !list.some((c) => c.id === v.collectionId)) return { collections: [{ id: 'col-default', name: '기본 장면' }], collectionId: 'col-default', collectionData: {} };
+  const data: Record<string, CollectionData> = {};
+  for (const c of list) {
+    const d = v.collectionData?.[c.id];
+    if (c.id !== v.collectionId) data[c.id] = d && Array.isArray(d.scenes) && d.scenes.length ? d : { scenes: [{ id: sid('scene'), name: '장면 1', sources: [] }], activeSceneId: '' };
+  }
+  return { collections: list, collectionId: v.collectionId!, collectionData: data };
+}
+
 const firstScene = saved.scenes?.some((x) => x.id === saved.activeSceneId) ? saved.activeSceneId! : (saved.scenes?.[0].id ?? talk.id);
 
 export const studioStore = createStore<StudioState>({
   page: 'editor',
+  ...loadCollections(saved),
+  collectionsOpen: null,
   scenes: saved.scenes ?? [talk, waiting],
   activeSceneId: firstScene,
   programSceneId: firstScene,
@@ -409,7 +440,7 @@ export const studioStore = createStore<StudioState>({
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 let lastSaved: Saved | null = null;
-const SAVED_KEYS: (keyof Saved)[] = ['scenes', 'activeSceneId', 'mixer', 'stream', 'layout', 'bottomHeight', 'widgetSettings', 'dualOutput', 'transition'];
+const SAVED_KEYS: (keyof Saved)[] = ['scenes', 'activeSceneId', 'mixer', 'stream', 'layout', 'bottomHeight', 'widgetSettings', 'dualOutput', 'transition', 'collections', 'collectionId', 'collectionData'];
 studioStore.subscribe(() => {
   const s = studioStore.get();
   if (lastSaved && SAVED_KEYS.every((k) => lastSaved![k] === s[k])) return;
@@ -587,12 +618,16 @@ export function renameScene(id: string, name: string) {
   if (name.trim()) updateScene(id, (sc) => ({ ...sc, name: name.trim() }));
 }
 
+/** 소스 깊은 복사 (새 id) */
+const cloneSources = (list: StudioSource[]): StudioSource[] =>
+  list.map((x) => ({ ...x, id: sid(), options: x.options && { ...x.options }, v: x.v && { ...x.v }, filters: x.filters?.map((f) => ({ ...f, settings: { ...f.settings } })), xf: x.xf && { ...x.xf, crop: x.xf.crop && { ...x.xf.crop } } }));
+
 export function duplicateScene(id: string) {
   const s = studioStore.get();
   const i = s.scenes.findIndex((x) => x.id === id);
   if (i < 0) return;
   const src = s.scenes[i];
-  const copy: Scene = { id: sid('scene'), name: `${src.name} 복사본`, sources: src.sources.map((x) => ({ ...x, id: sid(), options: x.options && { ...x.options }, v: x.v && { ...x.v }, filters: x.filters?.map((f) => ({ ...f, settings: { ...f.settings } })) })) };
+  const copy: Scene = { id: sid('scene'), name: `${src.name} 복사본`, sources: cloneSources(src.sources) };
   const scenes = [...s.scenes];
   scenes.splice(i + 1, 0, copy);
   studioStore.set({ scenes });
@@ -766,4 +801,105 @@ export function moveFilter(t: FilterTarget, filterId: string, dir: -1 | 1) {
     const i = l.findIndex((f) => f.id === filterId);
     return i < 0 || i + dir < 0 || i + dir >= l.length ? l : move(l, i, i + dir);
   });
+}
+
+// ------------------------------------------------------------------ 장면 컬렉션
+
+/** 컬렉션 바꾸기: 지금 장면을 넣어 두고 고른 컬렉션의 장면을 꺼낸다 */
+export function switchCollection(id: string) {
+  const s = studioStore.get();
+  if (id === s.collectionId || !s.collections.some((c) => c.id === id)) return;
+  const next = s.collectionData[id] ?? { scenes: [{ id: sid('scene'), name: '장면 1', sources: [] }], activeSceneId: '' };
+  const scenes = next.scenes.length ? next.scenes : [{ id: sid('scene'), name: '장면 1', sources: [] }];
+  const active = scenes.some((x) => x.id === next.activeSceneId) ? next.activeSceneId : scenes[0].id;
+  const data = { ...s.collectionData, [s.collectionId]: { scenes: s.scenes, activeSceneId: s.activeSceneId } };
+  delete data[id];
+  studioStore.set({
+    collectionId: id,
+    collectionData: data,
+    scenes,
+    activeSceneId: active,
+    programSceneId: active,
+    selectedSourceId: null,
+    sourceEditor: null,
+    filterEditor: s.filterEditor?.target === 'audio' ? s.filterEditor : null,
+    transformEditor: null,
+    contextMenu: null,
+    renamingSourceId: null,
+    confirmDeleteId: null,
+    highlight: null,
+  });
+}
+
+/** 같은 이름이 있으면 뒤에 번호 */
+function uniqueName(name: string, list: SceneCollection[]) {
+  const base = name.trim() || '새 컬렉션';
+  if (!list.some((c) => c.name === base)) return base;
+  let n = 2;
+  while (list.some((c) => c.name === `${base} ${n}`)) n++;
+  return `${base} ${n}`;
+}
+
+/** 새 컬렉션 만들고 바로 연다 (장면을 주지 않으면 빈 장면 하나) */
+export function createCollection(name: string, data?: CollectionData): SceneCollection {
+  const s = studioStore.get();
+  const col: SceneCollection = { id: sid('col'), name: uniqueName(name, s.collections) };
+  const scenes = data?.scenes.length ? data.scenes : [{ id: sid('scene'), name: '장면 1', sources: [] }];
+  studioStore.set({ collections: [...s.collections, col], collectionData: { ...s.collectionData, [col.id]: { scenes, activeSceneId: data?.activeSceneId ?? scenes[0].id } } });
+  switchCollection(col.id);
+  return col;
+}
+
+export function renameCollection(id: string, name: string) {
+  if (!name.trim()) return;
+  studioStore.set((s) => ({ collections: s.collections.map((c) => (c.id === id ? { ...c, name: name.trim() } : c)) }));
+}
+
+/** 컬렉션 복사 (장면·소스는 새 id로) */
+export function duplicateCollection(id: string): SceneCollection | null {
+  const s = studioStore.get();
+  const src = s.collections.find((c) => c.id === id);
+  if (!src) return null;
+  const d = id === s.collectionId ? { scenes: s.scenes, activeSceneId: s.activeSceneId } : s.collectionData[id];
+  if (!d) return null;
+  let active = '';
+  const scenes = d.scenes.map((sc) => {
+    const copy = { id: sid('scene'), name: sc.name, sources: cloneSources(sc.sources) };
+    if (sc.id === d.activeSceneId) active = copy.id;
+    return copy;
+  });
+  return createCollection(`${src.name} 복사본`, { scenes, activeSceneId: active });
+}
+
+/** 컬렉션 지우기 (마지막 하나는 못 지움). 지금 컬렉션이면 다른 컬렉션을 먼저 연다 */
+export function deleteCollection(id: string) {
+  const s = studioStore.get();
+  if (s.collections.length <= 1 || !s.collections.some((c) => c.id === id)) return;
+  if (id === s.collectionId) switchCollection(s.collections.find((c) => c.id !== id)!.id);
+  studioStore.set((st) => {
+    const data = { ...st.collectionData };
+    delete data[id];
+    return { collections: st.collections.filter((c) => c.id !== id), collectionData: data };
+  });
+}
+
+/** 컬렉션별 장면 수 (관리 창 표시용) */
+export const collectionSceneCount = (id: string, s = studioStore.get()) => (id === s.collectionId ? s.scenes.length : (s.collectionData[id]?.scenes.length ?? 0));
+
+/**
+ * OBS에서 가져온 오디오를 믹서에 반영: 데스크톱 소리·마이크는 값만 덮어쓰고,
+ * 나머지는 같은 이름이 없을 때만 추가 (장치 채널은 최대 6개). 추가한 채널 수를 돌려준다.
+ */
+export function mergeImportedAudio(audio: { desktop?: Partial<AudioChannel>; mic?: Partial<AudioChannel>; extra: AudioChannel[] }): number {
+  const s = studioStore.get();
+  let mixer = s.mixer.map((c) => (c.kind === 'desktop' && audio.desktop ? { ...c, ...audio.desktop, device: audio.desktop.deviceId ? c.device : '기본 장치' } : c.kind === 'mic' && audio.mic ? { ...c, ...audio.mic, device: audio.mic.deviceId ? c.device : '기본 장치' } : c));
+  let added = 0;
+  for (const ch of audio.extra) {
+    if (mixer.some((c) => c.name === ch.name)) continue;
+    if (mixer.filter((c) => c.kind === 'input' || c.kind === 'output' || c.kind === 'app').length >= MAX_DEVICE_CHANNELS) break;
+    mixer = [...mixer, ch];
+    added++;
+  }
+  studioStore.set({ mixer });
+  return added;
 }
