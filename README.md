@@ -21,7 +21,7 @@
 | 위젯 | 투네이션 위젯 18종 갤러리(카드 + 자세히) · 위젯 설정 창. 통합 알림창(후원 13종 + 유튜브·치지직·트위치 알림) · 채팅창 · 후원 QR코드 · 후원 목표 · 후원 누적 금액 · 최근 알림 · 이벤트 · 미니후원 · 후원 랭킹 · 위시리스트 · 투표 · 퀘스트 · 그림 후원 · 럭키박스 · 플레이 · 뽑기 후원 · 벽지 · 크루 후원 (노래방은 없어진 서비스라 뺌, 커스텀 사운드는 화면 위젯이 아니라 [웹에서 관리]) | `src/studio/widgets/catalog.ts`, `src/studio/SourceView.tsx` |
 | 소스 추가 · 소스 속성 · 라이브 하기 | 안쪽 창 | `src/studio/windows.tsx` |
 | 설정 | 일반 · 투네이션 연동(로그인) · 송출 · 출력 · 비디오 · 오디오 · 모양 · 업데이트 · 프로그램 정보 | `src/studio/settings/SettingsWindow.tsx` |
-| 오른쪽 도크 | AI 에이전트(Ctrl+K) | `src/studio/Dock.tsx`, `src/studio/AgentPanel.tsx` |
+| 오른쪽 도크 | AI 에이전트(Ctrl+K): 장면 만들기·점검·설정 바꾸기(해상도·FPS·비트레이트·인코더·녹화·가로/세로·전역 단축키)·자동 최적화·끊김 진단·후원 장면 규칙, 늘 계획 카드 → 승인 → 되돌리기 | `src/studio/Dock.tsx`, `src/studio/AgentPanel.tsx`, `src/studio/agent.ts`, `src/studio/agentSettings.ts`(말 → 바꿀 설정) |
 | 창 틀 | 제목줄 · 위쪽 메뉴 · 상태 줄 | `src/studio/shell/Shell.tsx` |
 | 시작 안내 | 처음 켤 때: 투네이션 로그인 → 장면 고르기 → 스트림 키 | `src/studio/Onboarding.tsx` |
 | 필터 | 소스(크로마키·색 보정 등) · 믹서 채널(잡음 제거·노이즈 게이트·컴프레서 등) | `src/studio/FiltersWindow.tsx`, `src/studio/filters.ts` |
@@ -32,6 +32,7 @@
 | 소스 오른쪽 클릭 메뉴 · 삭제 확인 | 소스 목록·미리보기에서 | `src/studio/editor/SourceMenu.tsx` |
 | 함께 송출 · 세로 송출 | 설정 > 송출 > 함께 송출 · 라이브 하기 창 · 상태 줄 [함께 송출 n/m] | `src/studio/streamTargets.ts`, `src/studio/streamKey.ts`, `electron/obsEngine.ts` |
 | 통계 창 · 자동 최적화 | 상태 줄 성능 버튼 · 설정 > 출력 > 자동으로 맞추기. 끊김 원인 3가지(그리기·압축·인터넷)와 고치는 법, 이 PC에 맞는 송출 설정 추천 | `src/studio/StatsWindow.tsx`, `src/studio/engineSpec.ts`(`optimizeToSettings`·`estimateSettings`) |
+| 후원 장면 전환 | 설정 > 후원 장면 전환: 「이런 후원이 오면 이 장면으로 N초」 규칙 (금액·종류, 끝나면 원래 장면으로) | `src/studio/sceneRules.ts`(규칙·계산), `src/studio/donationScenes.ts`(실행) |
 | 단축키 | 설정 > 단축키에서 키 바꾸기·전역 단축키 | `src/studio/hotkeys.ts`(목록·기본 키), `src/studio/shortcuts.ts`(실행) |
 
 - 오류 기록·꺼짐 대비: `electron/appLog.ts`(<사용자 데이터>/logs), 화면 자동 다시 불러오기·엔진 자동 다시 켜기(`electron/main.ts`, `electron/engineClient.ts`), 화면 오류 안내(`src/components/AppErrorBoundary.tsx`)

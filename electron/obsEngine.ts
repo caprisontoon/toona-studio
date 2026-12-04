@@ -211,6 +211,8 @@ export class ObsEngine {
   private video: OsnVideo | null = null;
   /** 가로/세로 모드의 세로 화면 (videoConfig.vertical이 있을 때만) */
   private vvideo: OsnVideo | null = null;
+  /** 마지막으로 쓴 녹화 폴더 (통계 창 디스크 남은 공간) */
+  private lastRecordFolder = '';
   /** 함께 송출: 대상 id → 출력 */
   private extra = new Map<string, { out: OsnOutput; state: OutputState }>();
   /** 세로 화면이 만들어지기 전에 온 세로 미리보기 요청 (만들어지면 연다) */
@@ -1045,6 +1047,7 @@ export class ObsEngine {
   /** 녹화 폴더: 정한 폴더가 없으면 내 동영상\투네이션 스튜디오 */
   private recordDir(opts: RecordOptions) {
     const dir = opts.folder && path.isAbsolute(opts.folder) ? opts.folder : this.paths.videosDir;
+    this.lastRecordFolder = dir;
     fs.mkdirSync(dir, { recursive: true });
     return dir;
   }
@@ -1350,6 +1353,23 @@ export class ObsEngine {
 
   // ---------------------------------------------------------------- 성능 수치
 
+  /** 녹화 폴더 디스크 남은 공간(MB): 직접 재고, 안 되면 엔진 값("77.4 GB" 같은 글자)을 읽는다 */
+  private diskMb(engineValue: unknown): number {
+    try {
+      const dir = this.lastRecordFolder || this.paths.videosDir;
+      if (dir && fs.existsSync(dir)) {
+        const st = fs.statfsSync(dir);
+        return (st.bavail * st.bsize) / 1024 / 1024;
+      }
+    } catch {
+      /* 못 잼 → 엔진 값 */
+    }
+    const m = /([\d.]+)\s*(TB|GB|MB|KB)?/i.exec(String(engineValue ?? ''));
+    if (!m) return 0;
+    const unit = { TB: 1024 * 1024, GB: 1024, MB: 1, KB: 1 / 1024 }[(m[2] ?? 'MB').toUpperCase() as 'TB' | 'GB' | 'MB' | 'KB'];
+    return Number(m[1]) * unit;
+  }
+
   private sendStats() {
     if (!this.ready()) return;
     try {
@@ -1365,12 +1385,7 @@ export class ObsEngine {
         }
       };
       const outputs = [out('main', s), ...[...this.extra].map(([id, x]) => out(id, x.out))].filter((x): x is NonNullable<typeof x> => !!x);
-      let disk = 0;
-      try {
-        disk = num(g.diskSpaceAvailable);
-      } catch {
-        /* 못 읽음 */
-      }
+      const disk = this.diskMb(g.diskSpaceAvailable);
       this.emit({
         type: 'stats',
         stats: {

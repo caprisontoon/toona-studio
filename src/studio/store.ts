@@ -6,6 +6,7 @@ import { makeFilter, type FilterType, type SourceFilter } from './filters';
 import { cleanTransform, type SourceTransform } from './transform';
 import { normalizeTransition, type TransitionSettings } from './transitions';
 import { normalizeTargets, type StreamTarget } from './streamTargets';
+import { normalizeSceneRules, type SceneRules } from './sceneRules';
 import { bitrateRangeFor, nestedSceneId, normalizeRecord, sceneReaches, type MonitorMode, type RecordOptions } from './engineSpec';
 export { nestedSceneId, sceneReaches };
 
@@ -220,7 +221,7 @@ export interface EditorLayout {
 }
 
 export type Page = 'editor' | 'layout' | 'widgets';
-export type SettingsTab = 'general' | 'toonation' | 'stream' | 'output' | 'video' | 'audio' | 'hotkeys' | 'appearance' | 'update' | 'about';
+export type SettingsTab = 'general' | 'toonation' | 'stream' | 'output' | 'video' | 'audio' | 'hotkeys' | 'donationScenes' | 'appearance' | 'update' | 'about';
 export type DockTab = 'agent';
 
 export type WidgetOptions = Record<string, string | number | boolean>;
@@ -260,6 +261,8 @@ export interface StudioState {
   hotkeys: Record<string, string>;
   /** 프로그램이 뒤에 있어도 단축키 쓰기 (Ctrl·Alt 조합, F키, 숫자패드만) */
   globalHotkeys: boolean;
+  /** 후원 연동 장면 전환 규칙 (sceneRules.ts) */
+  sceneRules: SceneRules;
   /** 리플레이 버퍼 (방금 장면 저장) */
   replay: 'off' | 'starting' | 'live' | 'stopping';
   /** 가상 카메라 */
@@ -464,7 +467,7 @@ export const LAYOUTS: Record<LayoutId, { name: string; desc: string; slots: numb
  * 스트림 키는 여기에 남기지 않는다 (기억하기는 메인 프로세스가 윈도우 보안 저장소로 암호화해 저장, src/studio/streamKey.ts).
  */
 const SAVE_KEY = 'toona.studio';
-type Saved = Pick<StudioState, 'scenes' | 'activeSceneId' | 'mixer' | 'stream' | 'record' | 'hotkeys' | 'globalHotkeys' | 'layout' | 'bottomHeight' | 'widgetSettings' | 'dualOutput' | 'transition' | 'collections' | 'collectionId' | 'collectionData'>;
+type Saved = Pick<StudioState, 'scenes' | 'activeSceneId' | 'mixer' | 'stream' | 'record' | 'hotkeys' | 'globalHotkeys' | 'sceneRules' | 'layout' | 'bottomHeight' | 'widgetSettings' | 'dualOutput' | 'transition' | 'collections' | 'collectionId' | 'collectionData'>;
 function loadSaved(): Partial<Saved> {
   try {
     const raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(SAVE_KEY);
@@ -560,6 +563,7 @@ export const studioStore = createStore<StudioState>({
   record: normalizeRecord(saved.record),
   hotkeys: saved.hotkeys && typeof saved.hotkeys === 'object' ? Object.fromEntries(Object.entries(saved.hotkeys).filter(([, v]) => typeof v === 'string')) : {},
   globalHotkeys: saved.globalHotkeys === true,
+  sceneRules: normalizeSceneRules(saved.sceneRules),
   replay: 'off',
   vcam: 'off',
   stats: { fps: 0, kbps: 0, cpu: 0, dropped: 0 },
@@ -608,7 +612,7 @@ export const studioStore = createStore<StudioState>({
     {
       id: 'hello',
       role: 'agent',
-      text: '안녕하세요, 투네이션 방송 에이전트예요. 장면 만들기, 방송 전 점검, 알림·소리 제어를 말로 시켜 주세요. 무엇을 바꿀지 먼저 보여 드리고, 승인해야 적용해요.',
+      text: '안녕하세요, 투네이션 방송 에이전트예요. 장면 만들기, 방송 전 점검, 송출·녹화 설정 바꾸기, 자동 최적화, 끊김 원인 찾기, 후원 오면 장면 바꾸기 규칙, 알림·소리 제어를 말로 시켜 주세요. 무엇을 바꿀지 먼저 보여 드리고, 승인해야 적용해요.',
     },
   ],
   agentBusy: false,
@@ -620,7 +624,7 @@ export const studioStore = createStore<StudioState>({
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 let lastSaved: Saved | null = null;
-const SAVED_KEYS: (keyof Saved)[] = ['scenes', 'activeSceneId', 'mixer', 'stream', 'record', 'hotkeys', 'globalHotkeys', 'layout', 'bottomHeight', 'widgetSettings', 'dualOutput', 'transition', 'collections', 'collectionId', 'collectionData'];
+const SAVED_KEYS: (keyof Saved)[] = ['scenes', 'activeSceneId', 'mixer', 'stream', 'record', 'hotkeys', 'globalHotkeys', 'sceneRules', 'layout', 'bottomHeight', 'widgetSettings', 'dualOutput', 'transition', 'collections', 'collectionId', 'collectionData'];
 studioStore.subscribe(() => {
   const s = studioStore.get();
   if (lastSaved && SAVED_KEYS.every((k) => lastSaved![k] === s[k])) return;

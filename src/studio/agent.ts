@@ -3,7 +3,10 @@
 // 다음 단계에서 이 자리를 실제 AI(도구 호출)로 바꾼다. 도구 목록 = 아래 실행 함수들 + 투네이션 서버 동작.
 import { api, dataStore } from '../state/app';
 import { desktop } from '../platform';
-import { engineProblem, recordStats } from './engine';
+import { engineProblem, engineStore, recordStats, runOptimize } from './engine';
+import { ENCODER_IDS, optimizeToSettings } from './engineSpec';
+import { diagnose, planSettings, streamChanges, type SettingChange, type SettingsPatch, type SettingsPlan } from './agentSettings';
+import { addRule, setSceneRules } from './donationScenes';
 import { planTargets } from './streamTargets';
 import { targetKeys } from './streamKey';
 import {
@@ -14,6 +17,7 @@ import {
   micChannel,
   programScene,
   selectScene,
+  setRecord,
   resLabel,
   setHighlight,
   sid,
@@ -25,7 +29,7 @@ import {
   type StudioState,
 } from './store';
 
-type Snapshot = Pick<StudioState, 'scenes' | 'activeSceneId' | 'mixer' | 'stream'> & { pausedAlert: boolean; usage: boolean };
+type Snapshot = Pick<StudioState, 'scenes' | 'activeSceneId' | 'mixer' | 'stream' | 'record' | 'dualOutput' | 'globalHotkeys' | 'sceneRules'> & { pausedAlert: boolean; usage: boolean };
 /** 적용 전 상태 (되돌리기용) */
 const undoStack = new Map<string, Snapshot>();
 /** 승인 대기 중인 계획의 실행 함수: 적용 뒤 요약을 돌려준다 */
@@ -43,10 +47,21 @@ const msg = (id: string) => studioStore.get().agent.find((x) => x.id === id);
 function snapshot(id: string) {
   const s = studioStore.get();
   const d = dataStore.get();
-  undoStack.set(id, { scenes: structuredClone(s.scenes), activeSceneId: s.activeSceneId, mixer: s.mixer.map((c) => ({ ...c })), stream: { ...s.stream }, pausedAlert: d.paused.alert, usage: d.usageMaster });
+  undoStack.set(id, {
+    scenes: structuredClone(s.scenes),
+    activeSceneId: s.activeSceneId,
+    mixer: s.mixer.map((c) => ({ ...c })),
+    stream: { ...s.stream },
+    record: { ...s.record },
+    dualOutput: s.dualOutput,
+    globalHotkeys: s.globalHotkeys,
+    sceneRules: structuredClone(s.sceneRules),
+    pausedAlert: d.paused.alert,
+    usage: d.usageMaster,
+  });
 }
 
-export const EXAMPLES = ['롤 방송 장면 만들어 줘', '방송 전 점검해 줘', '알림 5분만 멈춰', '마이크 꺼 줘', '대기 화면으로 바꿔 줘', '방송 시작해 줘'];
+export const EXAMPLES = ['롤 방송 장면 만들어 줘', '방송 전 점검해 줘', '1080p 60프레임으로 바꿔 줘', '자동 최적화 해 줘', '왜 끊기는지 봐 줘', '만 원 넘는 후원 오면 대기 화면으로 10초 바꿔 줘', '마이크 꺼 줘'];
 
 /** 어디서든 에이전트 부르기 ([소스] 탭 아래 입력 버튼, Ctrl+K) */
 export function focusAgent() {
@@ -72,6 +87,10 @@ function respond(t: string) {
   if (/마이크.*(꺼|음소거|뮤트)/.test(t)) return planMic(true);
   if (/마이크.*(켜|풀)/.test(t)) return planMic(false);
   if (/방송\s*시작/.test(t)) return planStartStream();
+  if (/최적화/.test(t)) return void agentOptimize();
+  if (/(끊김|끊겨|끊기|끊긴|버벅|렉|프레임\s*드랍|드롭)/.test(t) || /통계/.test(t)) return agentDiagnose();
+  const sp = planSettings(t, settingsCtx());
+  if (sp) return proposeSettings(sp);
   const m = /(.+?)\s*(장면|화면)으로/.exec(t);
   if (m) return planSwitchScene(m[1]);
   push({ role: 'agent', text: `목업이라 아직 이 명령은 처리하지 못해요. 이런 명령을 해 보세요: ${EXAMPLES.join(' · ')}` });
@@ -231,6 +250,75 @@ function planSwitchScene(name: string) {
       return { summary: `적용됨 · 「${hit.name}」 장면으로 전환`, sub: '방금' };
     },
   );
+}
+
+// ------------------------------------------------------------------ 설정 대행 (agentSettings.ts)
+
+const settingsCtx = (s = studioStore.get()) => ({ stream: s.stream, record: s.record, dualOutput: s.dualOutput, globalHotkeys: s.globalHotkeys, scenes: s.scenes, sceneRules: s.sceneRules });
+
+function applySettings(patch: SettingsPatch) {
+  if (patch.stream) studioStore.set((s) => ({ stream: { ...s.stream, ...patch.stream } }));
+  if (patch.record) setRecord(patch.record);
+  if (patch.dualOutput !== undefined) studioStore.set({ dualOutput: patch.dualOutput });
+  if (patch.globalHotkeys !== undefined) studioStore.set({ globalHotkeys: patch.globalHotkeys });
+  if (patch.addRule) addRule(patch.addRule);
+  if (patch.sceneRulesEnabled !== undefined) setSceneRules({ enabled: patch.sceneRulesEnabled });
+}
+
+const changeItems = (changes: SettingChange[]): PlanItem[] => changes.map((c) => ({ icon: c.icon, name: c.label, desc: `${c.from} → ${c.to}`, op: c.from === '없음' ? '추가' : '변경' }));
+
+/** 바꿀 설정 계획 카드. intro가 있으면 그 말로 시작 */
+function proposeSettings(p: SettingsPlan, intro?: string) {
+  const notes = p.notes.join(' ');
+  if (p.changes.length === 0) return push({ role: 'agent', text: [intro, notes || '바꿀 게 없어요.'].filter(Boolean).join(' ') });
+  const s = studioStore.get();
+  const busy = s.live.state !== 'off' || !!s.recording;
+  const later = p.streamChanged && busy ? ' 방송·녹화 중이라 송출 설정은 끝난 뒤(다음 방송부터) 적용돼요.' : '';
+  const title = p.changes.length === 1 ? `${p.changes[0].label} 바꾸기` : `설정 ${p.changes.length}개 바꾸기`;
+  proposePlan(`${intro ?? '이렇게 바꿀까요?'}${notes ? ` ${notes}` : ''}${later}`, { title, items: changeItems(p.changes) }, () => {
+    applySettings(p.patch);
+    return {
+      summary: `적용됨 · ${title}`,
+      sub: p.changes.map((c) => `${c.label} ${c.to}`).join(' · '),
+      after: p.patch.addRule || p.patch.sceneRulesEnabled !== undefined ? () => push({ role: 'agent', text: '후원 장면 규칙은 [설정 › 후원 장면 전환]에서 보고 고칠 수 있어요.' }) : undefined,
+    };
+  });
+}
+
+/** 자동 최적화 대행: 엔진으로 재고 → 추천값을 계획 카드로 */
+async function agentOptimize() {
+  const s = studioStore.get();
+  if (s.live.state !== 'off' || s.recording) return push({ role: 'agent', text: '방송·녹화 중에는 자동 최적화를 할 수 없어요. 끝난 뒤에 다시 말해 주세요.' });
+  push({ role: 'agent', text: '이 PC가 영상을 얼마나 빨리 압축하는지 재 볼게요. 30초~1분쯤 걸려요.' });
+  studioStore.set({ agentBusy: true });
+  const r = await runOptimize();
+  studioStore.set({ agentBusy: false });
+  if (!r.ok) return push({ role: 'agent', text: `자동 최적화를 하지 못했어요: ${r.error}` });
+  const rec = optimizeToSettings(r);
+  const sc = streamChanges(studioStore.get().stream, rec);
+  const src = r.source === 'engine' ? `이 PC에서 잰 결과예요 (믿음 ${{ high: '높음', medium: '보통', low: '낮음' }[r.confidence]}).` : '측정을 못 해 인코더 종류로 추정했어요.';
+  if (!sc.patch) return push({ role: 'agent', text: `${src} 지금 설정이 추천과 같아요. 그대로 쓰시면 돼요.` });
+  proposeSettings({ changes: sc.changes, patch: { stream: sc.patch }, streamChanged: true, notes: r.warnings.slice(0, 2) }, `${src} 이렇게 바꾸면 끊김 없이 방송할 수 있어요.`);
+}
+
+/** 끊김 진단: 통계로 원인을 고르고 고칠 설정을 계획 카드로 */
+function agentDiagnose() {
+  const s = studioStore.get();
+  const d = engineStore.get().detail;
+  if (s.live.state !== 'live' || !d) {
+    studioStore.set({ statsOpen: true });
+    return push({ role: 'agent', text: '끊김 원인은 방송 중일 때 볼 수 있어요. 통계 창을 열어 뒀어요 — 방송을 시작하면 원인별 수치가 보여요.' });
+  }
+  const encoders = engineStore.get().status;
+  const hw = encoders.state === 'ready' ? (['nvenc', 'qsv', 'amf'] as const).some((k) => ENCODER_IDS[k].some((id) => encoders.encoders.includes(id))) : true;
+  const r = diagnose(s.stream, d, hw);
+  const lines = r.causes.map((c) => `${c.name} ${c.pct.toFixed(1)}%`).join(' · ');
+  if (r.bad.length === 0) return push({ role: 'agent', text: `지금은 괜찮아요. ${lines}. 1%를 넘으면 원인과 고칠 방법을 알려 드릴게요.` });
+  const head = `가장 큰 원인은 「${r.bad[0].name}」이에요 (${lines}).`;
+  const tips = r.tips.join(' ');
+  const sc = streamChanges(s.stream, r.want);
+  if (!sc.patch) return push({ role: 'agent', text: `${head} ${tips}` });
+  proposeSettings({ changes: sc.changes, patch: { stream: sc.patch }, streamChanged: true, notes: tips ? [tips] : [] }, `${head} 이렇게 바꿔 볼까요?`);
 }
 
 // ------------------------------------------------------------------ 방송 전 점검

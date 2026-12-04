@@ -20,6 +20,9 @@ import { engineStore, hasEngine, setPreviewMode, useDevices, useEngineNotice } f
 import { ENCODER_LABEL, pickEncoder } from '../engineSpec';
 import { addTarget, canRememberKey, forgetStreamKey, forgetTargetKey, removeTarget, setRememberKey, setTargetKey, streamKeyStore, targetKeys, updateTarget } from '../streamKey';
 import { MAX_TARGETS, isRtmpUrl, targetLabel, type StreamTarget } from '../streamTargets';
+import { addRule, removeRule, setSceneRules, testRule, updateRule } from '../donationScenes';
+import { MAX_RULES, RULE_KINDS, RULE_SECONDS, secondsLabel, type RuleKind, type SceneRule } from '../sceneRules';
+import type { Scene } from '../store';
 
 const TABS: { id: SettingsTab; label: string }[] = [
   { id: 'general', label: '일반' },
@@ -29,6 +32,7 @@ const TABS: { id: SettingsTab; label: string }[] = [
   { id: 'video', label: '비디오' },
   { id: 'audio', label: '오디오' },
   { id: 'hotkeys', label: '단축키' },
+  { id: 'donationScenes', label: '후원 장면 전환' },
   { id: 'appearance', label: '모양' },
   { id: 'update', label: '업데이트' },
   { id: 'about', label: '프로그램 정보' },
@@ -55,7 +59,7 @@ export function SettingsWindow({ tab }: { tab: SettingsTab }) {
         <div className="flex-1 min-w-0 overflow-y-auto px-6 py-5">
           <h2 className="mb-4 text-[1.125rem] font-bold text-text">{title}</h2>
           <div className="max-w-[600px]">
-            {tab === 'general' ? <General /> : tab === 'toonation' ? <Toonation /> : tab === 'stream' ? <Stream /> : tab === 'output' ? <Output /> : tab === 'video' ? <Video /> : tab === 'audio' ? <Audio /> : tab === 'hotkeys' ? <Hotkeys /> : tab === 'appearance' ? <Appearance /> : tab === 'update' ? <Update /> : <About />}
+            {tab === 'general' ? <General /> : tab === 'toonation' ? <Toonation /> : tab === 'stream' ? <Stream /> : tab === 'output' ? <Output /> : tab === 'video' ? <Video /> : tab === 'audio' ? <Audio /> : tab === 'hotkeys' ? <Hotkeys /> : tab === 'donationScenes' ? <DonationScenes /> : tab === 'appearance' ? <Appearance /> : tab === 'update' ? <Update /> : <About />}
           </div>
         </div>
       </div>
@@ -710,6 +714,106 @@ function Hotkeys() {
         <span className="text-micro text-text-tertiary">키 칸을 누르고 원하는 키를 누르세요. Esc 취소, Backspace 지우기.</span>
       </div>
       <Note>글자를 입력하는 칸에 있을 때와 설정 같은 창이 열려 있을 때는 단축키가 동작하지 않아요 (AI 에이전트 키는 언제나 동작).</Note>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ 후원 장면 전환
+
+function DonationScenes() {
+  const cfg = useStore(studioStore, (x) => x.sceneRules);
+  const scenes = useStore(studioStore, (x) => x.scenes);
+  return (
+    <div>
+      <Row label="후원이 오면 장면 바꾸기" desc="아래 규칙에 맞는 후원이 들어오면 방송 장면을 잠깐 바꿨다가 원래 장면으로 돌아와요. 그사이 장면을 직접 바꾸면 돌아가지 않아요.">
+        <Toggle on={cfg.enabled} onChange={(v) => setSceneRules({ enabled: v })} label="후원 장면 전환" />
+      </Row>
+      <Row label="방송 중일 때만" desc="끄면 방송 전에도 후원이 오면 장면을 바꿔요.">
+        <Toggle on={cfg.liveOnly} onChange={(v) => setSceneRules({ liveOnly: v })} label="방송 중일 때만" />
+      </Row>
+      <div className="pt-5 pb-2 flex items-center gap-2">
+        <span className="flex-1 text-caption font-bold text-text-secondary">
+          규칙 {cfg.rules.length}/{MAX_RULES}
+        </span>
+        <SBtn size="sm" variant="secondary" disabled={cfg.rules.length >= MAX_RULES || scenes.length < 2} onClick={() => addRule()}>
+          <Plus size={14} /> 규칙 추가
+        </SBtn>
+      </div>
+      {scenes.length < 2 && <Note>장면이 2개 이상 있어야 바꿀 수 있어요.</Note>}
+      {cfg.rules.length === 0 ? (
+        <div className="rounded-control border border-dashed border-line px-4 py-6 text-center text-caption text-text-tertiary">
+          예: 「텍스트 후원 10,000캐시 이상이면 『축하』 장면 10초」
+          <br />
+          [규칙 추가]를 누르거나 AI 에이전트에게 「만 원 넘는 후원 오면 축하 장면으로 10초 바꿔 줘」라고 말해 보세요.
+        </div>
+      ) : (
+        <div className="space-y-2">
+          {cfg.rules.map((r) => (
+            <RuleCard key={r.id} r={r} scenes={scenes} dim={!cfg.enabled} />
+          ))}
+        </div>
+      )}
+      <Note>여러 규칙이 맞으면 금액 기준이 큰 규칙을 따라요. 후원이 이어서 오면 시간이 늘어나요. 스튜디오 모드에서는 방송 화면만 바뀌고 편집 화면은 그대로예요.</Note>
+    </div>
+  );
+}
+
+function RuleCard({ r, scenes, dim }: { r: SceneRule; scenes: Scene[]; dim: boolean }) {
+  const missing = !scenes.some((s) => s.id === r.sceneId);
+  return (
+    <div data-testid="scene-rule" className={`rounded-control border border-line bg-surface-raised p-3 space-y-2 ${dim || !r.enabled ? 'opacity-70' : ''}`}>
+      <div className="flex items-center gap-2">
+        <Toggle on={r.enabled} onChange={(v) => updateRule(r.id, { enabled: v })} label="규칙 켜기" />
+        <div className="flex-1 min-w-0">
+          <select aria-label="후원 종류" value={r.kind} onChange={(e) => updateRule(r.id, { kind: e.target.value as RuleKind })} className={inputCls}>
+            {RULE_KINDS.map((k) => (
+              <option key={k.id} value={k.id}>
+                {k.label}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="relative w-40 shrink-0">
+          <input
+            aria-label="최소 금액"
+            inputMode="numeric"
+            value={r.minCash ? r.minCash.toLocaleString() : ''}
+            placeholder="금액 무관"
+            onChange={(e) => updateRule(r.id, { minCash: Math.min(10_000_000, Number(e.target.value.replace(/[^\d]/g, '')) || 0) })}
+            className={`${inputCls} pr-14 font-num`}
+          />
+          <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-micro text-text-tertiary pointer-events-none">캐시 이상</span>
+        </div>
+      </div>
+      <div className="flex items-center gap-2">
+        <span className="pl-1 text-caption text-text-tertiary">→</span>
+        <div className="flex-1 min-w-0">
+          <select aria-label="바꿀 장면" value={missing ? '' : r.sceneId} onChange={(e) => updateRule(r.id, { sceneId: e.target.value })} className={`${inputCls} ${missing ? 'border-warning-line' : ''}`}>
+            {missing && <option value="">장면을 골라 주세요</option>}
+            {scenes.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="w-32 shrink-0">
+          <select aria-label="띄울 시간" value={r.seconds} onChange={(e) => updateRule(r.id, { seconds: Number(e.target.value) })} className={inputCls}>
+            {RULE_SECONDS.map((s) => (
+              <option key={s} value={s}>
+                {secondsLabel(s)}
+              </option>
+            ))}
+          </select>
+        </div>
+        <SBtn size="sm" variant="ghost" disabled={missing} onClick={() => testRule(r)}>
+          시험
+        </SBtn>
+        <button aria-label="규칙 지우기" title="규칙 지우기" onClick={() => removeRule(r.id)} className="w-8 h-8 rounded-control flex items-center justify-center text-text-tertiary hover:text-danger hover:bg-surface">
+          <Trash2 size={15} />
+        </button>
+      </div>
+      {missing && <div className="text-micro text-warning-text">가리키던 장면이 없어요 (지웠거나 다른 장면 컬렉션). 장면을 다시 골라 주세요.</div>}
     </div>
   );
 }

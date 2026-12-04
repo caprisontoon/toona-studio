@@ -30,4 +30,6 @@
 - 가로/세로 모드·함께 송출: 엔진이 세로 화면(`vvideo`)을 따로 만들고 같은 입력을 세로 항목(`Tracked.vitem`, `item.video`)으로 한 번 더 넣는다 (`planVertical`). 함께 송출 대상은 `stream.targets`(`streamTargets.ts`, 키는 저장 안 함 → `streamKey.ts`의 `targetKeys`·대상별 암호화 파일), 엔진은 대상마다 출력 하나 + `target` 알림. 자세히: `docs/studio/방송엔진-OBS.md`
 - 단축키: 동작 목록·기본 키·키 이름은 `src/studio/hotkeys.ts`(순수 함수), 실행은 `shortcuts.ts`, 바꾼 키는 `studioStore.hotkeys`(동작 id → 키, '' = 없음). 전역 단축키(`globalHotkeys`)는 메인 프로세스 `globalShortcut`으로, Ctrl·Alt 조합·F키·숫자패드만 등록한다 (글자 키 하나는 다른 프로그램 타자를 막음). 편집 키(Ctrl+D·E, Delete, F2, 방향키)는 고정.
 - 통계 창·자동 최적화(`src/studio/StatsWindow.tsx`): 엔진 `stats`에 끊김 원인(그리기 `renderLagged`·압축 `encodeSkipped`·인터넷 `dropped`)과 출력별 수치, 기록은 `engineStore.detail`·`history`(웹 흉내 송출도 `recordStats`로). 자동 최적화는 엔진 `optimize`(OSN `AutoOptimizer`, 안 되면 `estimateSettings` 추정) → `optimizeToSettings`로 설정 칸 값, 적용은 사용자가 누를 때만.
+- 후원 장면 전환: 규칙 `studioStore.sceneRules`(`sceneRules.ts` 순수 함수: `matchRule` 금액 기준 큰 규칙, `nextRun`·`returnScene`), 실행 `donationScenes.ts`(새 후원 = `dataStore.donations`에 새로 생긴 1분 안 항목, 스튜디오 모드면 programSceneId만, 사용자가 장면을 바꾸면 돌아가지 않음).
+- AI 에이전트(`agent.ts`)는 아직 정해진 말만 알아듣는 목업. 바꾸는 일은 모두 계획 카드 → 승인 → 되돌리기. 설정 대행은 `agentSettings.ts`(`planSettings` 말 → `SettingsPatch`, `streamChanges`, `diagnose`), 실제 AI로 바꿀 때 이 함수들이 도구가 된다.
 - 엔진 확인은 윈도우 CI `engine-test` 워크플로(방송 화면 PNG·녹화 MP4를 아티팩트로 남김).

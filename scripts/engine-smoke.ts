@@ -426,7 +426,7 @@ app.whenReady().then(async () => {
 
   // 통계: 끊김 원인(그리기·압축)과 출력별 수치가 같이 온다
   const statEv = [...events].reverse().find((e) => e.type === 'stats');
-  check(!!statEv && statEv.type === 'stats' && typeof statEv.stats.renderTotal === 'number' && typeof statEv.stats.encodeTotal === 'number', `통계 자세히 ${statEv && statEv.type === 'stats' ? JSON.stringify(statEv.stats) : '없음'}`);
+  check(!!statEv && statEv.type === 'stats' && typeof statEv.stats.renderTotal === 'number' && typeof statEv.stats.encodeTotal === 'number' && (statEv.stats.diskMb ?? 0) > 0, `통계 자세히(디스크 남은 공간 포함) ${statEv && statEv.type === 'stats' ? JSON.stringify(statEv.stats) : '없음'}`);
 
   // 자동 최적화: 엔진이 이 PC에서 재 보고(못 하면 추정) 추천값을 돌려준다
   const ev1 = events.length;
