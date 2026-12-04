@@ -12,6 +12,9 @@ type Msg = { type: 'init'; paths: EnginePaths } | { type: 'call'; id?: number; m
 const port = process.parentPort;
 let engine: ObsEngine | null = null;
 const post = (m: unknown) => port.postMessage(m);
+// 엔진 쪽에서 잡지 못한 오류: 오류 기록에 남기고 엔진은 계속 돌린다 (그냥 두면 엔진 프로세스가 꺼진다)
+process.on('uncaughtException', (err) => post({ type: 'log', level: 'error', text: `잡지 못한 오류: ${err instanceof Error ? `${err.message}\n${err.stack ?? ''}` : String(err)}` }));
+process.on('unhandledRejection', (err) => post({ type: 'log', level: 'warn', text: `처리하지 않은 Promise 오류: ${err instanceof Error ? err.message : String(err)}` }));
 
 /** 메인 프로세스가 부를 수 있는 것만 */
 const METHODS = new Set(['start', 'sync', 'setVideo', 'startStream', 'stopStream', 'startRecording', 'stopRecording', 'listDevices', 'showDisplay', 'hideDisplay', 'screenshot', 'filterReport', 'itemReport', 'audioReport', 'transitionReport', 'shutdown', 'getStatus']);

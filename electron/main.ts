@@ -2,7 +2,7 @@
 // 창 하나(편집기)를 띄우고, 설치형 전용 기능을 맡는다:
 // 창 버튼·위치 기억, 투네이션 서버 로그인·실시간 연결(리모컨에서 가져옴), 자동 업데이트, 방송 중 닫기 확인.
 // 방송 엔진(OBS, obs-studio-node)은 엔진 전용 프로세스에서 돌고 여기서 부린다 (electron/engineClient.ts, docs/studio/방송엔진-OBS.md).
-import { BrowserWindow, app, dialog, ipcMain, screen, session, shell, type IpcMainEvent, type Rectangle } from 'electron';
+import { BrowserWindow, app, crashReporter, dialog, ipcMain, screen, session, shell, type IpcMainEvent, type Rectangle } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ToonationFeed } from './toonation';
@@ -12,9 +12,23 @@ import { setupUpdater } from './updater';
 import { EngineClient } from './engineClient';
 import { OverlayServer } from './overlay';
 import { StreamKeyStore } from './streamKey';
+import { appLog, initAppLog, logDir } from './appLog';
 import type { DeviceKind, DisplayRect, EngineSnapshot, StreamStart, VideoConfig } from '../src/studio/engineSpec';
 
 const DEV_URL = process.env.VITE_DEV_SERVER_URL;
+
+// ---------------------------------------------------------------- 오류 기록·꺼짐 대비
+// 프로그램이 꺼지거나 화면이 멈춘 이유를 <사용자 데이터>/logs에 남긴다 (설정 › 프로그램 정보 › [오류 기록 폴더 열기]).
+// 프로그램 자체가 갑자기 꺼지는 경우를 위해 덤프 파일도 이 PC에만 남긴다 (어디에도 보내지 않음).
+crashReporter.start({ uploadToServer: false });
+initAppLog(path.join(app.getPath('userData'), 'logs'));
+appLog('info', `시작: 투네이션 스튜디오 ${app.getVersion()} · Electron ${process.versions.electron} · ${process.platform} ${process.getSystemVersion()}`);
+// 메인 프로세스에서 잡지 못한 오류: 기록하고 계속 돈다 (기본 동작은 오류 상자를 띄움)
+process.on('uncaughtException', (err) => appLog('error', '메인 프로세스 오류:', err));
+process.on('unhandledRejection', (err) => appLog('warn', '처리하지 않은 Promise 오류:', err));
+app.on('child-process-gone', (_e, d) => appLog(d.reason === 'clean-exit' ? 'info' : 'error', `보조 프로세스 종료: ${d.type}${d.name ? ` (${d.name})` : ''} · ${d.reason} · 코드 ${d.exitCode}`));
+/** 화면(렌더러)이 죽은 시각들: 5분 안에 3번까지만 자동으로 다시 불러온다 */
+let rendererCrashes: number[] = [];
 /** 처음 1440×860, 최소 1200×720 (스트림랩스 데스크톱과 비슷한 편집기 크기) */
 const MAIN_SIZE = { width: 1440, height: 860 };
 const MAIN_MIN = { width: 1200, height: 720 };
@@ -114,6 +128,23 @@ function createMain() {
       main?.webContents.send('app:confirmClose');
     }
   });
+  // 화면이 죽으면(메모리 부족·오류) 빈 창으로 두지 않고 다시 불러온다. 방송 엔진은 따로 돌아서 송출은 계속된다
+  main.webContents.on('render-process-gone', (_e, d) => {
+    appLog('error', `화면 프로세스 종료: ${d.reason} · 코드 ${d.exitCode}`);
+    if (d.reason === 'clean-exit' || !main || main.isDestroyed()) return;
+    const now = Date.now();
+    rendererCrashes = [...rendererCrashes.filter((t) => now - t < 5 * 60_000), now];
+    if (rendererCrashes.length <= 3) setTimeout(() => main && !main.isDestroyed() && load(main), 500);
+    else
+      void dialog.showMessageBox(main, {
+        type: 'error',
+        title: '투네이션 스튜디오',
+        message: '화면에 문제가 반복돼서 다시 불러오지 못했어요.',
+        detail: '프로그램을 다시 켜 주세요. 설정 › 프로그램 정보 › [오류 기록 폴더 열기]의 파일을 보내 주시면 원인을 찾는 데 도움이 돼요.',
+      });
+  });
+  main.on('unresponsive', () => appLog('warn', '화면이 응답하지 않음'));
+  main.on('responsive', () => appLog('info', '화면이 다시 응답함'));
   main.on('closed', () => {
     main = null;
     app.quit();
@@ -192,6 +223,12 @@ ipcMain.on('app:openExternal', (_e, url: string) => {
   if (/^https?:\/\//.test(url)) void shell.openExternal(url);
 });
 ipcMain.on('app:quit', () => app.quit());
+// 화면 쪽 오류 기록 (React 오류·잡지 못한 오류)
+ipcMain.on('app:log', (_e, level: 'info' | 'warn' | 'error', text: string) => {
+  if (typeof text === 'string') appLog(level === 'error' || level === 'warn' ? level : 'info', '[화면]', text.slice(0, 4000));
+});
+ipcMain.on('app:openLogs', () => void shell.openPath(logDir()));
+ipcMain.on('app:reload', () => main && load(main));
 
 // ---------------------------------------------------------------- 방송 엔진 (OBS)
 
@@ -217,7 +254,11 @@ async function startEngine() {
   engine.start(overlay.base(DEV_URL), videoConfig);
 }
 
-ipcMain.handle('engine:status', () => engine.getStatus());
+ipcMain.handle('engine:status', () => {
+  // 화면을 다시 불러온 경우를 위해 송출·녹화 상태도 다시 알려 준다
+  setTimeout(() => engine.replayState(), 0);
+  return engine.getStatus();
+});
 ipcMain.on('engine:sync', (_e, snap: EngineSnapshot) => engine.sync(snap));
 ipcMain.on('engine:video', (_e, v: VideoConfig) => {
   videoConfig = v;

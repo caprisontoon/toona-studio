@@ -1,8 +1,10 @@
 // 메인 프로세스 쪽 방송 엔진 창구. 엔진(ObsEngine)은 별도 프로세스(engineHost.ts)에서 돌고, 여기서 메시지로 부린다.
-// - 엔진 프로세스가 죽으면 상태를 오류로 바꾸고 송출·녹화를 꺼진 상태로 알린다 (앱은 계속 쓸 수 있다).
+// - 엔진 프로세스가 죽으면 오류 기록에 남기고, 송출·녹화를 꺼진 상태로 알린 뒤 엔진을 다시 켠다
+//   (마지막 장면 모습·해상도·미리보기 자리를 그대로 다시 보낸다). 5분 안에 3번 넘게 죽으면 더 켜지 않는다.
 // - 끌 때는 엔진에 정리를 맡기고, 몇 초 안에 안 끝나면 프로세스를 끊는다.
 import { utilityProcess, type BrowserWindow, type UtilityProcess } from 'electron';
 import type { EnginePaths } from './obsEngine';
+import { appLog } from './appLog';
 import type { DeviceKind, DeviceList, DisplayRect, EngineEvent, EngineSnapshot, EngineStatus, OutputState, StreamStart, VideoConfig } from '../src/studio/engineSpec';
 
 type Result = { ok: true } | { ok: false; error: string };
@@ -15,6 +17,13 @@ export class EngineClient {
   private stream: OutputState = 'off';
   private recording: OutputState = 'off';
   private quitting = false;
+  /** 다시 켤 때 그대로 보낼 마지막 값들 */
+  private overlayBase = '';
+  private video: VideoConfig | null = null;
+  private lastSnap: EngineSnapshot | null = null;
+  private displays = new Map<'main' | 'edit', { win: BrowserWindow; rect: DisplayRect; dark: boolean }>();
+  /** 최근에 엔진이 멈춘 시각들 (다시 켜기 횟수 제한) */
+  private crashes: number[] = [];
 
   constructor(
     private readonly emit: (ev: EngineEvent) => void,
@@ -34,10 +43,13 @@ export class EngineClient {
 
   start(overlayBase: string, video: VideoConfig) {
     if (this.child) return;
+    this.overlayBase = overlayBase;
+    this.video = video;
     const child = utilityProcess.fork(this.hostScript, [], { serviceName: 'toona-engine', stdio: 'inherit' });
     this.child = child;
-    child.on('message', (m: { type: string; event?: EngineEvent; id?: number; result?: unknown; error?: string }) => {
+    child.on('message', (m: { type: string; event?: EngineEvent; id?: number; result?: unknown; error?: string; level?: 'warn' | 'error'; text?: string }) => {
       if (m.type === 'event' && m.event) this.onEvent(m.event);
+      else if (m.type === 'log' && m.text) appLog(m.level ?? 'warn', '[엔진]', m.text);
       else if (m.type === 'reply' && m.id !== undefined) {
         const p = this.pending.get(m.id);
         if (!p) return;
@@ -55,13 +67,38 @@ export class EngineClient {
       }
       this.pending.clear();
       if (this.quitting) return;
+      appLog('error', `[엔진] 방송 엔진 프로세스가 멈춤 (코드 ${code}, 송출 ${this.stream}, 녹화 ${this.recording})`);
       // 송출·녹화 중이었다면 꺼진 것으로 알린다
-      if (this.stream !== 'off') this.onEvent({ type: 'stream', state: 'off', error: '방송 엔진이 멈춰 송출이 끊겼어요. 프로그램을 다시 켜 주세요.' });
+      if (this.stream !== 'off') this.onEvent({ type: 'stream', state: 'off', error: '방송 엔진이 멈춰 송출이 끊겼어요. 엔진을 다시 켜고 있어요. 준비되면 [라이브 하기]로 다시 시작해 주세요.' });
       if (this.recording !== 'off') this.onEvent({ type: 'recording', state: 'off', error: '방송 엔진이 멈춰 녹화가 끊겼어요.' });
-      this.onEvent({ type: 'status', status: { state: 'error', message: `방송 엔진이 멈췄어요 (코드 ${code}). 프로그램을 다시 켜 주세요.` } });
+      const now = Date.now();
+      this.crashes = [...this.crashes.filter((t) => now - t < 5 * 60_000), now];
+      if (this.crashes.length > 3) {
+        appLog('error', '[엔진] 5분 안에 여러 번 멈춰서 다시 켜지 않음');
+        this.onEvent({ type: 'status', status: { state: 'error', message: `방송 엔진이 계속 멈춰요 (코드 ${code}). 프로그램을 다시 켜 주세요.` } });
+        return;
+      }
+      this.onEvent({ type: 'status', status: { state: 'starting' } });
+      setTimeout(() => this.restart(), 1000);
     });
     child.postMessage({ type: 'init', paths: this.paths() });
     this.send('start', [overlayBase, video]);
+  }
+
+  /** 멈춘 엔진 다시 켜기: 마지막 장면 모습·미리보기 자리를 다시 보낸다 */
+  private restart() {
+    if (this.quitting || this.child || !this.video) return;
+    appLog('info', '[엔진] 방송 엔진을 다시 켭니다');
+    this.start(this.overlayBase, this.video);
+    if (this.lastSnap) this.send('sync', [this.lastSnap]);
+    for (const [name, d] of this.displays) if (!d.win.isDestroyed()) this.showDisplay(d.win, name, d.rect, d.dark);
+  }
+
+  /** 화면을 다시 불러온 뒤: 엔진 상태·송출·녹화 상태를 다시 알려 준다 (방송은 화면과 따로 계속된다) */
+  replayState() {
+    this.emit({ type: 'status', status: this.status });
+    if (this.stream !== 'off') this.emit({ type: 'stream', state: this.stream });
+    if (this.recording !== 'off') this.emit({ type: 'recording', state: this.recording });
   }
 
   private onEvent(ev: EngineEvent) {
@@ -100,10 +137,12 @@ export class EngineClient {
   }
 
   sync(snap: EngineSnapshot) {
+    this.lastSnap = snap;
     this.send('sync', [snap]);
   }
 
   setVideo(v: VideoConfig) {
+    this.video = v;
     this.send('setVideo', [v]);
   }
 
@@ -133,10 +172,12 @@ export class EngineClient {
   }
 
   showDisplay(win: BrowserWindow, name: 'main' | 'edit', rect: DisplayRect, dark: boolean) {
+    this.displays.set(name, { win, rect, dark });
     this.send('showDisplay', [win.getNativeWindowHandle(), name, rect, dark]);
   }
 
   hideDisplay(name: 'main' | 'edit') {
+    this.displays.delete(name);
     this.send('hideDisplay', [name]);
   }
 

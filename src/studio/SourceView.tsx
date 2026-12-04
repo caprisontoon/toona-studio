@@ -2,7 +2,8 @@
 // 캡처 소스는 아직 실제 화면이 아니라 모양만 그린다 (OBS 엔진 단계에서 실제 화면으로 바뀐다).
 // 투네이션 위젯은 로그인한 계정의 데이터(후원·채팅·크루·투표)로 움직이고, 모양은 위젯 설정(계정 단위)을 따른다.
 import { AppWindow, Box, Brush, Film, Gamepad2, Globe, Image as ImageIcon, Video } from 'lucide-react';
-import { useEffect, useState, type ReactNode } from 'react';
+import { Component, useEffect, useState, type ReactNode } from 'react';
+import { logError } from '../components/AppErrorBoundary';
 import symbol64 from '../assets/brand/toonation-symbol-64.png';
 import { useData } from '../lib/hooks';
 import { KIND_LABEL } from '../lib/donation';
@@ -83,9 +84,38 @@ export function WidgetView({ kind, options }: { kind: WidgetKind; options?: Widg
   // 줄 높이를 글자 크기에 비례하게: 앱의 고정 줄 높이(20px)를 물려받으면 작게 그릴 때 글자가 넘쳐 막대 등이 눌린다
   return (
     <div className="w-full h-full leading-[1.25]">
-      <WidgetBody kind={kind} options={options} />
+      <WidgetGuard kind={kind}>
+        <WidgetBody kind={kind} options={options} />
+      </WidgetGuard>
     </div>
   );
+}
+
+/** 위젯 하나가 오류를 내도 화면 전체가 꺼지지 않게: 그 위젯 자리만 비우고 오류 기록에 남긴 뒤 5초마다 다시 그려 본다 */
+class WidgetGuard extends Component<{ kind: WidgetKind; children: ReactNode }, { error: Error | null }> {
+  state = { error: null as Error | null };
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private logged = false;
+
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+
+  componentDidCatch(error: Error) {
+    if (!this.logged) logError(`위젯 오류(${this.props.kind})`, error);
+    this.logged = true;
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.setState({ error: null }), 5000);
+  }
+
+  componentWillUnmount() {
+    clearTimeout(this.timer);
+  }
+
+  render() {
+    if (!this.state.error) return this.props.children;
+    return <div className="w-full h-full" />;
+  }
 }
 
 function WidgetBody({ kind, options }: { kind: WidgetKind; options?: WidgetOptions }) {

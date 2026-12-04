@@ -23,6 +23,9 @@ contextBridge.exposeInMainWorld('toona', {
     setLive: (live: boolean) => ipcRenderer.send('app:setLive', live),
     onConfirmClose: (cb: () => void) => on('app:confirmClose', cb),
     closeNow: () => ipcRenderer.send('app:closeNow'),
+    log: (level: string, text: string) => ipcRenderer.send('app:log', level, text),
+    openLogs: () => ipcRenderer.send('app:openLogs'),
+    reload: () => ipcRenderer.send('app:reload'),
   },
   toonation: {
     connect: (input: string) => ipcRenderer.invoke('toonation:connect', input),

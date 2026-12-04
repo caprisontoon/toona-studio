@@ -39,6 +39,12 @@ export interface DesktopBridge {
     /** 방송 중에 창을 닫으려 함 → 확인 모달 */
     onConfirmClose(cb: () => void): () => void;
     closeNow(): void;
+    /** 오류 기록 파일에 한 줄 남기기 (설치형) */
+    log(level: 'info' | 'warn' | 'error', text: string): void;
+    /** 오류 기록 폴더 열기 */
+    openLogs(): void;
+    /** 화면 다시 불러오기 */
+    reload(): void;
   };
   /** 투네이션 실시간 후원 수신 (알림창 웹소켓) */
   toonation: {

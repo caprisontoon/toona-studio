@@ -589,6 +589,17 @@ function About() {
         <dd>
           <EngineText />
         </dd>
+        {desktop?.app.openLogs && (
+          <>
+            <dt className="text-text-secondary">오류 기록</dt>
+            <dd className="flex items-center gap-3">
+              <button className="inline-flex items-center gap-1 font-semibold text-link" onClick={() => desktop?.app.openLogs()}>
+                오류 기록 폴더 열기 <ExternalLink size={12} />
+              </button>
+              <span className="text-caption text-text-tertiary">프로그램이 꺼지거나 멈췄을 때 이 폴더의 파일을 보내 주세요</span>
+            </dd>
+          </>
+        )}
         <dt className="text-text-secondary">라이선스</dt>
         <dd>GPL-2.0 이상 (OBS 엔진 라이선스를 따라요)</dd>
         <dt className="text-text-secondary">소스 코드</dt>
