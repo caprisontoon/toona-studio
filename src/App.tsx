@@ -21,6 +21,7 @@ import { stopStream } from './studio/agent';
 import { SBtn } from './studio/parts';
 import { studioStore } from './studio/store';
 import { initEngine } from './studio/engine';
+import { initStreamKey } from './studio/streamKey';
 
 export default function App() {
   const theme = useStore(settingsStore, (s) => s.theme);
@@ -41,6 +42,7 @@ export default function App() {
 
   // 방송 엔진 연결 (설치형): 장면·소스를 엔진에 맞추고, 송출·녹화 상태를 받는다
   useEffect(() => initEngine(), []);
+  useEffect(() => initStreamKey(), []);
 
   // 방송·녹화 중 창 닫기 확인: 메인 프로세스에 상태를 알린다
   useEffect(() => desktop?.app.setLive(liveState !== 'off' || recording), [liveState, recording]);

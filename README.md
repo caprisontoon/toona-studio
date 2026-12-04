@@ -27,7 +27,7 @@
 | 소스 오른쪽 클릭 메뉴 · 삭제 확인 | 소스 목록·미리보기에서 | `src/studio/editor/SourceMenu.tsx` |
 | 단축키 | 목록은 설정 > 단축키 | `src/studio/shortcuts.ts` |
 
-- 상태: `src/studio/store.ts` (장면·소스·믹서·송출·배치·위젯 설정, 이 PC에 저장 / 스트림 키는 저장하지 않음)
+- 상태: `src/studio/store.ts` (장면·소스·믹서·송출·배치·위젯 설정, 이 PC에 저장 / 스트림 키는 여기 말고 윈도우 보안 저장소에 암호화: `electron/streamKey.ts`)
 - 투네이션 데이터(로그인·후원): 리모컨의 데이터 계층을 그대로 씀 (`src/api/*`, `src/state/*`, `electron/toonaServer.ts`)
 - 설치형은 투네이션 서버(기본: 개발 서버 dev.toon.at)에 로그인하고, 설정 > 투네이션 연동에서 「예시 데이터로 체험」으로 바꿀 수 있습니다. 웹(개발용)은 예시 데이터로 뜹니다.
 

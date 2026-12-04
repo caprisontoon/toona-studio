@@ -10,7 +10,7 @@
 - 작업 브랜치에서 작업하고 푸시한다. main 병합은 사용자가 "병합해줘"라고 할 때만 (PR → merge commit, 제목 끝 ` (#번호)`).
 - 릴리스: `package.json`(1곳) · `package-lock.json`(2곳) version을 올리고 `.github/release-notes.md`에 한 줄 → 푸시하면 release 워크플로가 설치 파일을 올린다.
 - 확인: `npm run typecheck`, `npx vitest run`, `npm run build && npm run build:electron`, 화면은 Playwright `_electron` + `xvfb-run -s "-screen 0 1920x1080x24"` 스크린샷.
-- **보안**: 스트림 키·알림창 해시·세션 토큰 같은 비밀값을 채팅·로그·커밋에 남기지 않는다. 스트림 키는 localStorage에 저장하지 않는다.
+- **보안**: 스트림 키·알림창 해시·세션 토큰 같은 비밀값을 채팅·로그·커밋에 남기지 않는다. 스트림 키는 localStorage에 저장하지 않는다 (기억하기는 `electron/streamKey.ts`가 safeStorage로 암호화, 키는 렌더러로 돌려주지 않음).
 - UI에 다른 회사(OBS 기반 방송 프로그램 등)의 로고·이름·브랜드 아이콘을 쓰지 않는다. 배치만 참고한다.
 
 ## 구조 요점

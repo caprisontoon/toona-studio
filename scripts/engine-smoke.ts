@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { EngineClient } from '../electron/engineClient';
 import { OverlayServer } from '../electron/overlay';
+import { StreamKeyStore } from '../electron/streamKey';
 import { initialData } from '../src/api/mock';
 import { DEFAULT_WIDGET_SETTINGS } from '../src/studio/store';
 import type { EngineEvent, EngineSnapshot, OverlayState } from '../src/studio/engineSpec';
@@ -68,6 +69,18 @@ app.whenReady().then(async () => {
     () => ({ osnDirs: [process.env.TOONA_OSN_DIR ?? ''], dataDir: path.join(out, 'obs-data'), videosDir: path.join(out, 'videos'), appVersion: '0.0.0-smoke' }),
     path.join(__dirname, 'engine-host.cjs'),
   );
+  // 스트림 키 기억하기: 윈도우 보안 저장소(DPAPI)로 실제 암호화·복호화 (시험용 가짜 키)
+  {
+    const keyFile = path.join(out, 'stream-key.bin');
+    const sk = new StreamKeyStore(() => keyFile);
+    check(sk.available(), '스트림 키 암호화 저장 사용 가능');
+    check(sk.save('smoke-test-key-0000').ok, '스트림 키 저장');
+    check(!fs.readFileSync(keyFile).toString('latin1').includes('smoke-test-key'), '저장 파일에 키가 그대로 없음');
+    check(new StreamKeyStore(() => keyFile).load() === 'smoke-test-key-0000', '저장한 키 다시 꺼내기');
+    sk.clear();
+    check(!sk.status().saved, '스트림 키 지우기');
+  }
+
   const overlay = new OverlayServer(path.resolve('dist'));
   const port = await overlay.start();
   check(port > 0, `위젯 화면 서버 포트 ${port}`);

@@ -88,6 +88,12 @@ export interface DesktopBridge {
     onStatus(cb: (s: UpdateStatus) => void): () => void;
   };
   /** 방송 엔진 (OBS, electron/obsEngine.ts) */
+  /** 스트림 키 기억하기 (윈도우 보안 저장소로 암호화). 저장된 키는 화면으로 돌려주지 않는다 */
+  streamKey: {
+    status(): Promise<{ saved: boolean; available: boolean }>;
+    save(key: string): Promise<{ ok: true } | { ok: false; error: string }>;
+    clear(): Promise<void>;
+  };
   engine: {
     status(): Promise<EngineStatus>;
     sync(snap: EngineSnapshot): void;

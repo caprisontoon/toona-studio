@@ -11,6 +11,7 @@ import { ChatHub } from './chat';
 import { setupUpdater } from './updater';
 import { EngineClient } from './engineClient';
 import { OverlayServer } from './overlay';
+import { StreamKeyStore } from './streamKey';
 import type { DeviceKind, DisplayRect, EngineSnapshot, StreamStart, VideoConfig } from '../src/studio/engineSpec';
 
 const DEV_URL = process.env.VITE_DEV_SERVER_URL;
@@ -223,8 +224,16 @@ ipcMain.on('engine:video', (_e, v: VideoConfig) => {
   engine.setVideo(v);
 });
 ipcMain.on('engine:overlay', (_e, state: unknown) => overlay.publish(state));
-// 스트림 키는 이 호출로만 들어오고, 메모리에서 OBS로 넘긴 뒤 저장·기록하지 않는다
-ipcMain.handle('engine:startStream', (_e, opts: StreamStart) => engine.startStream(opts));
+// 스트림 키: 화면에서 넣은 키가 있으면 그것, 없으면 기억해 둔 키(암호화 저장)를 꺼내 엔진에 넘긴다. 기록에 남기지 않는다
+const streamKey = new StreamKeyStore(() => path.join(app.getPath('userData'), 'stream-key.bin'));
+ipcMain.handle('streamKey:status', () => streamKey.status());
+ipcMain.handle('streamKey:save', (_e, key: string) => streamKey.save(key));
+ipcMain.handle('streamKey:clear', () => streamKey.clear());
+ipcMain.handle('engine:startStream', (_e, opts: StreamStart) => {
+  const key = (typeof opts.key === 'string' ? opts.key.trim() : '') || streamKey.load();
+  if (key.length < 8) return { ok: false, error: '스트림 키가 없어요. 설정 › 방송에서 스트림 키를 넣어 주세요.' };
+  return engine.startStream({ ...opts, key });
+});
 ipcMain.on('engine:stopStream', () => engine.stopStream());
 ipcMain.handle('engine:startRecording', (_e, encoder: StreamStart['encoder']) => engine.startRecording(encoder));
 ipcMain.on('engine:stopRecording', () => engine.stopRecording());

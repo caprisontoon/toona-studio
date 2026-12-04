@@ -20,9 +20,11 @@ describe('스튜디오 상태', () => {
     for (let i = 0; i < rects.length; i++) for (let j = i + 1; j < rects.length; j++) expect(overlap(rects[i], rects[j]), `${kinds[i]} / ${kinds[j]}`).toBe(false);
   });
   it('스트림 키는 8자 이상이어야 방송할 수 있다', () => {
-    const base = { platform: 'youtube', method: 'key', channel: '', server: '', resolution: '1280x720', verticalResolution: '720x1280', fps: 30, bitrate: 4000, encoder: 'auto', title: '', privacy: 'public' } as const;
+    const base = { platform: 'youtube', method: 'key', channel: '', server: '', resolution: '1280x720', verticalResolution: '720x1280', fps: 30, bitrate: 4000, encoder: 'auto', title: '', privacy: 'public', keySaved: false, rememberKey: true } as const;
     expect(streamReady({ ...base, key: '' })).toBe(false);
     expect(streamReady({ ...base, key: 'abcd-efgh' })).toBe(true);
+    // 기억해 둔 키가 있으면 입력하지 않아도 방송할 수 있다
+    expect(streamReady({ ...base, key: '', keySaved: true })).toBe(true);
   });
   it('유튜브 권장 비트레이트', () => {
     expect(bitrateRange({ resolution: '1280x720', fps: 30 })).toEqual([1500, 4000]);

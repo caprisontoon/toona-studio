@@ -45,7 +45,12 @@ export interface StreamSettings {
   method: 'account' | 'key';
   /** 계정 연결(목업): 연결된 채널 이름 */
   channel: string;
+  /** 지금 입력한 스트림 키 (메모리에만, 저장하지 않음) */
   key: string;
+  /** 이 PC에 기억해 둔 스트림 키가 있음 (키 자체는 메인 프로세스에 암호화 저장, 화면에는 오지 않음) */
+  keySaved: boolean;
+  /** 스트림 키 기억하기 (설치형) */
+  rememberKey: boolean;
   server: string;
   resolution: '1920x1080' | '1280x720';
   verticalResolution: '1080x1920' | '720x1280';
@@ -262,7 +267,7 @@ export const LAYOUTS: Record<LayoutId, { name: string; desc: string; slots: numb
 
 /**
  * 장면·소스·오디오·송출 설정·배치·위젯 설정을 이 PC(localStorage)에 남긴다.
- * 스트림 키는 남기지 않는다 (나중에 OS 보안 저장소에 넣는다).
+ * 스트림 키는 여기에 남기지 않는다 (기억하기는 메인 프로세스가 윈도우 보안 저장소로 암호화해 저장, src/studio/streamKey.ts).
  */
 const SAVE_KEY = 'toona.studio';
 type Saved = Pick<StudioState, 'scenes' | 'activeSceneId' | 'mixer' | 'stream' | 'layout' | 'bottomHeight' | 'widgetSettings' | 'dualOutput'>;
@@ -334,8 +339,11 @@ export const studioStore = createStore<StudioState>({
     encoder: 'auto',
     title: '',
     privacy: 'public',
+    rememberKey: true,
     ...saved.stream,
     key: '',
+    // 저장 여부는 켤 때 메인 프로세스에 물어본다 (src/studio/streamKey.ts)
+    keySaved: false,
   },
   settingsTab: null,
   widgetEditor: null,
@@ -549,7 +557,7 @@ export const canAddChannel = (s: StudioState) => EXTRA_CHANNELS.some((c) => !s.m
 
 export const micChannel = (s = studioStore.get()) => s.mixer.find((c) => c.kind === 'mic') ?? s.mixer[0];
 
-export const streamReady = (s = studioStore.get().stream) => (s.method === 'account' ? !!s.channel : s.key.trim().length >= 8);
+export const streamReady = (s = studioStore.get().stream) => (s.method === 'account' ? !!s.channel : s.key.trim().length >= 8 || s.keySaved);
 
 /** 유튜브 권장 비트레이트 범위 (kbps) */
 export function bitrateRange(s: Pick<StreamSettings, 'resolution' | 'fps'>): [number, number] {

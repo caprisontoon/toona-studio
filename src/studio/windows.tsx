@@ -247,7 +247,7 @@ function GoLive({ onClose }: { onClose: () => void }) {
             <dd className="text-text">{s.platform === 'youtube' ? '유튜브' : '직접 입력 (RTMP)'}</dd>
             <dd />
             <dt className="text-text-secondary">스트림 키</dt>
-            <dd>{ready ? <Tag tone="success">입력됨</Tag> : <Tag tone="danger">없음</Tag>}</dd>
+            <dd>{ready ? <Tag tone="success">{s.key.trim() ? '입력됨' : '저장된 키'}</Tag> : <Tag tone="danger">없음</Tag>}</dd>
             <dd>
               <SBtn size="sm" onClick={() => openSettings('stream')}>
                 {ready ? '바꾸기' : '입력하기'}

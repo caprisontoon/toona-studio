@@ -241,7 +241,7 @@ export function checkList(s = studioStore.get(), d: { paused: { alert: boolean }
   const [lo, hi] = bitrateRange(s.stream);
   const brOk = s.stream.bitrate >= lo && s.stream.bitrate <= hi;
   const checks = [
-    { id: 'stream', label: '유튜브 송출 설정', ok: streamReady(s.stream), detail: streamReady(s.stream) ? '스트림 키 입력됨' : '스트림 키가 없어요', fix: 'openStream' },
+    { id: 'stream', label: '유튜브 송출 설정', ok: streamReady(s.stream), detail: streamReady(s.stream) ? (s.stream.key.trim() ? '스트림 키 입력됨' : '저장된 스트림 키 사용') : '스트림 키가 없어요', fix: 'openStream' },
     { id: 'alertPause', label: '알림 일시 정지', ok: !d.paused.alert, detail: d.paused.alert ? '알림이 일시 정지된 채예요' : '정상', fix: 'alertPause' },
     { id: 'mic', label: '마이크', ok: !mic.muted && mic.volume > 20, detail: mic.muted ? '마이크가 꺼져 있어요' : mic.volume > 20 ? `볼륨 ${mic.volume}%` : `볼륨이 너무 낮아요 (${mic.volume}%)`, fix: 'mic' },
     { id: 'alertSource', label: '통합 알림창', ok: !!alert?.visible, detail: alert ? (alert.visible ? `「${scene.name}」에 있어요` : '숨겨져 있어요') : `「${scene.name}」에 알림창이 없어요`, fix: 'alertSource' },

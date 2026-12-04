@@ -1,6 +1,6 @@
 // 설정 창 (스트림랩스 설정 창 배치: 왼쪽 메뉴 + 오른쪽 내용).
 // 투네이션 로그인은 리모컨처럼 여기 [투네이션 연동]에 있다.
-import { Download, ExternalLink, LogIn, LogOut, RefreshCw } from 'lucide-react';
+import { Download, ExternalLink, Lock, LogIn, LogOut, RefreshCw } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { api, settingsStore } from '../../state/app';
 import { APP_VERSION } from '../../state/data';
@@ -16,6 +16,7 @@ import { SHORTCUTS } from '../shortcuts';
 import { LAYOUTS, bitrateRange, studioStore, updateChannel, type SettingsTab, type StreamSettings } from '../store';
 import { engineStore, hasEngine, setPreviewMode, useDevices, useEngineNotice } from '../engine';
 import { ENCODER_LABEL, pickEncoder } from '../engineSpec';
+import { canRememberKey, forgetStreamKey, setRememberKey, streamKeyStore } from '../streamKey';
 
 const TABS: { id: SettingsTab; label: string }[] = [
   { id: 'general', label: '일반' },
@@ -323,6 +324,10 @@ function Stream() {
   const engineNotice = useEngineNotice();
   const s = useStore(studioStore, (x) => x.stream);
   const live = useStore(studioStore, (x) => x.live.state !== 'off');
+  const keyStoreOk = useStore(streamKeyStore, (x) => x.available);
+  // 저장된 키가 있고 새로 넣는 중이 아니면 "저장된 키 사용 중"으로 보여 준다 (키 자체는 화면에 오지 않는다)
+  const [editingKey, setEditingKey] = useState(false);
+  const showSaved = s.keySaved && !s.key && !editingKey;
   return (
     <div>
       <Row label="방송 플랫폼">
@@ -333,11 +338,52 @@ function Stream() {
           <span className="block text-body font-semibold text-text mb-1">서버 주소</span>
           <input aria-label="서버 주소" disabled={live || s.platform === 'youtube'} className={inputCls} value={s.server} onChange={(e) => setStream({ server: e.target.value })} placeholder="rtmp://…" />
         </label>
-        <label className="block">
+        <div>
           <span className="block text-body font-semibold text-text mb-1">스트림 키</span>
-          <input aria-label="스트림 키" type="password" autoComplete="off" disabled={live} className={inputCls} value={s.key} onChange={(e) => setStream({ key: e.target.value, method: 'key' })} placeholder="방송 플랫폼에서 복사한 스트림 키" />
-          <span className="block mt-1 text-micro text-text-tertiary">스트림 키는 화면에 가려서 보이고, 프로그램을 닫으면 지워져요 (이 PC에 저장하지 않아요).</span>
-        </label>
+          {showSaved ? (
+            <div className="flex items-center gap-2">
+              <div data-testid="saved-key" className={`${inputCls} flex items-center gap-2 text-text-secondary`}>
+                <Lock size={13} className="shrink-0" /> 저장된 스트림 키를 써요 <span className="font-num tracking-widest">••••••••</span>
+              </div>
+              <SBtn size="sm" disabled={live} onClick={() => setEditingKey(true)}>
+                바꾸기
+              </SBtn>
+              <SBtn size="sm" disabled={live} onClick={forgetStreamKey}>
+                지우기
+              </SBtn>
+            </div>
+          ) : (
+            <input
+              aria-label="스트림 키"
+              type="password"
+              autoComplete="off"
+              autoFocus={editingKey}
+              disabled={live}
+              className={inputCls}
+              value={s.key}
+              onChange={(e) => setStream({ key: e.target.value, method: 'key' })}
+              onBlur={() => !s.key && setEditingKey(false)}
+              placeholder={s.keySaved ? '새 스트림 키 (비워 두면 저장된 키를 써요)' : '방송 플랫폼에서 복사한 스트림 키'}
+            />
+          )}
+          {canRememberKey ? (
+            <div className="mt-2 flex items-start gap-2">
+              <Toggle size="sm" label="스트림 키 기억하기" on={s.rememberKey && keyStoreOk} disabled={!keyStoreOk || live} onChange={setRememberKey} />
+              <div className="min-w-0">
+                <div className="text-caption font-semibold text-text">이 PC에 기억하기</div>
+                <div className="text-micro text-text-tertiary">
+                  {!keyStoreOk
+                    ? '이 PC에서는 암호화 저장을 쓸 수 없어 기억하지 않아요. 프로그램을 닫으면 지워져요.'
+                    : s.rememberKey
+                      ? '윈도우 보안 저장소로 암호화해 이 PC의 내 윈도우 계정에만 저장해요. 다른 사람과 같이 쓰는 PC라면 꺼 주세요.'
+                      : '저장하지 않아요. 프로그램을 닫으면 지워져요.'}
+                </div>
+              </div>
+            </div>
+          ) : (
+            <span className="block mt-1 text-micro text-text-tertiary">웹 화면에서는 저장하지 않아요. 화면을 닫으면 지워져요.</span>
+          )}
+        </div>
         {s.platform === 'youtube' && (
           <button onClick={() => openUrl('https://studio.youtube.com/channel/UC/livestreaming')} className="inline-flex items-center gap-1 text-caption font-semibold text-link">
             유튜브 스튜디오에서 스트림 키 복사 <ExternalLink size={12} />
