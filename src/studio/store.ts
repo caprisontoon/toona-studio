@@ -121,7 +121,7 @@ export interface EditorLayout {
 }
 
 export type Page = 'editor' | 'layout' | 'widgets';
-export type SettingsTab = 'general' | 'toonation' | 'stream' | 'output' | 'video' | 'audio' | 'appearance' | 'update' | 'about';
+export type SettingsTab = 'general' | 'toonation' | 'stream' | 'output' | 'video' | 'audio' | 'hotkeys' | 'appearance' | 'update' | 'about';
 export type DockTab = 'agent' | 'pending';
 
 export type WidgetOptions = Record<string, string | number | boolean>;
@@ -159,6 +159,14 @@ export interface StudioState {
   /** 소스 속성 창 (일반 소스) */
   sourceEditor: string | null;
   goLiveOpen: boolean;
+  /** 소스 오른쪽 클릭 메뉴 (화면 좌표) */
+  contextMenu: { x: number; y: number; sourceId: string } | null;
+  /** 소스 목록에서 이름 바꾸는 중인 소스 */
+  renamingSourceId: string | null;
+  /** 소스 삭제 확인 */
+  confirmDeleteId: string | null;
+  /** 첫 실행 안내 (로그인 → 장면 → 스트림 키) */
+  onboarding: boolean;
   /** 오른쪽 도크 (AI 에이전트 · 대기 중인 후원) */
   dock: { open: boolean; tab: DockTab };
   agent: AgentMessage[];
@@ -267,6 +275,24 @@ function loadSaved(): Partial<Saved> {
   }
 }
 const saved = loadSaved();
+
+/** 첫 실행 안내를 본 적 있는지 */
+export const ONBOARDED_KEY = 'toona.studio.onboarded';
+function readFlag(key: string) {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem(key) === '1';
+  } catch {
+    return false;
+  }
+}
+export function finishOnboarding() {
+  try {
+    localStorage.setItem(ONBOARDED_KEY, '1');
+  } catch {
+    /* noop */
+  }
+  studioStore.set({ onboarding: false });
+}
 const firstScene = saved.scenes?.some((x) => x.id === saved.activeSceneId) ? saved.activeSceneId! : (saved.scenes?.[0].id ?? talk.id);
 
 export const studioStore = createStore<StudioState>({
@@ -310,6 +336,10 @@ export const studioStore = createStore<StudioState>({
   addSource: null,
   sourceEditor: null,
   goLiveOpen: false,
+  contextMenu: null,
+  renamingSourceId: null,
+  confirmDeleteId: null,
+  onboarding: !readFlag(ONBOARDED_KEY),
   dock: { open: false, tab: 'agent' },
   agent: [
     {
@@ -373,6 +403,51 @@ export function addSource(kind: SourceKind) {
 export function removeSource(id: string) {
   updateScene(activeScene().id, (sc) => ({ ...sc, sources: sc.sources.filter((x) => x.id !== id) }));
   if (studioStore.get().selectedSourceId === id) studioStore.set({ selectedSourceId: null });
+}
+
+/** 소스 복제: 바로 위에 넣고 조금 옮겨서 겹쳐도 보이게 */
+export function duplicateSource(id: string) {
+  const sc = activeScene();
+  const i = sc.sources.findIndex((x) => x.id === id);
+  if (i < 0) return;
+  const src = sc.sources[i];
+  const copy: StudioSource = { ...src, id: sid(), name: `${src.name} 복사본`, x: Math.min(1 - src.w, src.x + 0.02), y: Math.min(1 - src.h, src.y + 0.02), options: src.options && { ...src.options }, v: src.v && { ...src.v } };
+  updateScene(sc.id, (s) => ({ ...s, sources: [...s.sources.slice(0, i), copy, ...s.sources.slice(i)] }));
+  studioStore.set({ selectedSourceId: copy.id });
+  return copy;
+}
+
+/** 소스 순서: 맨 위로 / 맨 아래로 */
+export function moveSourceTo(id: string, where: 'top' | 'bottom') {
+  updateScene(activeScene().id, (sc) => {
+    const src = sc.sources.find((x) => x.id === id);
+    if (!src) return sc;
+    const rest = sc.sources.filter((x) => x.id !== id);
+    return { ...sc, sources: where === 'top' ? [src, ...rest] : [...rest, src] };
+  });
+}
+
+/** 위치 맞추기: 화면 가운데로 / 화면에 꽉 채우기 (세로 화면을 고른 상태면 세로 위치를 바꾼다) */
+export function fitSource(id: string, how: 'center' | 'fill') {
+  const s = studioStore.get();
+  const src = findSource(id, s);
+  if (!src || src.locked) return;
+  const vertical = s.dualOutput && s.selectedDisplay === 'vertical';
+  const r = vertical ? verticalRect(src) : src;
+  const next: Rect = how === 'fill' ? { x: 0, y: 0, w: 1, h: 1 } : { x: (1 - r.w) / 2, y: (1 - r.h) / 2, w: r.w, h: r.h };
+  updateSource(id, vertical ? { v: next } : next);
+}
+
+/** 방향키로 선택한 소스 옮기기 (가로 화면 1px = 1/1920) */
+export function nudgeSource(id: string, dx: number, dy: number) {
+  const s = studioStore.get();
+  const src = findSource(id, s);
+  if (!src || src.locked) return;
+  const vertical = s.dualOutput && s.selectedDisplay === 'vertical';
+  const [W, H] = vertical ? [1080, 1920] : [1920, 1080];
+  const r = vertical ? verticalRect(src) : src;
+  const next = { x: r.x + dx / W, y: r.y + dy / H, w: r.w, h: r.h };
+  updateSource(id, vertical ? { v: next } : next);
 }
 
 const move = <T,>(list: T[], from: number, to: number) => {
@@ -481,11 +556,31 @@ export function setWidgetOption(kind: WidgetKind, key: string, value: string | n
   studioStore.set((s) => ({ widgetSettings: { ...s.widgetSettings, [kind]: { ...s.widgetSettings[kind], [key]: value } } }));
 }
 
-/** 세로 화면 위치: 저장된 값이 없으면 가로 위치를 9:16 화면 안에 맞춘다 (가운데 정렬) */
+/**
+ * 세로 화면(9:16)에서 종류별 기본 자리: 위에서부터 목표 → 웹캠 → 알림·영상 → 채팅·순위·투표 → 공지 → 자막 순서로
+ * 겹치지 않게 나눠 놓는다. 가로 화면 위치를 그대로 옮기면 알림창과 채팅이 겹치기 때문.
+ */
+const VERTICAL_SLOT: Partial<Record<SourceKind, Rect>> = {
+  toonGoal: { x: 0.06, y: 0.02, w: 0.88, h: 0.045 },
+  webcam: { x: 0.04, y: 0.075, w: 0.92, h: 0.28 },
+  toonAlert: { x: 0.06, y: 0.37, w: 0.88, h: 0.15 },
+  toonVideo: { x: 0.04, y: 0.37, w: 0.92, h: 0.2 },
+  toonRoulette: { x: 0.2, y: 0.37, w: 0.6, h: 0.2 },
+  toonChat: { x: 0.06, y: 0.54, w: 0.88, h: 0.32 },
+  toonRank: { x: 0.06, y: 0.58, w: 0.6, h: 0.22 },
+  toonCrew: { x: 0.34, y: 0.58, w: 0.6, h: 0.22 },
+  toonVote: { x: 0.1, y: 0.6, w: 0.8, h: 0.16 },
+  text: { x: 0.05, y: 0.875, w: 0.9, h: 0.055 },
+  toonTicker: { x: 0, y: 0.95, w: 1, h: 0.035 },
+};
+
+/** 세로 화면 위치: 저장된 값이 없으면 종류별 기본 자리, 그것도 없으면 가로 위치를 9:16 화면 안에 맞춘다 */
 export function verticalRect(src: StudioSource): Rect {
   if (src.v) return src.v;
-  // 화면 전체 소스(게임·화면 캡처)는 세로 화면도 꽉 채운다
+  // 화면 전체 소스(게임·화면 캡처·배경 이미지)는 세로 화면도 꽉 채운다
   if (src.w >= 0.99 && src.h >= 0.99) return { x: 0, y: 0, w: 1, h: 1 };
+  const slot = VERTICAL_SLOT[src.kind];
+  if (slot) return slot;
   // 가로 화면(16×9) 위 크기를 그대로 세로 화면(9×16)에 옮기고, 폭이 넘치면 비율을 지켜 줄인다
   const pw = src.w * 16;
   const ph = src.h * 9;

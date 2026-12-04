@@ -119,7 +119,7 @@ export function MiniFeed() {
 function FeedRow({ d, now }: { d: Donation; now: number }) {
   const playing = useData((x) => x.playingIds.includes(d.id));
   return (
-    <li className={`group h-9 px-3 flex items-center gap-2.5 text-body ${playing ? 'playing-row' : ''}`}>
+    <li className={`group h-8 px-3 flex items-center gap-2.5 text-body ${playing ? 'playing-row' : ''}`}>
       <span className="shrink-0 w-1.5 h-1.5 rounded-pill" style={{ background: kindColor(d.kind) }} />
       <b className="shrink-0 text-text font-semibold max-w-[160px] truncate">{d.nickname}</b>
       <span className="shrink-0 font-num font-semibold text-text">{d.cash.toLocaleString()}캐시</span>

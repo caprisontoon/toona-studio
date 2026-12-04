@@ -2,14 +2,14 @@
 // 캡처 소스는 아직 실제 화면이 아니라 모양만 그린다 (OBS 엔진 단계에서 실제 화면으로 바뀐다).
 // 투네이션 위젯은 로그인한 계정의 데이터(후원·채팅·크루·투표)로 움직이고, 모양은 위젯 설정(계정 단위)을 따른다.
 import { AppWindow, Gamepad2, Globe, Image as ImageIcon, Play, Video } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import symbol64 from '../assets/brand/toonation-symbol-64.png';
 import { useData } from '../lib/hooks';
 import { useStore } from '../state/store';
 import { studioStore, type StudioSource, type WidgetKind, type WidgetOptions } from './store';
 
 /** 크기에 맞춰 커지는 글자: 화면 높이 기준 (container query 단위). 화면 = containerType: size 인 상자 */
-export const cq = (px: number) => `${(px / 1080) * 100}cqh`;
+export const cq = (px: number) => `min(${(px / 1080) * 100}cqh, ${(px / 1080) * 100}cqw)`;
 
 function Label({ children }: { children: React.ReactNode }) {
   return (
@@ -69,6 +69,15 @@ export function SourceView({ src }: { src: StudioSource }) {
 
 /** 위젯 하나 그리기 (계정 단위 설정을 읽는다) */
 export function WidgetView({ kind, options }: { kind: WidgetKind; options?: WidgetOptions }) {
+  // 줄 높이를 글자 크기에 비례하게: 앱의 고정 줄 높이(20px)를 물려받으면 작게 그릴 때 글자가 넘쳐 막대 등이 눌린다
+  return (
+    <div className="w-full h-full leading-[1.25]">
+      <WidgetBody kind={kind} options={options} />
+    </div>
+  );
+}
+
+function WidgetBody({ kind, options }: { kind: WidgetKind; options?: WidgetOptions }) {
   const stored = useStore(studioStore, (s) => s.widgetSettings[kind]);
   const o = options ?? stored;
   switch (kind) {
@@ -168,7 +177,7 @@ function GoalWidget({ o }: { o: WidgetOptions }) {
           <span className="font-num">{pct}%</span>
         </div>
       )}
-      <div style={{ height: `${Math.min(80, n(o, 'thickness', 48) / 2)}%`, background: str(o, 'barBg', '#ffffff33') }} className="relative rounded-full overflow-hidden">
+      <div style={{ height: `${Math.min(80, n(o, 'thickness', 48) / 2)}%`, background: str(o, 'barBg', '#ffffff33') }} className="relative shrink-0 rounded-full overflow-hidden">
         <div className="h-full" style={{ width: `${pct}%`, background: str(o, 'barColor', '#519cff') }} />
         {condensed && (
           <span style={{ fontSize: cq(16), color }} className="absolute inset-0 px-[3%] flex items-center justify-between font-bold">
@@ -210,7 +219,7 @@ function VoteWidget({ o }: { o: WidgetOptions }) {
       {items.slice(0, 4).map((it, i) => {
         const pct = [58, 42, 20, 10][i];
         return (
-          <div key={it} className="relative h-[18%] rounded bg-white/15 overflow-hidden">
+          <div key={it} className="relative shrink-0 h-[18%] rounded bg-white/15 overflow-hidden">
             <div className="absolute inset-y-0 left-0" style={{ width: `${pct}%`, background: str(o, 'barColor', '#519cff') }} />
             <span style={{ fontSize: cq(fs) }} className="relative h-full px-[3%] text-white font-semibold flex items-center justify-between">
               <span className="truncate">{it}</span>
@@ -286,6 +295,27 @@ function VideoWidget({ o }: { o: WidgetOptions }) {
           영상 후원 · 최대 {n(o, 'maxSeconds', 60)}초
         </span>
       )}
+    </div>
+  );
+}
+
+/**
+ * 위젯을 크게 보여 주는 틀 (위젯 카드·위젯 설정 미리보기).
+ * 방송 화면(16:9) 위 제자리에 그린 뒤 그 자리를 확대해 가운데로 옮긴다. 글자도 함께 커져서 작은 위젯도 읽힌다.
+ */
+export function ZoomFrame({ rect, fill = 0.86, max = 4, children }: { rect: { x: number; y: number; w: number; h: number }; fill?: number; max?: number; children: ReactNode }) {
+  const { x, y, w, h } = rect;
+  const z = Math.max(1, Math.min(fill / w, fill / h, max));
+  const cx = x + w / 2;
+  const cy = y + h / 2;
+  return (
+    <div
+      className="absolute inset-0 pointer-events-none"
+      style={{ containerType: 'size', transformOrigin: `${cx * 100}% ${cy * 100}%`, transform: `translate(${(0.5 - cx) * 100}%, ${(0.5 - cy) * 100}%) scale(${z})` }}
+    >
+      <div className="absolute" style={{ left: `${x * 100}%`, top: `${y * 100}%`, width: `${w * 100}%`, height: `${h * 100}%` }}>
+        {children}
+      </div>
     </div>
   );
 }

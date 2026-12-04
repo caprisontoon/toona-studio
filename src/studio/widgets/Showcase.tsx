@@ -1,11 +1,11 @@
-// 위젯·소스 고르기 화면 (스트림랩스 Source Showcase 방식): 묶음별 카드 + 오른쪽 자세히 보기.
+// 위젯·소스 고르기 화면 (스트림랩스 Source Showcase 방식): 묶음 칩 + 카드 격자 + 오른쪽 자세히 보기.
 // 위젯 메뉴(페이지)와 소스 추가 창이 같이 쓴다.
-import { ChevronDown, ExternalLink, Plus, Search, Settings2 } from 'lucide-react';
+import { ExternalLink, Plus, Search, Settings2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { openUrl } from '../../platform';
 import { useStore } from '../../state/store';
 import { SBtn, SrcIcon, Tag } from '../parts';
-import { SourceView, WidgetView } from '../SourceView';
+import { SourceView, WidgetView, ZoomFrame } from '../SourceView';
 import { KIND_META, isWidget, makeSource, studioStore, type MediaKind, type SourceKind, type WidgetKind } from '../store';
 import { MEDIA_GROUPS, MEDIA_INFO, WIDGET_GROUPS, WIDGET_INFO } from './catalog';
 
@@ -21,79 +21,76 @@ export function useWidgetUsage() {
 
 export function Showcase({ tab, pick, onPick, onAdd, query = '' }: { tab: 'media' | 'widgets'; pick: SourceKind | null; onPick: (k: SourceKind) => void; onAdd: (k: SourceKind) => void; query?: string }) {
   const usage = useWidgetUsage();
-  const groups = tab === 'widgets' ? WIDGET_GROUPS : MEDIA_GROUPS;
+  const groups = (tab === 'widgets' ? WIDGET_GROUPS : MEDIA_GROUPS) as { id: string; title: string; kinds: SourceKind[] }[];
+  const [group, setGroup] = useState<string>('all');
   const q = query.trim();
   const match = (k: SourceKind) => !q || KIND_META[k].label.includes(q) || (isWidget(k) ? WIDGET_INFO[k].short.includes(q) : MEDIA_INFO[k as MediaKind].includes(q));
-  const selected = pick ?? null;
+  const shown = groups.filter((g) => group === 'all' || g.id === group);
+  // 묶음별로 줄을 나누면 카드가 적은 묶음 오른쪽이 비어 보여서, 한 격자에 이어 붙이고 묶음은 위쪽 칩으로 고른다
+  const kinds = shown.flatMap((g) => g.kinds.filter(match).map((k) => ({ k, group: g.title })));
+  const chip = (id: string, label: string, n: number) => (
+    <button key={id} aria-pressed={group === id} onClick={() => setGroup(id)} className={`h-8 px-3 rounded-pill text-caption font-semibold border transition-colors ${group === id ? 'bg-brand-tint border-brand text-link' : 'border-line text-text-secondary hover:text-text hover:border-line-control'}`}>
+      {label} <span className="font-num opacity-70">{n}</span>
+    </button>
+  );
   return (
     <div className="h-full min-h-0 flex">
-      <div className="flex-1 min-w-0 overflow-y-auto p-4 space-y-4">
-        {groups.map((g) => {
-          const kinds = (g.kinds as SourceKind[]).filter(match);
-          if (!kinds.length) return null;
-          return <Group key={g.id} title={g.title} kinds={kinds} selected={selected} usage={usage} onPick={onPick} onAdd={onAdd} />;
-        })}
+      <div className="flex-1 min-w-0 flex flex-col">
+        <div className="shrink-0 flex flex-wrap gap-1.5 px-4 pt-3 pb-2">
+          {chip('all', '전체', groups.reduce((a, g) => a + g.kinds.length, 0))}
+          {groups.map((g) => chip(g.id, g.title, g.kinds.length))}
+        </div>
+        <div className="flex-1 min-h-0 overflow-y-auto px-4 pb-4">
+          {kinds.length === 0 ? (
+            <div className="h-40 flex items-center justify-center text-caption text-text-tertiary">「{q}」에 맞는 항목이 없어요.</div>
+          ) : (
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(210px,1fr))] gap-3">
+              {kinds.map(({ k, group: g }) => (
+                <Card key={k} kind={k} group={group === 'all' ? g : undefined} selected={pick === k} used={!!usage.get(k)} onPick={onPick} onAdd={onAdd} />
+              ))}
+            </div>
+          )}
+        </div>
       </div>
       <aside className="w-[340px] shrink-0 border-l border-line bg-surface overflow-y-auto">
-        {selected ? <Detail kind={selected} usage={usage.get(selected)} onAdd={onAdd} /> : <div className="h-full flex items-center justify-center p-6 text-center text-caption text-text-tertiary">카드를 고르면 설명과 미리보기가 여기에 보여요.</div>}
+        {pick ? <Detail kind={pick} usage={usage.get(pick)} onAdd={onAdd} /> : <div className="h-full flex items-center justify-center p-6 text-center text-caption text-text-tertiary">카드를 고르면 설명과 미리보기가 여기에 보여요.</div>}
       </aside>
     </div>
   );
 }
 
-function Group({ title, kinds, selected, usage, onPick, onAdd }: { title: string; kinds: SourceKind[]; selected: SourceKind | null; usage: Map<SourceKind, string[]>; onPick: (k: SourceKind) => void; onAdd: (k: SourceKind) => void }) {
-  const [open, setOpen] = useState(true);
+function Card({ kind: k, group, selected, used, onPick, onAdd }: { kind: SourceKind; group?: string; selected: boolean; used: boolean; onPick: (k: SourceKind) => void; onAdd: (k: SourceKind) => void }) {
   return (
-    <section>
-      <button onClick={() => setOpen((v) => !v)} className="h-8 flex items-center gap-1.5 text-body font-bold text-text">
-        <ChevronDown size={15} className={`text-text-tertiary transition-transform ${open ? '' : '-rotate-90'}`} /> {title}
-        <span className="text-caption font-medium text-text-tertiary">{kinds.length}</span>
-      </button>
-      {open && (
-        <div className="mt-1 grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-3">
-          {kinds.map((k) => (
-            <button
-              key={k}
-              data-testid={`card-${k}`}
-              onClick={() => onPick(k)}
-              onDoubleClick={() => onAdd(k)}
-              className={`group text-left rounded-card border bg-surface overflow-hidden transition-colors ${selected === k ? 'border-brand ring-1 ring-brand' : 'border-line hover:border-line-control'}`}
-            >
-              <Thumb kind={k} />
-              <div className="px-3 py-2.5 flex items-start gap-2">
-                <SrcIcon kind={k} size={22} />
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-body font-bold text-text truncate">{KIND_META[k].label}</span>
-                    {usage.get(k) && <Tag tone="success">사용 중</Tag>}
-                  </div>
-                  <div className="text-micro text-text-tertiary truncate">{isWidget(k) ? WIDGET_INFO[k].short : MEDIA_INFO[k as MediaKind]}</div>
-                </div>
-              </div>
-            </button>
-          ))}
+    <button
+      data-testid={`card-${k}`}
+      onClick={() => onPick(k)}
+      onDoubleClick={() => onAdd(k)}
+      className={`group text-left rounded-card border bg-surface overflow-hidden transition-colors ${selected ? 'border-brand ring-1 ring-brand' : 'border-line hover:border-line-control'}`}
+    >
+      <Thumb kind={k} />
+      <div className="px-3 py-2.5 flex items-start gap-2">
+        <SrcIcon kind={k} size={22} />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5">
+            <span className="text-body font-bold text-text truncate">{KIND_META[k].label}</span>
+            {used && <Tag tone="success">사용 중</Tag>}
+          </div>
+          <div className="text-micro text-text-tertiary truncate">
+            {group && <span className="text-text-secondary">{group} · </span>}
+            {isWidget(k) ? WIDGET_INFO[k].short : MEDIA_INFO[k as MediaKind]}
+          </div>
         </div>
-      )}
-    </section>
+      </div>
+    </button>
   );
 }
 
-/** 카드 위 작은 미리보기 (16:9 검은 화면에 실제 위젯 모양) */
+/** 카드 위 미리보기 (16:9 화면에 실제 위젯 모양, 작은 위젯은 확대해서) */
 function Thumb({ kind, big }: { kind: SourceKind; big?: boolean }) {
   const [x, y, w, h] = KIND_META[kind].defaultRect;
-  // 작은 칸에서 잘 보이게 위젯을 가운데에 크게 놓는다
-  const scale = Math.min(0.86 / w, 0.86 / h, 2.4);
-  const fw = Math.min(1, w * scale);
-  const fh = Math.min(1, h * scale);
-  const full = w >= 0.99 && h >= 0.99;
-  const r = full ? { x: 0, y: 0, w: 1, h: 1 } : { x: (1 - fw) / 2, y: (1 - fh) / 2, w: fw, h: fh };
-  void x;
-  void y;
   return (
-    <div className={`relative w-full aspect-video bg-[radial-gradient(circle_at_30%_20%,#1c2433,#0b0d12)] overflow-hidden ${big ? 'rounded-card' : ''}`} style={{ containerType: 'size' }}>
-      <div className="absolute pointer-events-none" style={{ left: `${r.x * 100}%`, top: `${r.y * 100}%`, width: `${r.w * 100}%`, height: `${r.h * 100}%` }}>
-        {isWidget(kind) ? <WidgetView kind={kind} /> : <SourceView src={makeSource(kind)} />}
-      </div>
+    <div className={`relative w-full aspect-video bg-[radial-gradient(circle_at_30%_20%,#1c2433,#0b0d12)] overflow-hidden ${big ? 'rounded-card' : ''}`}>
+      <ZoomFrame rect={{ x, y, w, h }}>{isWidget(kind) ? <WidgetView kind={kind} /> : <SourceView src={makeSource(kind)} />}</ZoomFrame>
     </div>
   );
 }

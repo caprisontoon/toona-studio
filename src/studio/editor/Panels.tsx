@@ -4,7 +4,9 @@ import { ChevronDown, Copy, Eye, EyeOff, GripVertical, Lock, LockOpen, Monitor, 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useStore } from '../../state/store';
 import { Popover } from '../../components/ui';
-import { SrcIcon, Tag } from '../parts';
+import { SBtn, SrcIcon, Tag } from '../parts';
+import { SceneThumb } from './SceneThumb';
+import { askDeleteSource, openSourceMenu } from './SourceMenu';
 import {
   activeScene,
   addChannel,
@@ -14,7 +16,6 @@ import {
   duplicateScene,
   isWidget,
   programScene,
-  removeSource,
   renameScene,
   reorderScene,
   reorderSource,
@@ -100,9 +101,10 @@ export function ScenesPanel() {
             onDragEnd={() => setDrag(null)}
             onClick={() => selectScene(sc.id)}
             onDoubleClick={() => setEditing(sc.id)}
-            className={`group relative h-8 mx-1 px-2.5 rounded-[4px] flex items-center gap-2 cursor-pointer text-body ${sc.id === activeId ? 'bg-surface-raised text-text font-semibold' : 'text-text-secondary hover:bg-surface-raised/60 hover:text-text'} ${drag && drag.over === i && drag.from !== i ? 'shadow-[inset_0_2px_0_rgb(var(--brand-bi))]' : ''}`}
+            className={`group relative h-11 mx-1 pl-2.5 pr-1.5 rounded-[4px] flex items-center gap-2.5 cursor-pointer text-body ${sc.id === activeId ? 'bg-surface-raised text-text font-semibold' : 'text-text-secondary hover:bg-surface-raised/60 hover:text-text'} ${drag && drag.over === i && drag.from !== i ? 'shadow-[inset_0_2px_0_rgb(var(--brand-bi))]' : ''}`}
           >
             {sc.id === activeId && <span className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-full bg-brand" />}
+            <SceneThumb scene={sc} className={`w-[56px] ${sc.id === activeId ? 'ring-1 ring-brand' : ''}`} />
             {editing === sc.id ? (
               <RenameInput value={sc.name} onDone={(v) => { renameScene(sc.id, v); setEditing(null); }} />
             ) : (
@@ -169,6 +171,7 @@ export function SourcesPanel() {
   const selected = useStore(studioStore, (s) => s.selectedSourceId);
   const dual = useStore(studioStore, (s) => s.dualOutput);
   const highlight = useStore(studioStore, (s) => (s.highlight?.sceneId === s.activeSceneId ? s.highlight : null));
+  const renaming = useStore(studioStore, (s) => s.renamingSourceId);
   const [drag, setDrag] = useState<{ from: number; over: number } | null>(null);
   const sel = scene.sources.find((x) => x.id === selected);
   return (
@@ -183,22 +186,30 @@ export function SourcesPanel() {
           <HeadBtn label="선택한 소스 설정" disabled={!sel} onClick={() => sel && openSourceSettings(sel)}>
             <Settings2 size={15} />
           </HeadBtn>
-          <HeadBtn label="선택한 소스 삭제" disabled={!sel} onClick={() => sel && removeSource(sel.id)}>
+          <HeadBtn label="선택한 소스 삭제" disabled={!sel} onClick={() => sel && askDeleteSource(sel.id)}>
             <Trash2 size={15} />
           </HeadBtn>
         </>
       }
     >
       {scene.sources.length === 0 ? (
-        <button onClick={() => studioStore.set({ addSource: { tab: 'media', pick: null } })} className="m-auto text-caption text-text-tertiary hover:text-link">
-          + 소스 추가
-        </button>
+        <div className="m-auto px-4 text-center">
+          <p className="text-caption text-text-tertiary">이 장면에 아직 소스가 없어요.</p>
+          <div className="mt-2 flex justify-center gap-1.5">
+            <SBtn size="sm" variant="primary" onClick={() => studioStore.set({ addSource: { tab: 'media', pick: null } })}>
+              <Plus size={13} /> 소스 추가
+            </SBtn>
+            <SBtn size="sm" onClick={() => studioStore.set({ addSource: { tab: 'widgets', pick: 'toonAlert' } })}>
+              위젯 추가
+            </SBtn>
+          </div>
+        </div>
       ) : (
         <ul className="flex-1 overflow-y-auto py-1">
           {scene.sources.map((src, i) => (
             <li
               key={src.id}
-              draggable
+              draggable={renaming !== src.id}
               onDragStart={() => setDrag({ from: i, over: i })}
               onDragOver={(e) => {
                 e.preventDefault();
@@ -211,13 +222,24 @@ export function SourcesPanel() {
               onDragEnd={() => setDrag(null)}
               onClick={() => studioStore.set({ selectedSourceId: src.id })}
               onDoubleClick={() => openSourceSettings(src)}
+              onContextMenu={(e) => openSourceMenu(e, src)}
               className={`group h-8 mx-1 pl-1 pr-1.5 rounded-[4px] flex items-center gap-2 cursor-pointer ${src.id === selected ? 'bg-brand-tint' : 'hover:bg-surface-raised/60'} ${drag && drag.over === i && drag.from !== i ? 'shadow-[inset_0_2px_0_rgb(var(--brand-bi))]' : ''}`}
             >
               <GripVertical size={13} className="shrink-0 text-text-tertiary opacity-0 group-hover:opacity-100" />
               <SrcIcon kind={src.kind} size={20} />
-              <span className={`flex-1 min-w-0 truncate text-body ${src.visible ? 'text-text' : 'text-text-tertiary line-through'}`} title={sourceDesc(src)}>
-                {src.name}
-              </span>
+              {renaming === src.id ? (
+                <RenameInput
+                  value={src.name}
+                  onDone={(v) => {
+                    if (v.trim()) updateSource(src.id, { name: v.trim() });
+                    studioStore.set({ renamingSourceId: null });
+                  }}
+                />
+              ) : (
+                <span className={`flex-1 min-w-0 truncate text-body ${src.visible ? 'text-text' : 'text-text-tertiary line-through'}`} title={sourceDesc(src)}>
+                  {src.name}
+                </span>
+              )}
               {highlight?.sourceIds.includes(src.id) && <Tag tone="outline">새로</Tag>}
               {dual && <DisplayToggle src={src} />}
               <RowIcon label={src.locked ? '잠금 해제' : '잠그기'} on={src.locked} onClick={() => updateSource(src.id, { locked: !src.locked })}>
