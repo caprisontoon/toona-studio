@@ -164,6 +164,8 @@ app.whenReady().then(async () => {
     ],
     programSceneId: 'smoke',
     editSceneId: 'smoke',
+    // 전환 효과: 밀어내기 0.4초 (왼쪽으로)
+    transition: { type: 'slide', duration: 400, direction: 'left', color: '#000000', stingerFile: '', stingerPoint: 500 },
     selectedSourceId: 'img',
     mixer: [
       { id: 'desktop', kind: 'desktop', volume: 60, muted: false },
@@ -198,6 +200,19 @@ app.whenReady().then(async () => {
   const g = await engine.itemReport('smoke', 'g1');
   check(!!g && Math.abs(g.volume - 0.25) < 0.01, `위젯 소리 크기 ${g?.volume}`);
   log('프로그램 소리 목록', (await engine.listDevices('audio_app')).items.slice(0, 5));
+
+  // 전환 효과
+  const tr1 = await engine.transitionReport();
+  check(!!tr1 && tr1.obsId === 'slide_transition' && tr1.ms === 400 && tr1.settings.direction === 'left' && tr1.live === 'toona-transition:slide_transition', `전환 효과: 밀어내기 0.4초 ${JSON.stringify(tr1)}`);
+  engine.sync({ ...snap, transition: { ...snap.transition!, direction: 'up' } });
+  await sleep(200);
+  const tr2 = await engine.transitionReport();
+  check(!!tr2 && tr2.obsId === 'slide_transition' && tr2.settings.direction === 'up', '같은 종류는 설정만 바꾸기 (방향 위로)');
+  engine.sync({ ...snap, transition: { ...snap.transition!, type: 'stinger', stingerFile: '' } });
+  await sleep(200);
+  const tr3 = await engine.transitionReport();
+  check(!!tr3 && tr3.obsId === 'fade_transition', '영상 없는 스팅어는 페이드로');
+  engine.sync(snap);
 
   // 다듬기: 회전·뒤집기·자르기·가운데 기준 위치 (자르기는 원본 크기를 알아야 해서 1초 뒤 다시 맞춘다)
   await sleep(1500);

@@ -1,12 +1,13 @@
 // 편집기 아래 칸: 장면 · 소스 · 믹서 (스트림랩스 SceneSelector / SourceSelector / Mixer 배치).
 // 칸마다 머리줄(굵은 제목 + 오른쪽 아이콘 버튼)과 목록 상자로 되어 있다.
-import { ChevronDown, Copy, Eye, EyeOff, GripVertical, Lock, LockOpen, Monitor, MoreHorizontal, Pencil, Plus, Settings, Settings2, SlidersHorizontal, Smartphone, Trash2, Volume2, VolumeX } from 'lucide-react';
+import { Blend, ChevronDown, Copy, Eye, EyeOff, GripVertical, Lock, LockOpen, Monitor, MoreHorizontal, Pencil, Plus, Settings, Settings2, SlidersHorizontal, Smartphone, Trash2, Volume2, VolumeX } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useStore } from '../../state/store';
 import { engineStore } from '../engine';
 import { Popover } from '../../components/ui';
 import { SBtn, SrcIcon, Tag } from '../parts';
 import { SceneThumb } from './SceneThumb';
+import { transitionLabel } from '../transitions';
 import { askDeleteSource, openSourceMenu } from './SourceMenu';
 import {
   activeScene,
@@ -78,15 +79,21 @@ export function ScenesPanel() {
   const live = useStore(studioStore, (s) => s.live.state === 'live');
   const [editing, setEditing] = useState<string | null>(null);
   const [drag, setDrag] = useState<{ from: number; over: number } | null>(null);
+  const transitionNow = useStore(studioStore, (s) => s.transition);
   return (
     <Panel
       testId="panel-scenes"
       collapsible
       title="장면"
       actions={
-        <HeadBtn label="장면 추가" onClick={() => setEditing(addScene().id)}>
-          <Plus size={16} />
-        </HeadBtn>
+        <>
+          <HeadBtn label={`장면 전환 효과 (${transitionLabel(transitionNow)})`} onClick={() => studioStore.set({ transitionOpen: true })}>
+            <Blend size={15} />
+          </HeadBtn>
+          <HeadBtn label="장면 추가" onClick={() => setEditing(addScene().id)}>
+            <Plus size={16} />
+          </HeadBtn>
+        </>
       }
     >
       <ul className="flex-1 overflow-y-auto py-1">

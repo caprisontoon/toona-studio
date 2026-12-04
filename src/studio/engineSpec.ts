@@ -3,6 +3,7 @@
 import type { AudioChannel, MediaKind, SourceKind, StreamSettings } from './store';
 import { hexToObsColor, type SourceFilter } from './filters';
 import { normRotation, type SourceTransform } from './transform';
+import type { TransitionSettings } from './transitions';
 
 /** OBS 캔버스(기준 화면) 크기. 우리 좌표(0~1)를 이 크기에 곱한다. 송출 크기는 따로 줄인다 */
 export const CANVAS = { width: 1920, height: 1080 } as const;
@@ -63,6 +64,8 @@ export interface EngineSnapshot {
   editSceneId: string;
   selectedSourceId: string | null;
   mixer: Pick<AudioChannel, 'id' | 'kind' | 'volume' | 'muted' | 'deviceId' | 'filters'>[];
+  /** 장면 전환 효과 (없으면 페이드 0.3초) */
+  transition?: TransitionSettings;
 }
 
 /** 송출 화면 설정 (방송·녹화 중이 아닐 때만 바꾼다) */

@@ -17,6 +17,7 @@ import { openSourceMenu } from './SourceMenu';
 import { SBtn } from '../parts';
 import { XfSourceView } from '../XfSourceView';
 import { selectionStyle } from '../transform';
+import { transitionLabel } from '../transitions';
 import { activeScene, isWidget, openSettings, programScene, setHighlight, studioStore, transition, updateSource, verticalRect, type Rect, type Scene, type StudioSource } from '../store';
 
 type Orientation = 'horizontal' | 'vertical';
@@ -27,6 +28,7 @@ export function DisplayArea() {
   const scene = useStore(studioStore, (s) => activeScene(s));
   const program = useStore(studioStore, (s) => programScene(s));
   const same = scene.id === program.id;
+  const transitionNow = useStore(studioStore, (s) => s.transition);
 
   if (studio) {
     return (
@@ -39,6 +41,9 @@ export function DisplayArea() {
             전환 <ArrowRight size={15} />
           </SBtn>
           <span className="text-micro text-text-tertiary">{same ? '같은 장면' : '편집 → 방송'}</span>
+          <button onClick={() => studioStore.set({ transitionOpen: true })} title="장면 전환 효과 바꾸기" className="text-micro text-link hover:underline">
+            {transitionLabel(transitionNow)}
+          </button>
         </div>
         <Labeled label="방송 화면" sub={program.name} live>
           <Canvases scene={program} editable={false} dual={dual} />

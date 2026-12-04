@@ -4,6 +4,7 @@
 import { createStore } from '../state/store';
 import { makeFilter, type FilterType, type SourceFilter } from './filters';
 import { cleanTransform, type SourceTransform } from './transform';
+import { normalizeTransition, type TransitionSettings } from './transitions';
 
 /** 투네이션 위젯 (위젯 메뉴·소스 추가의 [위젯] 탭) */
 export type WidgetKind = 'toonAlert' | 'toonChat' | 'toonGoal' | 'toonVote' | 'toonRoulette' | 'toonCrew' | 'toonRank' | 'toonTicker' | 'toonVideo';
@@ -187,6 +188,10 @@ export interface StudioState {
   transformEditor: string | null;
   /** 오디오 채널 설정 창 (채널 id) */
   channelEditor: string | null;
+  /** 장면 전환 효과 (스튜디오 모드 [전환]·장면 바꾸기에 쓰임) */
+  transition: TransitionSettings;
+  /** 장면 전환 효과 창 */
+  transitionOpen: boolean;
   goLiveOpen: boolean;
   /** 소스 오른쪽 클릭 메뉴 (화면 좌표) */
   contextMenu: { x: number; y: number; sourceId: string } | null;
@@ -298,7 +303,7 @@ export const LAYOUTS: Record<LayoutId, { name: string; desc: string; slots: numb
  * 스트림 키는 여기에 남기지 않는다 (기억하기는 메인 프로세스가 윈도우 보안 저장소로 암호화해 저장, src/studio/streamKey.ts).
  */
 const SAVE_KEY = 'toona.studio';
-type Saved = Pick<StudioState, 'scenes' | 'activeSceneId' | 'mixer' | 'stream' | 'layout' | 'bottomHeight' | 'widgetSettings' | 'dualOutput'>;
+type Saved = Pick<StudioState, 'scenes' | 'activeSceneId' | 'mixer' | 'stream' | 'layout' | 'bottomHeight' | 'widgetSettings' | 'dualOutput' | 'transition'>;
 function loadSaved(): Partial<Saved> {
   try {
     const raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(SAVE_KEY);
@@ -380,6 +385,8 @@ export const studioStore = createStore<StudioState>({
   filterEditor: null,
   transformEditor: null,
   channelEditor: null,
+  transition: normalizeTransition(saved.transition),
+  transitionOpen: false,
   goLiveOpen: false,
   contextMenu: null,
   renamingSourceId: null,
@@ -402,7 +409,7 @@ export const studioStore = createStore<StudioState>({
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 let lastSaved: Saved | null = null;
-const SAVED_KEYS: (keyof Saved)[] = ['scenes', 'activeSceneId', 'mixer', 'stream', 'layout', 'bottomHeight', 'widgetSettings', 'dualOutput'];
+const SAVED_KEYS: (keyof Saved)[] = ['scenes', 'activeSceneId', 'mixer', 'stream', 'layout', 'bottomHeight', 'widgetSettings', 'dualOutput', 'transition'];
 studioStore.subscribe(() => {
   const s = studioStore.get();
   if (lastSaved && SAVED_KEYS.every((k) => lastSaved![k] === s[k])) return;
@@ -610,6 +617,10 @@ export function selectScene(id: string) {
 /** 스튜디오 모드 [전환]: 편집 화면의 장면을 방송 화면으로 */
 export function transition() {
   studioStore.set((s) => ({ programSceneId: s.activeSceneId }));
+}
+
+export function setTransition(patch: Partial<TransitionSettings>) {
+  studioStore.set((s) => ({ transition: normalizeTransition({ ...s.transition, ...patch }) }));
 }
 
 export function setStudioMode(on: boolean) {

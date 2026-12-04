@@ -12,6 +12,7 @@ import path from 'node:path';
 import { FILTER_META, obsFilterSettings, type SourceFilter } from '../src/studio/filters';
 import { clampCrop, cropPixels, hasCrop, type Crop } from '../src/studio/transform';
 import type { AudioChannel } from '../src/studio/store';
+import { planTransition } from '../src/studio/transitions';
 import {
   CANVAS,
   DEVICE_INPUT,
@@ -125,6 +126,8 @@ interface Tracked {
   /** 위젯 화면(텍스트·투네이션 위젯) 브라우저 소스: 믹서의 위젯 소리 크기를 따른다 */
   overlay: boolean;
   volume: number;
+  /** 위젯 소리 크기 조절기 (위젯 화면만, 처음 바꿀 때 만든다) */
+  fader: any;
 }
 
 interface AudioEntry {
@@ -149,6 +152,9 @@ export class ObsEngine {
   private video: OsnVideo | null = null;
   private videoConfig: VideoConfig = { width: 1280, height: 720, fps: 30 };
   private transition: OsnSource | null = null;
+  /** 지금 전환 종류·설정 (바뀌면 다시 만든다) · 시작할 때 넘길 시간 */
+  private transitionKey = '';
+  private transitionMs = 300;
   private scenes = new Map<string, { scene: OsnScene; items: Map<string, Tracked>; order: string }>();
   private audio = new Map<string, AudioEntry>();
   private programSceneId = '';
@@ -211,6 +217,7 @@ export class ObsEngine {
       this.video = osn.VideoFactory.create();
       this.applyVideo();
       this.transition = osn.TransitionFactory.create('fade_transition', 'toona-transition', {});
+      this.transitionKey = JSON.stringify({ obsId: 'fade_transition', settings: {} });
       osn.Global.setOutputSource(0, this.transition);
       this.setupAudio();
       const encoders: string[] = osn.VideoEncoderFactory.types();
@@ -271,6 +278,39 @@ export class ObsEngine {
     this.levelsTimer = setInterval(() => {
       if (Object.keys(this.levels).length) this.emit({ type: 'levels', levels: { ...this.levels } });
     }, 100);
+  }
+
+  /**
+   * 전환 효과 맞추기: 종류가 같으면 설정만 고치고, 다르면 새로 만들어 지금 방송 장면을 넣은 뒤 바꿔 끼운다.
+   */
+  private applyTransition(snap: EngineSnapshot) {
+    const plan = planTransition(snap.transition);
+    this.transitionMs = plan.duration;
+    const key = JSON.stringify({ obsId: plan.obsId, settings: plan.settings });
+    if (key === this.transitionKey || !this.transition) return;
+    const osn = this.osn;
+    const prev = JSON.parse(this.transitionKey || '{}') as { obsId?: string };
+    try {
+      if (prev.obsId === plan.obsId) {
+        this.transition.update(plan.settings);
+      } else {
+        const next = osn.TransitionFactory.create(plan.obsId, `toona-transition:${plan.obsId}`, plan.settings);
+        const current = this.programSceneId ? this.scenes.get(this.programSceneId)?.scene : null;
+        if (current) next.set(current);
+        osn.Global.setOutputSource(0, next);
+        const old = this.transition;
+        this.transition = next;
+        try {
+          old.release();
+        } catch {
+          /* 이미 정리됨 */
+        }
+      }
+      this.transitionKey = key;
+    } catch (e) {
+      console.warn('[engine] 전환 효과를 바꾸지 못했어요', plan.obsId, e);
+      this.transitionKey = key; // 같은 실패를 계속 되풀이하지 않게
+    }
   }
 
   /** 오디오 입력 하나 만들기: OBS 출력 칸에 꽂고 볼륨 조절기·소리 미터를 붙인다 */
@@ -356,8 +396,17 @@ export class ObsEngine {
     for (const entry of this.scenes.values())
       for (const t of entry.items.values())
         if (t.overlay && t.volume !== widgetVolume) {
-          t.input.volume = widgetVolume;
-          t.volume = widgetVolume;
+          try {
+            if (!t.fader) {
+              t.fader = this.osn.FaderFactory.create(1);
+              t.fader.attach(t.input);
+            }
+            t.fader.mul = widgetVolume; // 배율 (1 = 그대로, 0 = 무음)
+            t.volume = widgetVolume;
+          } catch (e) {
+            console.warn('[engine] 위젯 소리 크기를 바꾸지 못했어요', e);
+            t.volume = widgetVolume;
+          }
         }
   }
 
@@ -384,11 +433,12 @@ export class ObsEngine {
         entry.scene.release();
         this.scenes.delete(id);
       }
-      // 방송 장면 바꾸기 (전환 효과 0.3초)
+      this.applyTransition(snap);
+      // 방송 장면 바꾸기 (고른 전환 효과로)
       if (snap.programSceneId !== this.programSceneId) {
         const target = this.scenes.get(snap.programSceneId);
         if (target && this.transition) {
-          if (this.programSceneId) (this.transition as any).start(300, target.scene);
+          if (this.programSceneId) (this.transition as any).start(this.transitionMs, target.scene);
           else (this.transition as any).set(target.scene);
           this.programSceneId = snap.programSceneId;
         }
@@ -423,7 +473,7 @@ export class ObsEngine {
         // 캔버스가 하나라 지정하지 않는다 (지정하려면 transform도 함께 줘야 함)
         const item = entry.scene.add(input);
         item.boundsAlignment = 0;
-        t = { input, item, settingsKey, type: plan.type, transformKey: '', visible: true, filters: newFilterSet(), crop: null, cropKey: '', overlay: plan.type === 'browser_source' && plan.fit === 'exact', volume: 1 };
+        t = { input, item, settingsKey, type: plan.type, transformKey: '', visible: true, filters: newFilterSet(), crop: null, cropKey: '', overlay: plan.type === 'browser_source' && plan.fit === 'exact', volume: 1, fader: null };
         entry.items.set(src.id, t);
         entry.order = '';
       } else if (t.settingsKey !== settingsKey) {
@@ -548,6 +598,11 @@ export class ObsEngine {
 
   private dropItem(t: Tracked) {
     try {
+      if (t.fader) {
+        t.fader.detach();
+        t.fader.destroy();
+        t.fader = null;
+      }
       t.item.remove();
       t.input.remove();
       t.input.release();
@@ -853,7 +908,13 @@ export class ObsEngine {
     const t = this.scenes.get(sceneId)?.items.get(sourceId);
     if (!t) return null;
     const it = t.item;
-    return { type: t.type, position: it.position, rotation: it.rotation, scale: it.scale, crop: it.crop, alignment: it.alignment, size: { w: t.input.width, h: t.input.height }, volume: t.input.volume };
+    return { type: t.type, position: it.position, rotation: it.rotation, scale: it.scale, crop: it.crop, alignment: it.alignment, size: { w: t.input.width, h: t.input.height }, volume: t.fader ? Number(t.fader.mul) : 1 };
+  }
+
+  /** 시험용: 지금 전환 효과 (OBS 종류 id·설정·시간) */
+  transitionReport() {
+    const k = JSON.parse(this.transitionKey || '{}') as { obsId?: string; settings?: Record<string, unknown> };
+    return { obsId: k.obsId ?? '', settings: k.settings ?? {}, ms: this.transitionMs, live: (this.transition as any)?.name ?? '' };
   }
 
   /** 시험용: 오디오 채널 (OBS 출력 칸·입력 종류·장치·볼륨 조절기) */

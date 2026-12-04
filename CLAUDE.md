@@ -16,7 +16,7 @@
 ## 구조 요점
 
 - 창은 하나다 (리모컨처럼 leader/follower 창 없음). 설정·위젯 설정·소스 추가·라이브 하기는 `ChildWindow`(`src/studio/Window.tsx`)로 띄우는 안쪽 창.
-- 위쪽 메뉴 페이지는 `studioStore.page`(`editor` | `layout` | `widgets`), 안쪽 창은 `settingsTab` · `widgetEditor` · `addSource` · `sourceEditor` · `filterEditor` · `transformEditor` · `channelEditor` · `goLiveOpen`.
+- 위쪽 메뉴 페이지는 `studioStore.page`(`editor` | `layout` | `widgets`), 안쪽 창은 `settingsTab` · `widgetEditor` · `addSource` · `sourceEditor` · `filterEditor` · `transformEditor` · `channelEditor` · `transitionOpen` · `goLiveOpen`.
 - 믹서 채널 종류(`ChannelKind`): mic · desktop(고정) / input · output · app(OBS 출력 칸 2·4~8, 최대 6개) / alert(위젯 브라우저 소스 소리 크기).
 - 소스 다듬기(`src/studio/transform.ts`, `StudioSource.xf`): x·y·w·h는 회전 전 상자, 회전은 상자 가운데 기준(OBS alignment 0), 자르기는 원본 비율로 저장해 엔진이 픽셀로 바꾼다.
 - 필터(`src/studio/filters.ts`)는 OBS 설정 키·단위 그대로 저장한다 → 엔진에 그대로 넘기고 OBS 장면 가져오기도 그대로 옮긴다.

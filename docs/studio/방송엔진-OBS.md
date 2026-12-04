@@ -1,4 +1,4 @@
-# 투네이션 스튜디오 방송 엔진 (OBS) — 0.2.5
+# 투네이션 스튜디오 방송 엔진 (OBS) — 0.2.6
 
 설치형 투네이션 스튜디오(Windows)에서 실제로 화면을 캡처하고 송출·녹화한다.
 엔진은 OBS Studio의 엔진(libobs)을 Electron에서 쓰게 해 주는 **obs-studio-node(OSN)** 를 쓴다.
@@ -43,6 +43,18 @@ src/studio/agent.ts  ─▶  송출·녹화 시작/멈춤           바뀐 것�
 | 텍스트 · 투네이션 위젯 | `browser_source` (위젯 화면 서버) | 칸 크기 그대로 |
 | 데스크톱 소리 / 마이크 | `wasapi_output_capture` (채널 1) / `wasapi_input_capture` (채널 3) | — |
 
+## 장면 전환 (src/studio/transitions.ts)
+
+| 우리 전환 | OBS | 설정 |
+|---|---|---|
+| 컷 · 페이드 | `cut_transition` · `fade_transition` | 시간(페이드) |
+| 색으로 페이드 | `fade_to_color_transition` | `color`, `switch_point` 50 |
+| 밀어 덮기 · 밀어내기 | `swipe_transition` · `slide_transition` | `direction` (left/right/up/down) |
+| 스팅어 (영상) | `obs_stinger_transition` | `path`, `transition_point_type` 0(시간), `transition_point`(ms). 영상이 없으면 페이드 |
+
+- 전환은 OBS 출력 칸 0에 꽂는다. 종류가 같으면 설정만 고치고, 다르면 새로 만들어 지금 방송 장면을 넣은 뒤 바꿔 끼우고 예전 것을 정리한다.
+- 방송 장면이 바뀌면 `transition.start(시간, 장면)`.
+
 ## 오디오 채널 (믹서)
 
 | 믹서 채널 | OBS | 출력 칸 |
@@ -50,7 +62,7 @@ src/studio/agent.ts  ─▶  송출·녹화 시작/멈춤           바뀐 것�
 | 데스크톱 소리 · 마이크 (고정) | `wasapi_output_capture` · `wasapi_input_capture` | 1 · 3 |
 | 마이크·입력 장치 · 스피커·출력 장치 (추가) | `wasapi_input_capture` · `wasapi_output_capture` (`device_id`) | 2, 4~8 중 빈 칸 (최대 6개) |
 | 프로그램 소리 (추가) | `wasapi_process_output_capture` (`window` = 창 제목:클래스:실행 파일, 윈도우 10 2004 이상) | 〃 |
-| 위젯 소리 | 따로 없음 — 위젯 화면 브라우저 소스(텍스트·투네이션 위젯)의 `volume`을 (볼륨/100)² 로 | — |
+| 위젯 소리 | 따로 없음 — 위젯 화면 브라우저 소스(텍스트·투네이션 위젯)마다 볼륨 조절기(fader)를 붙여 배율 (볼륨/100)² 로 | — |
 
 - 프로그램을 아직 안 고른 프로그램 소리 채널은 OBS에 만들지 않는다. 채널을 지우면 출력 칸을 비우고 입력을 정리한다.
 - 소리 미터는 입력 이름 `toona-audio:<채널 id>`로 받는다.
@@ -105,6 +117,7 @@ src/studio/agent.ts  ─▶  송출·녹화 시작/멈춤           바뀐 것�
 
 1. 위젯 화면 서버와 엔진 켜기 (`ready` 상태와 인코더 목록 확인)
 2. 장면 구성: 텍스트 · 후원 목표 위젯 · 이미지 · 화면 캡처, 두 번째 장면, 믹서
+   - 전환 효과: 밀어내기 0.4초 → 방향만 바꾸기(설정만 고침) → 영상 없는 스팅어(페이드로)
    - 새 소스: 단색(칸 크기)·미디어(시험용 WAV 파일) / 오디오: 추가 입력 장치(출력 칸 2), 고르지 않은 프로그램 소리(만들지 않음), 위젯 소리 50%(위젯 배율 0.25), 채널 지우기
    - 다듬기: 두 번째 이미지에 90° 회전·좌우 뒤집기·왼쪽 30% 자르기 → OBS 항목의 실제 각도·배율·가운데 위치·자르기 픽셀 확인
    - 필터: 이미지에 색 보정(흑백)·꺼진 크로마키, 마이크에 잡음 제거·노이즈 게이트·컴프레서 → OBS에 실제로 걸린 이름·순서·켜짐 확인, 순서 바꾸기·삭제 반영 확인

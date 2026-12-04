@@ -147,6 +147,11 @@ export class EngineClient {
     return this.call<R | null>('itemReport', [sceneId, sourceId]).catch(() => null);
   }
 
+  /** 시험용: 지금 전환 효과 */
+  transitionReport() {
+    return this.call<{ obsId: string; settings: Record<string, unknown>; ms: number; live: string }>('transitionReport', []).catch(() => null);
+  }
+
   /** 시험용: 오디오 채널 */
   audioReport() {
     type R = Record<string, { channel: number; type: string; deviceId: string; deflection: number; muted: boolean }>;

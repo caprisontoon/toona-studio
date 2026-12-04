@@ -19,6 +19,7 @@ import { Onboarding } from './studio/Onboarding';
 import { FiltersWindow } from './studio/FiltersWindow';
 import { TransformWindow } from './studio/TransformWindow';
 import { ChannelWindow } from './studio/ChannelWindow';
+import { TransitionWindow } from './studio/TransitionWindow';
 import { useShortcuts } from './studio/shortcuts';
 import { stopStream } from './studio/agent';
 import { SBtn } from './studio/parts';
@@ -36,6 +37,7 @@ export default function App() {
   const filterEditor = useStore(studioStore, (s) => s.filterEditor);
   const transformEditor = useStore(studioStore, (s) => s.transformEditor);
   const channelEditor = useStore(studioStore, (s) => s.channelEditor);
+  const transitionOpen = useStore(studioStore, (s) => s.transitionOpen);
   const goLive = useStore(studioStore, (s) => s.goLiveOpen);
   const liveState = useStore(studioStore, (s) => s.live.state);
   const recording = useStore(studioStore, (s) => !!s.recording);
@@ -74,6 +76,7 @@ export default function App() {
       {sourceEditor && <SourceEditor id={sourceEditor} />}
       {transformEditor && <TransformWindow id={transformEditor} />}
       {channelEditor && <ChannelWindow id={channelEditor} />}
+      {transitionOpen && <TransitionWindow />}
       {filterEditor && <FiltersWindow key={`${filterEditor.target}:${filterEditor.id}`} target={filterEditor} />}
       {widgetEditor && <WidgetEditor key={widgetEditor} kind={widgetEditor} />}
       {goLive && <GoLiveWindow />}

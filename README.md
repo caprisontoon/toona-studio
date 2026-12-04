@@ -25,6 +25,7 @@
 | 창 틀 | 제목줄 · 위쪽 메뉴 · 상태 줄 | `src/studio/shell/Shell.tsx` |
 | 시작 안내 | 처음 켤 때: 투네이션 로그인 → 장면 고르기 → 스트림 키 | `src/studio/Onboarding.tsx` |
 | 필터 | 소스(크로마키·색 보정 등) · 믹서 채널(잡음 제거·노이즈 게이트·컴프레서 등) | `src/studio/FiltersWindow.tsx`, `src/studio/filters.ts` |
+| 장면 전환 효과 | 장면 칸 위 전환 버튼 · 스튜디오 모드 [전환] 아래 이름 | `src/studio/TransitionWindow.tsx`, `src/studio/transitions.ts` |
 | 오디오 채널 설정 | 믹서 [+] (입력·출력 장치, 프로그램 소리, 위젯 소리) · 채널 이름/⚙ | `src/studio/ChannelWindow.tsx` |
 | 변형 편집 (Ctrl+E) | 위치·크기(픽셀) · 회전 · 뒤집기 · 자르기 | `src/studio/TransformWindow.tsx`, `src/studio/transform.ts` |
 | 소스 오른쪽 클릭 메뉴 · 삭제 확인 | 소스 목록·미리보기에서 | `src/studio/editor/SourceMenu.tsx` |
