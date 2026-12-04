@@ -8,7 +8,7 @@ import { SourceView } from './SourceView';
 import { ChildWindow } from './Window';
 import { SearchBox, Showcase } from './widgets/Showcase';
 import { startStream, stopStream } from './agent';
-import { hasEngine, useDevices } from './engine';
+import { hasEngine, useDevices, useEngineNotice } from './engine';
 import { desktop } from '../platform';
 import { KIND_META, activeScene, addSource, bitrateRange, findSource, isWidget, openSettings, resLabel, streamReady, studioStore, updateSource, type SourceKind, type StreamSettings } from './store';
 
@@ -192,6 +192,7 @@ export function GoLiveWindow() {
 }
 
 function GoLive({ onClose }: { onClose: () => void }) {
+  const engineNotice = useEngineNotice();
   const s = useStore(studioStore, (x) => x.stream);
   const dual = useStore(studioStore, (x) => x.dualOutput);
   const ready = streamReady(s);
@@ -222,10 +223,12 @@ function GoLive({ onClose }: { onClose: () => void }) {
       }
     >
       <div className="h-full overflow-y-auto p-5 space-y-5">
-        <div className="flex items-start gap-2 rounded-control border border-warning-line bg-warning-tint px-3 py-2 text-caption text-text-secondary">
-          <TriangleAlert size={15} className="shrink-0 mt-0.5 text-warning" />
-          지금은 방송 시작을 흉내만 내요. 실제 송출은 다음 단계에서 OBS 엔진을 붙이면 동작해요.
-        </div>
+        {engineNotice && (
+          <div className="flex items-start gap-2 rounded-control border border-warning-line bg-warning-tint px-3 py-2 text-caption text-text-secondary">
+            <TriangleAlert size={15} className="shrink-0 mt-0.5 text-warning" />
+            {engineNotice}
+          </div>
+        )}
         <section className="space-y-3">
           <h3 className="text-body font-bold text-text">방송 정보</h3>
           <label className="block">

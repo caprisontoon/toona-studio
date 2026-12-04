@@ -10,7 +10,7 @@ import { desktop } from '../../platform';
 import { Popover } from '../../components/ui';
 import { useStore } from '../../state/store';
 import { DROPPED_WARN, stopStream } from '../agent';
-import { toggleRecording } from '../engine';
+import { hasEngine, toggleRecording } from '../engine';
 import { SBtn } from '../parts';
 import { openSettings, setStudioMode, studioStore, type Page } from '../store';
 import { fireTest, TESTS } from '../testWidgets';
@@ -133,7 +133,7 @@ export function StatusBar() {
         <Row k="FPS" v={on ? `${stats.fps}` : '-'} />
         <Row k="비트레이트" v={on ? `${stats.kbps.toLocaleString()} kbps` : '-'} />
         <Row k="끊긴 프레임" v={on ? `${stats.dropped}` : '-'} warn={stats.dropped >= DROPPED_WARN} />
-        <p className="pt-1 text-micro text-text-tertiary">지금 수치는 흉내 값이에요. 실제 수치는 송출 엔진(OBS)을 붙인 뒤 보여요.</p>
+        {!hasEngine && <p className="pt-1 text-micro text-text-tertiary">웹 화면이라 수치는 흉내 값이에요. 설치형 프로그램에서는 방송 엔진의 실제 수치가 보여요.</p>}
       </Popover>
       {on && (
         <span className="h-7 px-2 rounded-control bg-danger-tint border border-danger-line flex items-center gap-1.5 text-caption font-bold text-text">

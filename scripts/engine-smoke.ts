@@ -40,6 +40,10 @@ function waitFor(pred: (e: EngineEvent) => boolean, ms: number): Promise<EngineE
   });
 }
 
+process.on('uncaughtException', (e) => {
+  log('FAIL 예외', String(e?.stack ?? e));
+  app.exit(1);
+});
 setTimeout(() => {
   log('FAIL 시간 초과 (180초)');
   app.exit(1);

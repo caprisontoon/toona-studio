@@ -5,7 +5,7 @@
 
 - 화면 배치: 제목줄 / 위쪽 메뉴(**편집기 · 레이아웃 · 위젯** | **가로/세로 모드 · 스튜디오 모드 · 설정 · 계정**) / 편집기 / 아래 상태 줄
 - 디자인: 투네이션 디자인 토큰(`docs/design/toona-design-tokens.md`), 다크 기본 + 라이트
-- 실제 화면 캡처·인코딩·송출은 아직 없습니다. [라이브 하기]는 흉내만 냅니다 → 다음 단계에서 OBS 엔진(obs-studio-node)을 붙입니다.
+- 방송 엔진: OBS 엔진(obs-studio-node 0.27.41)으로 실제 캡처·송출(RTMP)·녹화(MP4). 웹 화면(개발용)은 흉내만 냅니다 → `docs/studio/방송엔진-OBS.md`
 
 ## 받기
 
@@ -50,4 +50,4 @@ npm run dist:win       # Windows 설치 파일 (release/)
 
 ## 라이선스
 
-GPL-2.0 이상 (OBS 엔진을 붙일 예정이라 OBS 라이선스를 따릅니다).
+GPL-2.0 이상 (OBS Studio · obs-studio-node를 쓰므로 OBS 라이선스를 따릅니다).

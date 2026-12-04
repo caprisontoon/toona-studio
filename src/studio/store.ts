@@ -1,6 +1,6 @@
 // 투네이션 스튜디오 상태: 장면·소스·믹서·송출 설정·편집기 배치·위젯 설정·AI 에이전트 대화.
 // 화면 배치는 스트림랩스 데스크톱(1.22)을 따르고, 내용은 리모컨 안 방송 스튜디오(2.3~2.8)에서 옮겼다.
-// 실제 캡처·인코딩·송출은 다음 단계(OBS 엔진)에서 붙인다. 지금 [라이브 하기]는 흉내만 낸다.
+// 실제 캡처·인코딩·송출은 방송 엔진(OBS)이 이 상태를 받아 한다 (src/studio/engine.ts, electron/obsEngine.ts).
 import { createStore } from '../state/store';
 
 /** 투네이션 위젯 (위젯 메뉴·소스 추가의 [위젯] 탭) */
@@ -262,7 +262,7 @@ export const LAYOUTS: Record<LayoutId, { name: string; desc: string; slots: numb
 
 /**
  * 장면·소스·오디오·송출 설정·배치·위젯 설정을 이 PC(localStorage)에 남긴다.
- * 스트림 키는 남기지 않는다 (OBS 엔진 단계에서 OS 보안 저장소에 넣는다).
+ * 스트림 키는 남기지 않는다 (나중에 OS 보안 저장소에 넣는다).
  */
 const SAVE_KEY = 'toona.studio';
 type Saved = Pick<StudioState, 'scenes' | 'activeSceneId' | 'mixer' | 'stream' | 'layout' | 'bottomHeight' | 'widgetSettings' | 'dualOutput'>;

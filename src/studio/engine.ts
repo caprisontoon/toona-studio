@@ -56,6 +56,16 @@ export function engineProblem(): string | null {
   return s.reason;
 }
 
+/** 송출 화면에 띄울 안내: 웹이면 흉내라는 안내, 설치형인데 엔진이 준비 안 됐으면 그 이유, 준비됐으면 null */
+export function useEngineNotice(): string | null {
+  const status = useStore(engineStore, (e) => e.status);
+  if (!hasEngine) return '웹 화면에서는 [라이브 하기]·녹화를 흉내만 내요. 실제 송출은 설치형 프로그램에서 돼요.';
+  if (status.state === 'ready') return null;
+  if (status.state === 'starting') return '방송 엔진을 켜는 중이에요.';
+  if (status.state === 'error') return `방송 엔진 오류: ${status.message}`;
+  return status.reason;
+}
+
 // ------------------------------------------------------------------ 모습 만들기
 
 export function buildSnapshot(s: StudioState): EngineSnapshot {

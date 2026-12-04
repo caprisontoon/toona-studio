@@ -7,6 +7,7 @@ import { useData } from '../lib/hooks';
 import { dataSource } from '../lib/dataSource';
 import { SBtn } from './parts';
 import { ChildWindow } from './Window';
+import { hasEngine } from './engine';
 import { SceneThumb } from './editor/SceneThumb';
 import { addScene, finishOnboarding, openSettings, selectScene, streamReady, studioStore } from './store';
 
@@ -77,7 +78,7 @@ export function Onboarding() {
         <Step n={3} done={keyReady} icon={<KeyRound size={16} />} title="스트림 키 넣기" desc={keyReady ? '스트림 키를 넣었어요. 프로그램을 닫으면 지워지니 다음에 다시 넣어 주세요.' : '방송 플랫폼(유튜브 등)에서 복사한 스트림 키를 넣어요. 이 PC에 저장하지 않아요.'}>
           {!keyReady && <SBtn onClick={() => openSettings('stream')}>스트림 키 넣기</SBtn>}
         </Step>
-        <p className="pl-12 text-micro text-text-tertiary">지금 [라이브 하기]는 흉내만 내요. 실제 송출은 다음 단계에서 OBS 엔진을 붙이면 동작해요.</p>
+        {!hasEngine && <p className="pl-12 text-micro text-text-tertiary">웹 화면에서는 [라이브 하기]를 흉내만 내요. 실제 송출은 설치형 프로그램에서 돼요.</p>}
       </div>
     </ChildWindow>
   );

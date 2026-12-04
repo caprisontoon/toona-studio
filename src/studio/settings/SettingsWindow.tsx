@@ -14,7 +14,7 @@ import { SBtn, Seg, Tag, inputCls } from '../parts';
 import { ChildWindow } from '../Window';
 import { SHORTCUTS } from '../shortcuts';
 import { LAYOUTS, bitrateRange, studioStore, updateChannel, type SettingsTab, type StreamSettings } from '../store';
-import { engineStore, hasEngine, setPreviewMode, useDevices } from '../engine';
+import { engineStore, hasEngine, setPreviewMode, useDevices, useEngineNotice } from '../engine';
 import { ENCODER_LABEL, pickEncoder } from '../engineSpec';
 
 const TABS: { id: SettingsTab; label: string }[] = [
@@ -320,6 +320,7 @@ function ControllerConnect() {
 // ------------------------------------------------------------------ 송출
 
 function Stream() {
+  const engineNotice = useEngineNotice();
   const s = useStore(studioStore, (x) => x.stream);
   const live = useStore(studioStore, (x) => x.live.state !== 'off');
   return (
@@ -343,7 +344,7 @@ function Stream() {
           </button>
         )}
       </div>
-      <Note>지금 [라이브 하기]는 흉내만 내요. 실제 송출은 다음 단계에서 OBS 엔진을 붙이면 동작해요.</Note>
+      {engineNotice && <Note>{engineNotice}</Note>}
     </div>
   );
 }

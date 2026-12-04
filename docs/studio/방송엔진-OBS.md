@@ -1,0 +1,85 @@
+# 투네이션 스튜디오 방송 엔진 (OBS) — 0.2.0
+
+설치형 투네이션 스튜디오(Windows)에서 실제로 화면을 캡처하고 송출·녹화한다.
+엔진은 OBS Studio의 엔진(libobs)을 Electron에서 쓰게 해 주는 **obs-studio-node(OSN)** 를 쓴다.
+
+- 버전 고정: **OSN 0.27.41** (Electron **43.7.6**용, libobs 32.1.1). 앱의 Electron 버전을 올리면 그 버전용 OSN으로 함께 올려야 한다.
+- 라이선스: GPL-2.0 (OBS Studio, obs-studio-node). 앱도 GPL-2.0 이상. 설정 › 프로그램 정보에 표시.
+- 웹 화면(개발용 vite)에는 엔진이 없어 [라이브 하기]·녹화는 예전처럼 흉내만 낸다.
+
+## 구조
+
+```
+화면(렌더러)                                   메인 프로세스                          OBS 엔진 (obs64.exe, 별도 프로세스)
+src/studio/engine.ts ──engine:sync(장면 모습)──▶ electron/obsEngine.ts ──IPC(OSN)──▶ 장면·입력·출력
+  장면·소스·믹서가 바뀌면 30ms 모아 보냄          지금 OBS 상태와 비교해 바뀐 것만 고침
+src/studio/agent.ts ──engine:startStream──────▶ 송출(RTMP) / 녹화(MP4)
+                     ◀──engine:event──────────── 상태·송출·녹화·성능(1초)·소리 미터(10Hz)
+위젯 데이터 ──engine:overlay──▶ electron/overlay.ts (127.0.0.1 위젯 화면 서버) ◀── OBS 브라우저 소스
+```
+
+- 우리 쪽 상태(`studioStore`)가 기준이다. 엔진에는 "지금 모습"(`EngineSnapshot`)을 통째로 보내고, 엔진이 차이만 OBS에 반영한다.
+  OBS 안 이름은 `toona-scene:<장면 id>`, `toona-src:<소스 id>`.
+- 좌표: OBS 기준 화면은 1920×1080. 우리 좌표(0~1)에 곱한다. 송출 크기(설정 › 비디오)는 따로 줄인다.
+- 소스 → OBS 입력 규칙은 `src/studio/engineSpec.ts`(`planInput`, `planTransform`)에 순수 함수로 두고 시험한다.
+
+| 우리 소스 | OBS 입력 | 크기 |
+|---|---|---|
+| 화면 캡처 | `monitor_capture` (모니터 고르기, 커서 포함) | 칸 안에 비율 유지 |
+| 창 캡처 | `window_capture` | 칸 안에 비율 유지 |
+| 게임 캡처 | `game_capture` (기본: 전체 화면 게임 자동) | 칸 안에 비율 유지 |
+| 웹캠 | `dshow_input` | 칸 안에 비율 유지 |
+| 이미지 | `image_source` (파일 고르기) | 칸 안에 비율 유지 |
+| 브라우저 | `browser_source` (주소) | 칸 안에 비율 유지 |
+| 텍스트 · 투네이션 위젯 | `browser_source` (위젯 화면 서버) | 칸 크기 그대로 |
+| 데스크톱 소리 / 마이크 | `wasapi_output_capture` (채널 1) / `wasapi_input_capture` (채널 3) | — |
+
+## 위젯 화면 (electron/overlay.ts, src/overlay/OverlayApp.tsx)
+
+- 메인 프로세스가 **이 PC 안에서만**(127.0.0.1, 빈 포트) 작은 서버를 연다. 앱 화면 파일(`dist/`)을 주고, 웹소켓(`/overlay-ws`)으로 위젯 데이터를 나눠 준다.
+- 브라우저 소스 주소: `http://127.0.0.1:<포트>/index.html?ws=<포트>#/overlay?source=<소스 id>`
+- 위젯 화면은 미리보기와 **같은 React 위젯**(`SourceView`)을 1920×1080 기준으로 그린다 → 미리보기와 방송 모양이 같다.
+- 보안: Host가 `127.0.0.1:<포트>`/`localhost:<포트>`인 요청만 받는다(DNS 리바인딩 방지). GET/HEAD만, `dist/` 밖 경로는 거절.
+
+## 미리보기 (실제 화면)
+
+- 엔진이 준비되면 미리보기 칸 위에 OBS가 그린 실제 화면(네이티브 창)을 겹친다. 클릭은 아래 편집 화면이 받는다(선택·이동·크기).
+- 선택한 소스의 테두리는 OBS가 그린다. 스튜디오 모드면 왼쪽(편집)은 편집 장면, 오른쪽은 방송 장면.
+- 메뉴·창·알림이 미리보기 위에 뜨면 실제 화면을 잠깐 숨긴다(네이티브 창은 항상 위에 그려지기 때문).
+- 설정 › 비디오 › 미리보기에서 **편집 화면**으로 바꾸면 OBS 화면 대신 가벼운 편집 화면만 보인다.
+
+## 송출 · 녹화
+
+- 송출: 설정 › 방송의 서버 주소 + 스트림 키로 RTMP(`rtmp_custom`). 스트림 키는 화면 → 메인 프로세스 메모리 → OBS로만 가고 저장·기록하지 않는다.
+- 인코더(설정 › 출력): 자동 = 인텔 QuickSync → NVIDIA NVENC → AMD AMF → 소프트웨어(x264). CBR, 키프레임 2초.
+- 끊기면 5초 뒤 다시 연결(최대 20번), 네트워크가 느리면 비트레이트 자동 조절.
+- 녹화: MP4, `동영상/투네이션 스튜디오` 폴더. 끝나면 파일이 있는 폴더를 연다.
+- 송출·녹화 중에는 송출 해상도·fps를 바꾸지 않는다(끝난 뒤 적용).
+- 최근 1분 사이 끊긴 프레임이 50개 넘게 늘면 AI 에이전트가 비트레이트 낮추기를 제안한다.
+
+## 엔진 파일과 설치 파일
+
+- `npm run fetch:osn` (`scripts/fetch-osn.mjs`): 스트림랩스가 공개 배포하는 OSN 윈도우 빌드를 `vendor/obs-studio-node`에 받는다(저장소에는 넣지 않음).
+- electron-builder가 이 폴더를 설치 파일의 `resources/obs-studio-node`로 넣는다(`package.json` › `build.extraResources`). release 워크플로가 `dist:win` 전에 받는다.
+- 엔진 폴더 찾는 순서(`ObsEngine.findDir`): 환경 변수 `TOONA_OSN_DIR` → 설치본 `resources/obs-studio-node` → 개발 실행 `vendor/obs-studio-node`.
+- 엔진을 못 켜면(윈도우가 아님, 파일 없음, 초기화 실패) 설정 › 출력·프로그램 정보에 이유가 보이고, [라이브 하기]·녹화는 오류 알림을 띄운다(흉내 내지 않음).
+
+## 자동 시험 (engine-test 워크플로)
+
+윈도우 서버(GitHub Actions `windows-latest`)에서 `scripts/engine-smoke.ts`를 Electron으로 실행한다.
+
+1. 위젯 화면 서버와 엔진 켜기 (`ready` 상태와 인코더 목록 확인)
+2. 장면 구성: 텍스트 · 후원 목표 위젯 · 이미지 · 화면 캡처, 두 번째 장면, 믹서
+3. 미리보기 화면 만들기, 방송 화면 PNG 캡처 → 장면 고친 뒤 다시 캡처
+4. 장치 목록(모니터·웹캠·창·마이크·스피커)
+5. 녹화 5초 → MP4 파일 크기 확인
+6. 없는 서버로 송출 → 오류 문구로 끝나는지 확인
+
+결과(log.txt, PNG, recording.mp4)는 실행 결과의 `engine-smoke` 아티팩트로 남는다. GPU가 없는 서버라 하드웨어 인코더는 시험하지 못한다.
+
+## 아직 안 되는 것
+
+- 세로 화면 송출(세로 전용 소스는 가로 송출에서 빠진다), 가로·세로 동시 송출
+- 투네이션 계정 연결 방식 송출(지금은 스트림 키 방식만)
+- 실제 노트북(하드웨어 인코더·게임 캡처·웹캠)에서의 확인 — 사용자 시험 필요
+- 스트림 키 OS 보안 저장소 저장(지금은 앱을 켤 때마다 입력)
