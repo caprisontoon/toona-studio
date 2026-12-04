@@ -293,7 +293,8 @@ export class ObsEngine {
         const input: OsnInput = osn.InputFactory.create(plan.type, obsInputName(src.id), plan.settings);
         // 위젯 소리(TTS·영상 후원)는 방송에 섞고 스트리머도 듣게 한다
         if (plan.type === 'browser_source') input.monitoringType = 2;
-        const item = entry.scene.add(input, undefined, this.video);
+        // 캔버스가 하나라 지정하지 않는다 (지정하려면 transform도 함께 줘야 함)
+        const item = entry.scene.add(input);
         item.alignment = 5; // 왼쪽 위
         item.boundsAlignment = 0;
         t = { input, item, settingsKey, type: plan.type, transformKey: '', visible: true };
@@ -642,16 +643,25 @@ export class ObsEngine {
     clearInterval(this.statsTimer);
     clearInterval(this.levelsTimer);
     if (!this.osn) return;
-    try {
-      this.stream?.stop(true);
-      this.recording?.stop(true);
-    } catch {
-      /* 무시 */
-    }
-    this.releaseStream();
-    this.releaseRecording();
-    for (const name of [...this.displays.keys()]) this.hideDisplay(name);
-    try {
+    // 단계마다 기록을 남겨 어디서 멈추는지 알 수 있게 한다 (OSN 호출은 동기라 멈추면 앱도 멈춘다)
+    const step = (name: string, fn: () => void) => {
+      console.log(`[engine] 끄기: ${name}`);
+      try {
+        fn();
+      } catch (e) {
+        console.warn(`[engine] 끄기 실패 (${name})`, e);
+      }
+    };
+    if (this.streamState !== 'off') step('송출 멈추기', () => this.stream?.stop(true));
+    if (this.recordingState !== 'off') step('녹화 멈추기', () => this.recording?.stop(true));
+    step('출력 정리', () => {
+      this.releaseStream();
+      this.releaseRecording();
+    });
+    step('미리보기 닫기', () => {
+      for (const name of [...this.displays.keys()]) this.hideDisplay(name);
+    });
+    step('소리 정리', () => {
       for (const a of this.audio.values()) {
         a.volmeter.detach();
         a.volmeter.destroy();
@@ -659,17 +669,19 @@ export class ObsEngine {
         a.fader.destroy();
         a.input.release();
       }
+      this.audio.clear();
+    });
+    step('장면 정리', () => {
       for (const entry of this.scenes.values()) {
         for (const t of entry.items.values()) this.dropItem(t);
         entry.scene.release();
       }
-      this.osn.NodeObs.RemoveVolmeterCallback?.();
-      this.osn.NodeObs.OBS_service_removeCallback?.();
-      this.video?.destroy();
-    } catch {
-      /* 무시 */
-    }
-    this.safeDisconnect();
+      this.scenes.clear();
+    });
+    step('화면 정리', () => this.video?.destroy());
+    step('알림 끊기', () => this.osn.NodeObs.OBS_service_removeCallback?.());
+    step('엔진 연결 끊기', () => this.safeDisconnect());
+    console.log('[engine] 끄기: 끝');
   }
 
   private safeDisconnect() {
