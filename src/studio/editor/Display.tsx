@@ -243,7 +243,7 @@ function Canvas({ scene, orientation, editable, chip }: { scene: Scene; orientat
         </span>
       )}
       {scene.sources.length === 0 && editable && <EmptyScene />}
-      {orientation === 'horizontal' && <EngineLayer editable={editable} empty={scene.sources.length === 0} />}
+      {orientation === 'horizontal' ? <EngineLayer editable={editable} empty={scene.sources.length === 0} /> : <VerticalEngineLayer empty={scene.sources.length === 0} />}
     </div>
   );
 }
@@ -257,8 +257,16 @@ function EngineLayer({ editable, empty }: { editable: boolean; empty: boolean })
   return <EngineSurface name={studio && editable ? 'edit' : 'main'} />;
 }
 
+/** 세로 화면(가로/세로 모드)에 엔진의 세로 화면을 겹친다. 세로 화면은 방송 장면을 그리므로 스튜디오 모드에서는 겹치지 않는다 */
+function VerticalEngineLayer({ empty }: { empty: boolean }) {
+  const on = useStore(engineStore, (e) => e.status.state === 'ready' && e.preview === 'engine');
+  const studio = useStore(studioStore, (s) => s.studioMode);
+  if (!on || empty || studio) return null;
+  return <EngineSurface name="vertical" />;
+}
+
 /** 이 칸의 위치를 엔진에 알려 OBS 화면을 겹친다. 창·메뉴·알림이 위에 뜨면 잠깐 숨긴다 (OBS 화면은 웹 화면보다 위에 그려지므로) */
-function EngineSurface({ name }: { name: 'main' | 'edit' }) {
+function EngineSurface({ name }: { name: 'main' | 'edit' | 'vertical' }) {
   const ref = useRef<HTMLDivElement>(null);
   const blocked = useStore(studioStore, (s) => !!(s.settingsTab || s.widgetEditor || s.addSource || s.sourceEditor || s.goLiveOpen || s.contextMenu || s.confirmDeleteId || s.onboarding));
   useEffect(() => {

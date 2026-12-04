@@ -4,6 +4,8 @@
 import { api, dataStore } from '../state/app';
 import { desktop } from '../platform';
 import { engineProblem } from './engine';
+import { planTargets } from './streamTargets';
+import { targetKeys } from './streamKey';
 import {
   activeScene,
   addScene,
@@ -346,17 +348,19 @@ export function startStream() {
       api.toast('계정 연결 송출은 다음 단계예요. 지금은 스트림 키로 방송해 주세요.', 'error', 5000);
       return false;
     }
+    const targets = startTargets();
     studioStore.set({ live: { state: 'starting' } });
-    void desktop.engine.startStream({ server: st.stream.server, key: st.stream.key.trim(), encoder: st.stream.encoder, bitrate: st.stream.bitrate }).then((r) => {
+    void desktop.engine.startStream({ server: st.stream.server, key: st.stream.key.trim(), encoder: st.stream.encoder, bitrate: st.stream.bitrate, targets }).then((r) => {
       if (r.ok) return;
       studioStore.set({ live: { state: 'off' } });
       api.toast(r.error, 'error', 8000);
     });
     return true;
   }
+  const targets = startTargets();
   studioStore.set({ live: { state: 'starting' } });
   setTimeout(() => {
-    studioStore.set({ live: { state: 'live', since: Date.now() } });
+    studioStore.set({ live: { state: 'live', since: Date.now() }, targetStatus: Object.fromEntries(targets.map((t) => [t.id, { state: 'live' as const }])) });
     clearInterval(statsTimer);
     statsTimer = setInterval(() => {
       const st = studioStore.get();
@@ -376,6 +380,15 @@ export function startStream() {
   return true;
 }
 
+/** 함께 송출 대상 고르기: 보낼 수 없는 대상은 이유를 알리고 뺀다 */
+function startTargets() {
+  const st = studioStore.get();
+  const { start, skipped } = planTargets(st.stream.targets, targetKeys.get(), st.dualOutput);
+  if (skipped.length) api.toast(`함께 송출에서 뺐어요 — ${skipped.map((x) => `${x.name}: ${x.reason}`).join(' · ')}`, 'error', 8000);
+  studioStore.set({ targetStatus: Object.fromEntries(start.map((t) => [t.id, { state: 'starting' as const }])) });
+  return start;
+}
+
 export function stopStream() {
   if (desktop?.engine) {
     studioStore.set({ live: { state: 'stopping' } });
@@ -386,7 +399,7 @@ export function stopStream() {
   clearTimeout(noticeTimer);
   setTimeout(() => {
     clearInterval(statsTimer);
-    studioStore.set({ live: { state: 'off' }, stats: { fps: 0, kbps: 0, cpu: 0, dropped: 0 }, notice: null });
+    studioStore.set({ live: { state: 'off' }, stats: { fps: 0, kbps: 0, cpu: 0, dropped: 0 }, notice: null, targetStatus: {} });
   }, 900);
 }
 

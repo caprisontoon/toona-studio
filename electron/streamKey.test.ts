@@ -30,7 +30,7 @@ describe('스트림 키 기억하기', () => {
   afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
   it('암호화해서 저장하고 다시 꺼낸다 (파일에 키가 그대로 남지 않는다)', () => {
-    const s = new StreamKeyStore(() => file);
+    const s = new StreamKeyStore(() => dir);
     expect(s.status()).toEqual({ saved: false, available: true });
     expect(s.save('  abcd-efgh-ijkl  ')).toEqual({ ok: true });
     expect(fs.readFileSync(file, 'utf8')).not.toContain('abcd-efgh-ijkl');
@@ -39,7 +39,7 @@ describe('스트림 키 기억하기', () => {
   });
 
   it('지우면 없다', () => {
-    const s = new StreamKeyStore(() => file);
+    const s = new StreamKeyStore(() => dir);
     s.save('abcd-efgh-ijkl');
     s.clear();
     expect(s.load()).toBe('');
@@ -48,13 +48,27 @@ describe('스트림 키 기억하기', () => {
 
   it('암호화를 못 쓰는 PC면 저장하지 않는다 (평문으로 남기지 않음)', () => {
     fake.available = false;
-    const s = new StreamKeyStore(() => file);
+    const s = new StreamKeyStore(() => dir);
     expect(s.save('abcd-efgh-ijkl').ok).toBe(false);
     expect(fs.existsSync(file)).toBe(false);
   });
 
+  it('함께 송출 대상마다 따로 저장하고, 이상한 id는 거절한다', () => {
+    const s = new StreamKeyStore(() => dir);
+    s.save('main-key-0000');
+    expect(s.save('target-key-1111', 't1').ok).toBe(true);
+    expect(s.load('t1')).toBe('target-key-1111');
+    expect(s.load()).toBe('main-key-0000');
+    expect(fs.existsSync(path.join(dir, 'stream-key-t1.bin'))).toBe(true);
+    expect(s.save('target-key-1111', '../x').ok).toBe(false);
+    expect(s.load('../stream-key')).toBe('');
+    s.clear('t1');
+    expect(s.status('t1').saved).toBe(false);
+    expect(s.status().saved).toBe(true);
+  });
+
   it('너무 짧은 키, 풀 수 없는 파일', () => {
-    const s = new StreamKeyStore(() => file);
+    const s = new StreamKeyStore(() => dir);
     expect(s.save('abc').ok).toBe(false);
     fs.writeFileSync(file, 'garbage');
     expect(s.load()).toBe('');

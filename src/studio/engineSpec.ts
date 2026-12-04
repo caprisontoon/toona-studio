@@ -7,6 +7,8 @@ import type { TransitionSettings } from './transitions';
 
 /** OBS 캔버스(기준 화면) 크기. 우리 좌표(0~1)를 이 크기에 곱한다. 송출 크기는 따로 줄인다 */
 export const CANVAS = { width: 1920, height: 1080 } as const;
+/** 세로 화면(가로/세로 모드) 기준 크기 */
+export const VCANVAS = { width: 1080, height: 1920 } as const;
 
 /** 엔진 상태 */
 export type EngineStatus =
@@ -30,6 +32,8 @@ export interface EngineStats {
 export type EngineEvent =
   | { type: 'status'; status: EngineStatus }
   | { type: 'stream'; state: OutputState; error?: string }
+  /** 함께 송출(동시 송출) 대상 하나의 상태 */
+  | { type: 'target'; id: string; state: OutputState; error?: string }
   | { type: 'recording'; state: OutputState; error?: string; file?: string }
   /** 리플레이 버퍼: 켜짐/꺼짐, 저장하면 file */
   | { type: 'replay'; state: OutputState; error?: string; file?: string }
@@ -51,6 +55,10 @@ export interface EngineSource {
   filters?: SourceFilter[];
   /** 회전·뒤집기·자르기 */
   xf?: SourceTransform;
+  /** 가로/세로 모드: 보일 화면 (없으면 가로만) */
+  display?: 'both' | 'horizontal' | 'vertical';
+  /** 가로/세로 모드: 세로 화면 위치 (있을 때만 세로 화면에 넣는다) */
+  v?: { x: number; y: number; w: number; h: number };
 }
 
 export interface EngineScene {
@@ -77,6 +85,17 @@ export interface VideoConfig {
   width: number;
   height: number;
   fps: number;
+  /** 가로/세로 모드: 세로 화면 송출 크기 (없으면 세로 화면을 만들지 않는다) */
+  vertical?: { width: number; height: number } | null;
+}
+
+/** 함께 송출 대상 하나 (엔진에 넘기는 값). 키는 메인 프로세스 메모리에만 */
+export interface StreamTargetStart {
+  id: string;
+  name: string;
+  server: string;
+  key: string;
+  canvas: 'horizontal' | 'vertical';
 }
 
 export interface StreamStart {
@@ -85,6 +104,8 @@ export interface StreamStart {
   key: string;
   encoder: StreamSettings['encoder'];
   bitrate: number;
+  /** 함께 송출(여러 플랫폼·세로 화면) */
+  targets?: StreamTargetStart[];
 }
 
 /** 녹화·리플레이 버퍼 설정 (설정 › 출력) */
@@ -251,14 +272,24 @@ export function planInput(src: EngineSource, overlayBase: string): InputPlan {
  * 기준점은 상자 가운데(alignment 0)라서 회전·뒤집기를 해도 상자가 제자리에 있다.
  * 뒤집기는 크기 배율의 부호로 (칸에 맞추기를 써도 OBS가 부호는 지킨다).
  */
-export function planTransform(src: EngineSource, plan: InputPlan) {
-  const position = { x: Math.round((src.x + src.w / 2) * CANVAS.width), y: Math.round((src.y + src.h / 2) * CANVAS.height) };
+export function planTransform(src: EngineSource, plan: InputPlan, canvas: { width: number; height: number } = CANVAS) {
+  const position = { x: Math.round((src.x + src.w / 2) * canvas.width), y: Math.round((src.y + src.h / 2) * canvas.height) };
   const scale = { x: src.xf?.flipH ? -1 : 1, y: src.xf?.flipV ? -1 : 1 };
   const rotation = normRotation(src.xf?.rotation ?? 0);
   if (plan.fit === 'exact') return { position, alignment: 0, boundsType: 0, bounds: { x: 0, y: 0 }, scale, rotation };
   // boundsType 2 = ScaleInner (비율 유지, 칸 안에 맞춤)
-  return { position, alignment: 0, boundsType: 2, bounds: { x: Math.max(2, Math.round(src.w * CANVAS.width)), y: Math.max(2, Math.round(src.h * CANVAS.height)) }, scale, rotation };
+  return { position, alignment: 0, boundsType: 2, bounds: { x: Math.max(2, Math.round(src.w * canvas.width)), y: Math.max(2, Math.round(src.h * canvas.height)) }, scale, rotation };
 }
+
+/** 세로 화면 항목 위치 (넣지 않을 소스면 null). 세로 화면은 늘 칸 안에 비율을 지켜 맞춘다 (위젯 화면 크기는 가로 칸 기준이라)
+ *  장면 소스는 넣은 장면의 가로 화면 항목만 그려지므로 세로 화면에는 넣지 않는다 */
+export function planVertical(src: EngineSource, plan: InputPlan) {
+  if (!src.v || src.display === 'horizontal' || plan.type.startsWith('scene:')) return null;
+  return planTransform({ ...src, ...src.v }, { ...plan, fit: 'fit' }, VCANVAS);
+}
+
+/** 가로 화면 항목이 보이는지 (세로 전용 소스는 가로에서 숨긴다) */
+export const horizontalVisible = (src: EngineSource) => src.visible && src.display !== 'vertical';
 
 // ------------------------------------------------------------------ 인코더
 

@@ -268,14 +268,17 @@ ipcMain.on('engine:video', (_e, v: VideoConfig) => {
 });
 ipcMain.on('engine:overlay', (_e, state: unknown) => overlay.publish(state));
 // 스트림 키: 화면에서 넣은 키가 있으면 그것, 없으면 기억해 둔 키(암호화 저장)를 꺼내 엔진에 넘긴다. 기록에 남기지 않는다
-const streamKey = new StreamKeyStore(() => path.join(app.getPath('userData'), 'stream-key.bin'));
-ipcMain.handle('streamKey:status', () => streamKey.status());
-ipcMain.handle('streamKey:save', (_e, key: string) => streamKey.save(key));
-ipcMain.handle('streamKey:clear', () => streamKey.clear());
+const streamKey = new StreamKeyStore(() => app.getPath('userData'));
+const keyId = (id: unknown) => (typeof id === 'string' && id ? id : undefined);
+ipcMain.handle('streamKey:status', (_e, id?: string) => streamKey.status(keyId(id)));
+ipcMain.handle('streamKey:save', (_e, key: string, id?: string) => streamKey.save(key, keyId(id)));
+ipcMain.handle('streamKey:clear', (_e, id?: string) => streamKey.clear(keyId(id)));
 ipcMain.handle('engine:startStream', (_e, opts: StreamStart) => {
   const key = (typeof opts.key === 'string' ? opts.key.trim() : '') || streamKey.load();
   if (key.length < 8) return { ok: false, error: '스트림 키가 없어요. 설정 › 방송에서 스트림 키를 넣어 주세요.' };
-  return engine.startStream({ ...opts, key });
+  // 함께 송출: 입력한 키가 없으면 그 대상에 기억해 둔 키 (키는 화면으로 돌려주지 않는다)
+  const targets = (Array.isArray(opts.targets) ? opts.targets : []).map((t) => ({ ...t, key: (typeof t.key === 'string' ? t.key.trim() : '') || streamKey.load(keyId(t.id)) }));
+  return engine.startStream({ ...opts, key, targets });
 });
 ipcMain.on('engine:stopStream', () => engine.stopStream());
 ipcMain.handle('engine:startRecording', (_e, opts: RecordOptions) => engine.startRecording(opts));
@@ -290,9 +293,9 @@ ipcMain.handle('engine:pickFolder', async () => {
 });
 ipcMain.on('engine:stopRecording', () => engine.stopRecording());
 ipcMain.handle('engine:devices', (_e, kind: DeviceKind) => engine.listDevices(kind));
-ipcMain.on('engine:display', (e, name: 'main' | 'edit', rect: DisplayRect | null, dark: boolean) => {
+ipcMain.on('engine:display', (e, name: 'main' | 'edit' | 'vertical', rect: DisplayRect | null, dark: boolean) => {
   const win = senderWindow(e);
-  if (!win) return;
+  if (!win || !['main', 'edit', 'vertical'].includes(name)) return;
   if (rect && rect.width > 0 && rect.height > 0) engine.showDisplay(win, name, rect, dark);
   else engine.hideDisplay(name);
 });

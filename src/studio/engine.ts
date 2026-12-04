@@ -10,7 +10,8 @@ import { desktop } from '../platform';
 import { useEffect, useState } from 'react';
 import { useStore } from '../state/store';
 import { parseResolution, type DeviceKind, type DeviceList, type EngineEvent, type EngineSnapshot, type EngineStatus, type OverlayState } from './engineSpec';
-import { isWidget, sid, studioStore, type StudioState } from './store';
+import { isWidget, sid, studioStore, verticalRect, type StudioState } from './store';
+import { targetLabel } from './streamTargets';
 
 export interface EngineUi {
   status: EngineStatus;
@@ -72,10 +73,22 @@ export function buildSnapshot(s: StudioState): EngineSnapshot {
   return {
     scenes: s.scenes.map((sc) => ({
       id: sc.id,
-      // 세로 화면 전용 소스는 가로 송출에서 뺀다 (세로 송출은 다음 단계)
+      // 가로/세로 모드: 세로 화면 위치(v)와 보일 화면(display)을 같이 보낸다. 끄면 세로 전용 소스는 뺀다
       sources: sc.sources
-        .filter((x) => x.display !== 'vertical')
-        .map((x) => ({ id: x.id, kind: x.kind, visible: x.visible, x: x.x, y: x.y, w: x.w, h: x.h, options: x.options, filters: x.filters, xf: x.xf })),
+        .filter((x) => s.dualOutput || x.display !== 'vertical')
+        .map((x) => ({
+          id: x.id,
+          kind: x.kind,
+          visible: x.visible,
+          x: x.x,
+          y: x.y,
+          w: x.w,
+          h: x.h,
+          options: x.options,
+          filters: x.filters,
+          xf: x.xf,
+          ...(s.dualOutput ? { display: x.display ?? 'both', v: verticalRect(x) } : {}),
+        })),
     })),
     programSceneId: s.studioMode ? s.programSceneId : s.activeSceneId,
     editSceneId: s.activeSceneId,
@@ -127,10 +140,12 @@ export function initEngine() {
   // 송출 해상도·fps → 엔진
   let lastVideo = '';
   const pushVideo = () => {
-    const st = studioStore.get().stream;
-    const v = { ...parseResolution(st.resolution), fps: st.fps };
+    const { stream: st, dualOutput, live, recording } = studioStore.get();
+    const v = { ...parseResolution(st.resolution), fps: st.fps, vertical: dualOutput ? parseResolution(st.verticalResolution) : null };
     const key = JSON.stringify(v);
     if (key === lastVideo) return;
+    // 방송·녹화 중에는 엔진이 화면 설정을 끝난 뒤에 바꾼다 → 세로 화면을 켜고 끄는 것도 그때
+    if (lastVideo && (live.state !== 'off' || recording) && JSON.parse(lastVideo).vertical?.width !== v.vertical?.width) api.toast('세로 화면은 방송·녹화가 끝난 뒤에 만들어지거나 없어져요.', 'info', 5000);
     lastVideo = key;
     e.setVideo(v);
   };
@@ -186,6 +201,16 @@ function onEvent(ev: EngineEvent) {
         studioStore.set({ live: { state: 'off' }, stats: { fps: 0, kbps: 0, cpu: 0, dropped: 0 }, notice: null });
         if (ev.error) api.toast(ev.error, 'error', 8000);
       }
+      break;
+    }
+    case 'target': {
+      const s = studioStore.get();
+      const i = s.stream.targets.findIndex((t) => t.id === ev.id);
+      const name = i >= 0 ? targetLabel(s.stream.targets[i], i) : '함께 송출';
+      const prev = s.targetStatus[ev.id];
+      studioStore.set({ targetStatus: { ...s.targetStatus, [ev.id]: { state: ev.state, error: ev.error ?? (ev.state === 'off' ? prev?.error : undefined) } } });
+      if (ev.error) api.toast(`「${name}」 송출: ${ev.error}`, 'error', 8000);
+      else if (ev.state === 'reconnecting') api.toast(`「${name}」 연결이 끊겨 다시 연결하는 중이에요…`, 'error', 5000);
       break;
     }
     case 'recording':

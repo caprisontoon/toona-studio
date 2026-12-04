@@ -95,11 +95,11 @@ app.whenReady().then(async () => {
   // 스트림 키 기억하기: 윈도우 보안 저장소(DPAPI)로 실제 암호화·복호화 (시험용 가짜 키)
   {
     const keyFile = path.join(out, 'stream-key.bin');
-    const sk = new StreamKeyStore(() => keyFile);
+    const sk = new StreamKeyStore(() => out);
     check(sk.available(), '스트림 키 암호화 저장 사용 가능');
     check(sk.save('smoke-test-key-0000').ok, '스트림 키 저장');
     check(!fs.readFileSync(keyFile).toString('latin1').includes('smoke-test-key'), '저장 파일에 키가 그대로 없음');
-    check(new StreamKeyStore(() => keyFile).load() === 'smoke-test-key-0000', '저장한 키 다시 꺼내기');
+    check(new StreamKeyStore(() => out).load() === 'smoke-test-key-0000', '저장한 키 다시 꺼내기');
     sk.clear();
     check(!sk.status().saved, '스트림 키 지우기');
   }
@@ -348,6 +348,65 @@ app.whenReady().then(async () => {
   check(s.ok, `송출 시작 호출 ${JSON.stringify(s)}`);
   const end = await waitFor((e) => e.type === 'stream' && e.state === 'off', 40_000);
   check(!!end && end.type === 'stream' && !!end.error, `송출 실패 처리: ${end && end.type === 'stream' ? end.error : '신호 없음'}`);
+
+  // 가로/세로 모드: 세로 화면을 만들면 소스마다 세로 화면 항목이 생긴다 (세로 전용은 가로에서 숨김, 가로 전용은 세로에 없음)
+  engine.setVideo({ width: 1280, height: 720, fps: 30, vertical: { width: 720, height: 1280 } });
+  const dualSnap: EngineSnapshot = {
+    ...snap,
+    scenes: snap.scenes.map((sc) =>
+      sc.id !== 'smoke'
+        ? sc
+        : {
+            ...sc,
+            sources: [
+              { id: 'vonly', kind: 'color' as const, visible: true, x: 0, y: 0, w: 0.2, h: 0.2, options: { color: '#00ccff' }, display: 'vertical' as const, v: { x: 0.1, y: 0.1, w: 0.8, h: 0.3 } },
+              ...sc.sources.map((x) => ({ ...x, display: x.id === 'col' ? ('horizontal' as const) : ('both' as const), v: { x: 0, y: 0.5, w: 1, h: 0.5 } })),
+            ],
+          },
+    ),
+  };
+  engine.sync(dualSnap);
+  await sleep(1200);
+  const vo = await engine.itemReport('smoke', 'vonly');
+  check(!!vo && vo.visible === false && !!vo.vertical?.visible && vo.vertical.bounds.x === 864 && vo.vertical.bounds.y === 576, `세로 전용 소스: 가로 숨김·세로 위치 ${JSON.stringify(vo?.vertical)}`);
+  const ho = await engine.itemReport('smoke', 'col');
+  check(!!ho && ho.visible && !ho.vertical, '가로 전용 소스는 세로 화면에 없음');
+  const bo = await engine.itemReport('smoke', 'img');
+  check(!!bo?.vertical && bo.vertical.position.x === 540 && bo.vertical.position.y === 1440, `두 화면 소스의 세로 위치 ${JSON.stringify(bo?.vertical)}`);
+  const vshot = await engine.screenshot(out, true);
+  check(!!vshot, `세로 화면 캡처 ${vshot}`);
+  engine.showDisplay(win, 'vertical', { x: 0, y: 0, width: 360, height: 640 }, true);
+  await sleep(500);
+  engine.hideDisplay('vertical');
+
+  // 함께 송출: 기본(가로) + 세로 대상 + 가로 대상. 없는 서버라 대상마다 실패 신호가 따로 와야 한다
+  const ev0 = events.length;
+  const ds = await engine.startStream({
+    server: 'rtmp://127.0.0.1:1/live',
+    key: 'smoke-test',
+    encoder: 'auto',
+    bitrate: 2500,
+    targets: [
+      { id: 'tv', name: '세로', server: 'rtmp://127.0.0.1:1/v', key: 'smoke-test-v', canvas: 'vertical' },
+      { id: 'th', name: '가로2', server: 'rtmp://127.0.0.1:1/h', key: 'smoke-test-h', canvas: 'horizontal' },
+    ],
+  });
+  check(ds.ok, `함께 송출 시작 호출 ${JSON.stringify(ds)}`);
+  const offOf = (id: string) => events.slice(ev0).find((e) => e.type === 'target' && e.id === id && e.state === 'off');
+  for (let i = 0; i < 90 && !(offOf('tv') && offOf('th') && events.slice(ev0).some((e) => e.type === 'stream' && e.state === 'off')); i++) await sleep(500);
+  const tv = offOf('tv');
+  const th = offOf('th');
+  check(!!tv && tv.type === 'target' && !!tv.error, `세로 대상 실패 처리: ${tv && tv.type === 'target' ? tv.error : '신호 없음'}`);
+  check(!!th && th.type === 'target' && !!th.error, `가로 대상 실패 처리: ${th && th.type === 'target' ? th.error : '신호 없음'}`);
+  check(events.slice(ev0).some((e) => e.type === 'target' && e.id === 'tv' && e.state === 'starting'), '세로 대상 연결 시도');
+  await sleep(1500);
+  // 세로 화면 없애기: 세로 항목이 모두 빠진다
+  engine.setVideo({ width: 1280, height: 720, fps: 30 });
+  await sleep(800);
+  const bo2 = await engine.itemReport('smoke', 'img');
+  check(!!bo2 && !bo2.vertical, '세로 화면 끄면 세로 항목 정리');
+  engine.sync(snap);
+  await sleep(500);
 
   // 장면을 바꾸고 미리보기를 숨겼다가(메뉴가 뜰 때처럼) 다시 보이기: 멈추지 않아야 한다
   engine.hideDisplay('main');

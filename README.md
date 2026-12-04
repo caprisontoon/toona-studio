@@ -30,6 +30,7 @@
 | 오디오 채널 설정 | 믹서 [+] (입력·출력 장치, 프로그램 소리, 위젯 소리) · 채널 이름/⚙ | `src/studio/ChannelWindow.tsx` |
 | 변형 편집 (Ctrl+E) | 위치·크기(픽셀) · 회전 · 뒤집기 · 자르기 | `src/studio/TransformWindow.tsx`, `src/studio/transform.ts` |
 | 소스 오른쪽 클릭 메뉴 · 삭제 확인 | 소스 목록·미리보기에서 | `src/studio/editor/SourceMenu.tsx` |
+| 함께 송출 · 세로 송출 | 설정 > 송출 > 함께 송출 · 라이브 하기 창 · 상태 줄 [함께 송출 n/m] | `src/studio/streamTargets.ts`, `src/studio/streamKey.ts`, `electron/obsEngine.ts` |
 | 단축키 | 설정 > 단축키에서 키 바꾸기·전역 단축키 | `src/studio/hotkeys.ts`(목록·기본 키), `src/studio/shortcuts.ts`(실행) |
 
 - 오류 기록·꺼짐 대비: `electron/appLog.ts`(<사용자 데이터>/logs), 화면 자동 다시 불러오기·엔진 자동 다시 켜기(`electron/main.ts`, `electron/engineClient.ts`), 화면 오류 안내(`src/components/AppErrorBoundary.tsx`)

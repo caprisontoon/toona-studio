@@ -218,7 +218,7 @@ export class EngineClient {
   /** 방송 화면 PNG (자동 시험용) */
   /** 시험용: OBS 장면 항목의 실제 위치·회전·배율·자르기 */
   itemReport(sceneId: string, sourceId: string) {
-    type R = { type: string; volume: number; position: { x: number; y: number }; rotation: number; scale: { x: number; y: number }; crop: { left: number; top: number; right: number; bottom: number }; alignment: number; size: { w: number; h: number } };
+    type R = { type: string; volume: number; position: { x: number; y: number }; rotation: number; scale: { x: number; y: number }; crop: { left: number; top: number; right: number; bottom: number }; alignment: number; size: { w: number; h: number }; visible: boolean; vertical: { position: { x: number; y: number }; bounds: { x: number; y: number }; visible: boolean } | null };
     return this.call<R | null>('itemReport', [sceneId, sourceId]).catch(() => null);
   }
 
@@ -238,8 +238,8 @@ export class EngineClient {
     return this.call<Record<string, [string, boolean][]>>('filterReport', []).catch(() => ({}) as Record<string, [string, boolean][]>);
   }
 
-  screenshot(dir: string) {
-    return this.call<string | null>('screenshot', [dir], 20_000).catch(() => null);
+  screenshot(dir: string, vertical = false) {
+    return this.call<string | null>('screenshot', [dir, vertical], 20_000).catch(() => null);
   }
 
   /** 엔진 끄기: 정리를 기다리다 timeoutMs가 지나면 프로세스를 끊는다 */

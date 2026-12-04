@@ -71,9 +71,9 @@ contextBridge.exposeInMainWorld('toona', {
   },
   // 스트림 키 기억하기: 저장·지우기·저장 여부만 (저장된 키는 화면으로 오지 않는다)
   streamKey: {
-    status: () => ipcRenderer.invoke('streamKey:status'),
-    save: (key: string) => ipcRenderer.invoke('streamKey:save', key),
-    clear: () => ipcRenderer.invoke('streamKey:clear'),
+    status: (id?: string) => ipcRenderer.invoke('streamKey:status', id),
+    save: (key: string, id?: string) => ipcRenderer.invoke('streamKey:save', key, id),
+    clear: (id?: string) => ipcRenderer.invoke('streamKey:clear', id),
   },
   engine: {
     status: () => ipcRenderer.invoke('engine:status'),

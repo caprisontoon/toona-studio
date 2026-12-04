@@ -15,6 +15,9 @@ import type { AudioChannel } from '../src/studio/store';
 import { planTransition } from '../src/studio/transitions';
 import {
   CANVAS,
+  VCANVAS,
+  horizontalVisible,
+  planVertical,
   DEVICE_INPUT,
   GAME_ANY,
   dbToLevel,
@@ -31,6 +34,7 @@ import {
   acceptedNesting,
   planInput,
   planTransform,
+  type StreamTargetStart,
   type DeviceKind,
   type DeviceList,
   type DisplayRect,
@@ -76,6 +80,8 @@ interface OsnSceneItem {
   bounds: { x: number; y: number };
   boundsType: number;
   boundsAlignment: number;
+  /** 이 항목을 그리는 화면(캔버스) */
+  video: unknown;
   moveTop(): void;
   remove(): void;
 }
@@ -97,6 +103,8 @@ interface OsnOutput {
 type Osn = any;
 
 const SERVICE_NAME = 'toona-service';
+/** 함께 송출 대상 최대 수 (기본 송출 빼고) */
+const MAX_TARGETS = 4;
 
 /** 엔진이 쓰는 경로 (엔진은 별도 프로세스라 electron app을 못 써서 메인 프로세스가 알려 준다) */
 export interface EnginePaths {
@@ -144,6 +152,10 @@ interface Tracked {
   adv: string;
   /** 장면 안에 장면: 다른 장면을 그대로 넣은 항목 (입력을 지우지 않는다) */
   ref?: boolean;
+  /** 가로/세로 모드: 같은 입력을 세로 화면에 넣은 항목 · 마지막 위치 · 보임 */
+  vitem?: OsnSceneItem | null;
+  vKey?: string;
+  vVisible?: boolean;
 }
 
 interface AudioEntry {
@@ -172,10 +184,33 @@ export function recordEncoderSettings(encoderId: string, quality: RecordOptions[
   return { rate_control: 'CQP', cqp: cq, qpi: cq, qpp: cq, qpb: cq, keyint_sec: 2 };
 }
 
+/** OBS 화면(캔버스) 설정: 기준 크기 → 송출 크기 */
+function videoInfo(base: { width: number; height: number }, width: number, height: number, fps: number) {
+  return {
+    fpsNum: fps,
+    fpsDen: 1,
+    baseWidth: base.width,
+    baseHeight: base.height,
+    outputWidth: width,
+    outputHeight: height,
+    outputFormat: 2, // NV12
+    colorspace: 2, // 709
+    range: 1, // Partial
+    scaleType: 3, // Bilinear
+    fpsType: 2, // Fractional
+  };
+}
+
 export class ObsEngine {
   private osn: Osn = null;
   private status: EngineStatus = { state: 'starting' };
   private video: OsnVideo | null = null;
+  /** 가로/세로 모드의 세로 화면 (videoConfig.vertical이 있을 때만) */
+  private vvideo: OsnVideo | null = null;
+  /** 함께 송출: 대상 id → 출력 */
+  private extra = new Map<string, { out: OsnOutput; state: OutputState }>();
+  /** 세로 화면이 만들어지기 전에 온 세로 미리보기 요청 (만들어지면 연다) */
+  private pendingVertical: { handle: Buffer; rect: DisplayRect; dark: boolean } | null = null;
   private videoConfig: VideoConfig = { width: 1280, height: 720, fps: 30 };
   private transition: OsnSource | null = null;
   /** 지금 전환 종류·설정 (바뀌면 다시 만든다) · 시작할 때 넘길 시간 */
@@ -273,25 +308,64 @@ export class ObsEngine {
   private applyVideo() {
     if (!this.video) return;
     const { width, height, fps } = this.videoConfig;
-    this.video.video = {
-      fpsNum: fps,
-      fpsDen: 1,
-      baseWidth: CANVAS.width,
-      baseHeight: CANVAS.height,
-      outputWidth: width,
-      outputHeight: height,
-      outputFormat: 2, // NV12
-      colorspace: 2, // 709
-      range: 1, // Partial
-      scaleType: 3, // Bilinear
-      fpsType: 2, // Fractional
-    };
+    this.video.video = videoInfo(CANVAS, width, height, fps);
+    this.applyVertical();
+  }
+
+  /** 세로 화면 만들기·크기 바꾸기·없애기 */
+  private applyVertical() {
+    const v = this.videoConfig.vertical;
+    if (!v) {
+      if (this.vvideo) this.dropVertical();
+      return;
+    }
+    const created = !this.vvideo;
+    if (!this.vvideo) {
+      this.vvideo = this.osn.VideoFactory.create() as OsnVideo;
+      // 화면이 둘이 됐으니 가로 항목은 가로 화면에만 그리게 한다
+      for (const entry of this.scenes.values()) for (const t of entry.items.values()) this.setCanvas(t.item, this.video);
+    }
+    this.vvideo.video = videoInfo(VCANVAS, v.width, v.height, this.videoConfig.fps);
+    if (created && this.lastSnapshot && this.ready()) this.sync(this.lastSnapshot);
+    const p = this.pendingVertical;
+    if (created && p) this.showDisplay(p.handle, 'vertical', p.rect, p.dark);
+  }
+
+  private dropVertical() {
+    for (const entry of this.scenes.values())
+      for (const t of entry.items.values())
+        if (t.vitem) {
+          try {
+            t.vitem.remove();
+          } catch {
+            /* 이미 없음 */
+          }
+          t.vitem = null;
+          t.vKey = '';
+          entry.order = '';
+        }
+    this.hideDisplay('vertical');
+    try {
+      this.vvideo?.destroy();
+    } catch {
+      /* 이미 없음 */
+    }
+    this.vvideo = null;
+  }
+
+  private setCanvas(item: OsnSceneItem, video: OsnVideo | null) {
+    if (!video) return;
+    try {
+      item.video = video;
+    } catch (e) {
+      console.warn('[engine] 항목 화면 지정 실패', e);
+    }
   }
 
   /** 송출 해상도·fps 바꾸기 (방송·녹화 중에는 다음에 끝난 뒤 적용) */
   setVideo(v: VideoConfig) {
     this.videoConfig = v;
-    if (this.ready() && this.streamState === 'off' && this.recordingState === 'off') this.applyVideo();
+    if (this.ready()) this.applyVideoIfIdle();
   }
 
   private setupAudio() {
@@ -528,6 +602,7 @@ export class ObsEngine {
       if (!t && nested) {
         const input = this.scenes.get(nested)!.scene.source;
         const item = entry.scene.add(input);
+        if (this.vvideo) this.setCanvas(item, this.video);
         item.boundsAlignment = 0;
         t = { input, item, settingsKey, type: plan.type, transformKey: '', visible: true, filters: newFilterSet(), crop: null, cropKey: '', overlay: false, volume: 1, fader: null, adv: '', ref: true };
         entry.items.set(src.id, t);
@@ -545,6 +620,7 @@ export class ObsEngine {
           }
         // 캔버스가 하나라 지정하지 않는다 (지정하려면 transform도 함께 줘야 함)
         const item = entry.scene.add(input);
+        if (this.vvideo) this.setCanvas(item, this.video);
         item.boundsAlignment = 0;
         t = { input, item, settingsKey, type: plan.type, transformKey: '', visible: true, filters: newFilterSet(), crop: null, cropKey: '', overlay: plan.type === 'browser_source' && plan.fit === 'exact', volume: 1, fader: null, adv: '' };
         entry.items.set(src.id, t);
@@ -565,11 +641,13 @@ export class ObsEngine {
         t.item.position = tr.position;
         t.transformKey = transformKey;
       }
+      this.syncVertical(entry, t, src, plan);
       t.crop = hasCrop(src.xf?.crop) ? clampCrop(src.xf?.crop) : null;
       this.applyCrop(t);
-      if (t.visible !== src.visible) {
-        t.item.visible = src.visible;
-        t.visible = src.visible;
+      const hv = horizontalVisible(src);
+      if (t.visible !== hv) {
+        t.item.visible = hv;
+        t.visible = hv;
       }
       const sel = src.id === selected;
       if (t.item.selected !== sel) t.item.selected = sel;
@@ -585,8 +663,54 @@ export class ObsEngine {
     // 순서가 바뀌었으면 아래부터 차례로 맨 위로 올려 다시 쌓는다
     const order = sources.map((s) => s.id).join(',');
     if (order !== entry.order) {
-      for (const src of [...sources].reverse()) entry.items.get(src.id)?.item.moveTop();
+      for (const src of [...sources].reverse()) {
+        const t = entry.items.get(src.id);
+        t?.item.moveTop();
+        t?.vitem?.moveTop();
+      }
       entry.order = order;
+    }
+  }
+
+  /** 가로/세로 모드: 같은 입력을 세로 화면에도 넣고 위치·보임을 맞춘다 (세로 화면이 없거나 넣지 않을 소스면 뺀다) */
+  private syncVertical(entry: { scene: OsnScene; order: string }, t: Tracked, src: EngineSource, plan: ReturnType<typeof planInput>) {
+    const tr = this.vvideo ? planVertical(src, plan) : null;
+    if (!tr) {
+      if (t.vitem) {
+        try {
+          t.vitem.remove();
+        } catch {
+          /* 이미 없음 */
+        }
+        t.vitem = null;
+        t.vKey = '';
+        entry.order = '';
+      }
+      return;
+    }
+    if (!t.vitem) {
+      t.vitem = entry.scene.add(t.input);
+      this.setCanvas(t.vitem, this.vvideo);
+      t.vitem.boundsAlignment = 0;
+      t.vKey = '';
+      t.vVisible = true;
+      t.cropKey = ''; // 자르기를 세로 항목에도
+      entry.order = '';
+    }
+    const key = JSON.stringify(tr);
+    if (t.vKey !== key) {
+      const it = t.vitem;
+      it.alignment = tr.alignment;
+      it.boundsType = tr.boundsType;
+      if (tr.boundsType) it.bounds = tr.bounds;
+      it.scale = tr.scale;
+      it.rotation = tr.rotation;
+      it.position = tr.position;
+      t.vKey = key;
+    }
+    if (t.vVisible !== src.visible) {
+      t.vitem.visible = src.visible;
+      t.vVisible = src.visible;
     }
   }
 
@@ -600,7 +724,9 @@ export class ObsEngine {
     if (key === t.cropKey) return;
     if (t.crop && (!w || !h)) return; // 크기를 알 때까지 기다림
     try {
-      t.item.crop = t.crop ? cropPixels(t.crop, w, h) : { left: 0, top: 0, right: 0, bottom: 0 };
+      const c = t.crop ? cropPixels(t.crop, w, h) : { left: 0, top: 0, right: 0, bottom: 0 };
+      t.item.crop = c;
+      if (t.vitem) t.vitem.crop = c;
       t.cropKey = key;
     } catch (e) {
       console.warn('[engine] 자르기 실패', e);
@@ -677,6 +803,8 @@ export class ObsEngine {
         t.fader.destroy();
         t.fader = null;
       }
+      t.vitem?.remove();
+      t.vitem = null;
       t.item.remove();
       if (t.ref) return; // 넣어 둔 장면 자체는 지우지 않는다
       t.input.remove();
@@ -707,41 +835,117 @@ export class ObsEngine {
 
   startStream(opts: StreamStart): { ok: true } | { ok: false; error: string } {
     if (!this.ready() || !this.video) return { ok: false, error: '방송 엔진이 준비되지 않았어요.' };
-    if (this.streamState !== 'off') return { ok: false, error: '이미 방송 중이에요.' };
-    const osn = this.osn;
+    if (this.streamState !== 'off' || this.extra.size) return { ok: false, error: '이미 방송 중이에요.' };
     try {
       this.applyVideoIfIdle();
-      const stream: OsnOutput = osn.SimpleStreamingFactory.create();
-      const encoderId = pickEncoder(opts.encoder, this.status.state === 'ready' ? this.status.encoders : []);
-      stream.videoEncoder = osn.VideoEncoderFactory.create(encoderId, 'toona-stream-video', { rate_control: 'CBR', bitrate: opts.bitrate, keyint_sec: 2, bf: 0 });
-      const aac = osn.AudioEncoderFactory.create('ffmpeg_aac', 'toona-stream-audio');
-      aac.bitrate = 160;
-      stream.audioEncoder = aac;
-      stream.service = osn.ServiceFactory.create('rtmp_custom', SERVICE_NAME, { server: opts.server, key: opts.key, use_auth: false });
-      stream.enforceServiceBitrate = false;
-      stream.video = this.video;
-      stream.delay = osn.DelayFactory.create();
-      const reconnect = osn.ReconnectFactory.create();
-      reconnect.enabled = true;
-      reconnect.retryDelay = 5;
-      reconnect.maxRetries = 20;
-      stream.reconnect = reconnect;
-      const network = osn.NetworkFactory.create();
-      network.enableDynamicBitrate = true;
-      stream.network = network;
+      const stream = this.makeStream(opts, this.video, 'main');
       stream.signalHandler = (s) => this.onStreamSignal(s);
       this.stream = stream;
       this.setStream('starting');
       stream.start();
-      return { ok: true };
     } catch (e) {
       this.releaseStream();
       this.setStream('off', e instanceof Error ? e.message : String(e));
       return { ok: false, error: e instanceof Error ? e.message : String(e) };
     }
+    // 함께 송출: 하나가 실패해도 나머지는 계속 (대상마다 상태를 따로 알린다)
+    const seen = new Set<string>();
+    for (const t of (opts.targets ?? []).slice(0, MAX_TARGETS)) {
+      if (!t || typeof t.id !== 'string' || seen.has(t.id)) continue;
+      seen.add(t.id);
+      this.startTarget(t, opts);
+    }
+    return { ok: true };
+  }
+
+  /** 송출 출력 하나 만들기 (아직 시작 전). tag는 OBS 객체 이름을 겹치지 않게 */
+  private makeStream(o: { server: string; key: string; encoder: StreamStart['encoder']; bitrate: number }, video: OsnVideo, tag: string): OsnOutput {
+    const osn = this.osn;
+    const stream: OsnOutput = osn.SimpleStreamingFactory.create();
+    const encoderId = pickEncoder(o.encoder, this.status.state === 'ready' ? this.status.encoders : []);
+    stream.videoEncoder = osn.VideoEncoderFactory.create(encoderId, `toona-stream-video-${tag}`, { rate_control: 'CBR', bitrate: o.bitrate, keyint_sec: 2, bf: 0 });
+    const aac = osn.AudioEncoderFactory.create('ffmpeg_aac', `toona-stream-audio-${tag}`);
+    aac.bitrate = 160;
+    stream.audioEncoder = aac;
+    stream.service = osn.ServiceFactory.create('rtmp_custom', `${SERVICE_NAME}-${tag}`, { server: o.server, key: o.key, use_auth: false });
+    stream.enforceServiceBitrate = false;
+    stream.video = video;
+    stream.delay = osn.DelayFactory.create();
+    const reconnect = osn.ReconnectFactory.create();
+    reconnect.enabled = true;
+    reconnect.retryDelay = 5;
+    reconnect.maxRetries = 20;
+    stream.reconnect = reconnect;
+    const network = osn.NetworkFactory.create();
+    network.enableDynamicBitrate = true;
+    stream.network = network;
+    return stream;
+  }
+
+  private startTarget(t: StreamTargetStart, opts: StreamStart) {
+    const video = t.canvas === 'vertical' ? this.vvideo : this.video;
+    if (!video) return this.emit({ type: 'target', id: t.id, state: 'off', error: '세로 화면이 없어요. 위쪽 메뉴에서 [가로/세로 모드]를 켜 주세요.' });
+    if (!t.server || !t.key) return this.emit({ type: 'target', id: t.id, state: 'off', error: '서버 주소나 스트림 키가 비어 있어요.' });
+    let out: OsnOutput | null = null;
+    try {
+      out = this.makeStream({ server: t.server, key: t.key, encoder: opts.encoder, bitrate: opts.bitrate }, video, `t${this.extra.size + 1}`);
+      out.signalHandler = (s) => this.onTargetSignal(t.id, s);
+      this.extra.set(t.id, { out, state: 'starting' });
+      this.emit({ type: 'target', id: t.id, state: 'starting' });
+      out.start();
+    } catch (e) {
+      this.extra.delete(t.id);
+      if (out) this.releaseOutput(out);
+      this.emit({ type: 'target', id: t.id, state: 'off', error: e instanceof Error ? e.message : String(e) });
+    }
+  }
+
+  private onTargetSignal(id: string, s: { type: string; signal: string; code: number; error: string }) {
+    const x = this.extra.get(id);
+    if (!x) return;
+    const set = (state: OutputState, error?: string) => {
+      x.state = state;
+      this.emit({ type: 'target', id, state, error });
+    };
+    switch (s.signal) {
+      case 'start':
+      case 'activate':
+      case 'reconnect_success':
+        set('live');
+        break;
+      case 'reconnect':
+        set('reconnecting');
+        break;
+      case 'stop':
+        set('off', s.code ? outputErrorText(s.code, s.error) : undefined);
+        break;
+      case 'deactivate':
+        this.extra.delete(id);
+        this.releaseOutput(x.out);
+        if (x.state !== 'off') set('off');
+        this.applyVideoIfIdle();
+        break;
+    }
+  }
+
+  /** 함께 송출 대상 모두 멈추기 */
+  private stopTargets() {
+    for (const [id, x] of this.extra) {
+      if (x.state === 'off' || x.state === 'stopping') continue;
+      x.state = 'stopping';
+      this.emit({ type: 'target', id, state: 'stopping' });
+      try {
+        x.out.stop();
+      } catch {
+        this.extra.delete(id);
+        this.releaseOutput(x.out);
+        this.emit({ type: 'target', id, state: 'off' });
+      }
+    }
   }
 
   stopStream() {
+    this.stopTargets();
     if (!this.stream || this.streamState === 'off') return;
     this.setStream('stopping');
     try {
@@ -768,6 +972,8 @@ export class ObsEngine {
       case 'deactivate':
         this.releaseStream();
         if (this.streamState !== 'off') this.setStream('off');
+        // 기본 송출이 끝나면(실패 포함) 함께 송출도 끝낸다
+        this.stopTargets();
         this.applyVideoIfIdle();
         break;
     }
@@ -781,7 +987,10 @@ export class ObsEngine {
   private releaseStream() {
     const s = this.stream;
     this.stream = null;
-    if (!s) return;
+    if (s) this.releaseOutput(s);
+  }
+
+  private releaseOutput(s: OsnOutput) {
     try {
       const v = s.videoEncoder;
       const a = s.audioEncoder;
@@ -957,7 +1166,7 @@ export class ObsEngine {
   }
 
   private applyVideoIfIdle() {
-    if (this.streamState === 'off' && this.recordingState === 'off' && this.replayState === 'off' && !this.stream && !this.recording && !this.replay) this.applyVideo();
+    if (this.streamState === 'off' && this.recordingState === 'off' && this.replayState === 'off' && !this.stream && !this.recording && !this.replay && !this.extra.size) this.applyVideo();
   }
 
   // ---------------------------------------------------------------- 리플레이 버퍼 (방금 장면 저장)
@@ -1131,14 +1340,25 @@ export class ObsEngine {
   // ---------------------------------------------------------------- 미리보기 (OBS 화면을 창 위에 겹친다)
 
   /**
-   * name: 'main'(방송 화면) | 'edit'(스튜디오 모드의 편집 장면) | 'proj-N'(프로젝터 창: scene이 있으면 그 장면, 없으면 방송 화면)
+   * name: 'main'(방송 화면) | 'edit'(스튜디오 모드의 편집 장면) | 'vertical'(세로 화면) | 'proj-N'(프로젝터 창: scene이 있으면 그 장면, 없으면 방송 화면)
    */
   showDisplay(handle: Buffer, name: string, rect: DisplayRect, dark: boolean, scene?: string) {
     if (!this.ready()) return;
     const n = this.osn.NodeObs;
     const projector = name.startsWith('proj-');
     try {
-      if (!this.displays.has(name)) {
+      if (!this.displays.has(name) && name === 'vertical') {
+        // 가로/세로 모드의 세로 화면
+        if (!this.vvideo) {
+          this.pendingVertical = { handle, rect, dark };
+          return;
+        }
+        this.pendingVertical = null;
+        n.OBS_content_createDisplay(handle, name, 0, false, this.vvideo);
+        this.displays.set(name, { handle, rect, dark });
+        n.OBS_content_setShouldDrawUI(name, false);
+        n.OBS_content_setPaddingSize(name, 0);
+      } else if (!this.displays.has(name)) {
         const sceneId = name === 'edit' ? this.lastSnapshot?.editSceneId : projector ? scene : undefined;
         if (sceneId && this.scenes.has(sceneId)) {
           n.OBS_content_createSourcePreviewDisplay(handle, obsSceneName(sceneId), name, false, this.video);
@@ -1164,6 +1384,7 @@ export class ObsEngine {
   }
 
   hideDisplay(name: string) {
+    if (name === 'vertical') this.pendingVertical = null;
     if (!this.displays.has(name)) return;
     this.displays.delete(name);
     try {
@@ -1202,7 +1423,19 @@ export class ObsEngine {
     const t = this.scenes.get(sceneId)?.items.get(sourceId);
     if (!t) return null;
     const it = t.item;
-    return { type: t.type, position: it.position, rotation: it.rotation, scale: it.scale, crop: it.crop, alignment: it.alignment, size: { w: t.input.width, h: t.input.height }, volume: t.fader ? Number(t.fader.mul) : 1 };
+    const v = t.vitem;
+    return {
+      type: t.type,
+      position: it.position,
+      rotation: it.rotation,
+      scale: it.scale,
+      crop: it.crop,
+      alignment: it.alignment,
+      size: { w: t.input.width, h: t.input.height },
+      volume: t.fader ? Number(t.fader.mul) : 1,
+      visible: it.visible,
+      vertical: v ? { position: v.position, bounds: v.bounds, visible: v.visible } : null,
+    };
   }
 
   /** 시험용: 지금 전환 효과 (OBS 종류 id·설정·시간) */
@@ -1217,10 +1450,11 @@ export class ObsEngine {
   }
 
   /** 방송 화면 캡처 파일 (자동 시험·진단용). 만든 파일 경로 */
-  async screenshot(dir: string): Promise<string | null> {
-    if (!this.ready() || !this.video) return null;
+  async screenshot(dir: string, vertical = false): Promise<string | null> {
+    const video = vertical ? this.vvideo : this.video;
+    if (!this.ready() || !video) return null;
     try {
-      const r = await this.osn.NodeObs.OBS_content_takeScreenshot(this.video, dir, 'toona-%CCYY%MM%DD-%hh%mm%ss');
+      const r = await this.osn.NodeObs.OBS_content_takeScreenshot(video, dir, 'toona-%CCYY%MM%DD-%hh%mm%ss');
       return r?.path ?? null;
     } catch (e) {
       console.warn('[engine] 화면 캡처 실패', e);
@@ -1231,7 +1465,7 @@ export class ObsEngine {
   // ---------------------------------------------------------------- 끄기
 
   isBusy() {
-    return this.streamState !== 'off' || this.recordingState !== 'off' || this.replayState !== 'off';
+    return this.streamState !== 'off' || this.recordingState !== 'off' || this.replayState !== 'off' || this.extra.size > 0;
   }
 
   shutdown() {
@@ -1248,11 +1482,14 @@ export class ObsEngine {
       }
     };
     if (this.streamState !== 'off') step('송출 멈추기', () => this.stream?.stop(true));
+    if (this.extra.size) step('함께 송출 멈추기', () => this.extra.forEach((x) => x.out.stop(true)));
     if (this.recordingState !== 'off') step('녹화 멈추기', () => this.recording?.stop(true));
     if (this.replayState !== 'off') step('리플레이 버퍼 멈추기', () => this.replay?.rb.stop(true));
     if (this.vcamState !== 'off') step('가상 카메라 끄기', () => this.osn.NodeObs.OBS_service_stopVirtualCam());
     step('출력 정리', () => {
       this.releaseStream();
+      this.extra.forEach((x) => this.releaseOutput(x.out));
+      this.extra.clear();
       this.releaseRecording();
       this.releaseReplay();
     });
@@ -1269,7 +1506,10 @@ export class ObsEngine {
       }
       this.scenes.clear();
     });
-    step('화면 정리', () => this.video?.destroy());
+    step('화면 정리', () => {
+      this.vvideo?.destroy();
+      this.video?.destroy();
+    });
     step('알림 끊기', () => this.osn.NodeObs.OBS_service_removeCallback?.());
     step('엔진 연결 끊기', () => this.safeDisconnect());
     console.log('[engine] 끄기: 끝');

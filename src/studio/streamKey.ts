@@ -5,7 +5,8 @@
 import { api } from '../state/app';
 import { createStore } from '../state/store';
 import { desktop } from '../platform';
-import { studioStore } from './store';
+import { sid, studioStore } from './store';
+import { MAX_TARGETS, type StreamTarget } from './streamTargets';
 
 /** 이 PC에서 기억하기를 쓸 수 있는지 (설치형 + 암호화 가능) */
 export const streamKeyStore = createStore<{ available: boolean }>({ available: false });
@@ -21,6 +22,8 @@ export function initStreamKey() {
     streamKeyStore.set({ available: st.available });
     setKeySaved(st.saved);
   });
+  // 함께 송출 대상마다 기억해 둔 키가 있는지
+  for (const t of studioStore.get().stream.targets) void sk.status(t.id).then((st) => st.saved && patchTarget(t.id, { keySaved: true }));
 
   let timer: ReturnType<typeof setTimeout> | undefined;
   let lastKey = '';
@@ -56,6 +59,7 @@ export function setRememberKey(on: boolean) {
   if (!sk) return;
   if (!on) {
     void sk.clear().then(() => setKeySaved(false));
+    for (const t of s.stream.targets) if (t.keySaved) forgetTargetKey(t.id);
     return;
   }
   const key = s.stream.key.trim();
@@ -71,4 +75,59 @@ export function forgetStreamKey() {
   studioStore.set({ stream: { ...s.stream, key: '', keySaved: false } });
   void desktop?.streamKey.clear();
   api.toast('저장된 스트림 키를 지웠어요');
+}
+
+// ------------------------------------------------------------------ 함께 송출 대상
+
+/** 함께 송출 대상에 입력한 키 (대상 id → 키). 메모리에만 두고 저장하지 않는다 */
+export const targetKeys = createStore<Record<string, string>>({});
+
+const patchTarget = (id: string, patch: Partial<StreamTarget>) =>
+  studioStore.set((s) => ({ stream: { ...s.stream, targets: s.stream.targets.map((t) => (t.id === id ? { ...t, ...patch } : t)) } }));
+
+export function addTarget() {
+  const s = studioStore.get();
+  if (s.stream.targets.length >= MAX_TARGETS) return;
+  const t: StreamTarget = { id: sid('t'), name: '', server: '', canvas: s.dualOutput ? 'vertical' : 'horizontal', enabled: true, keySaved: false };
+  studioStore.set({ stream: { ...s.stream, targets: [...s.stream.targets, t] } });
+}
+
+export const updateTarget = (id: string, patch: Partial<Omit<StreamTarget, 'id' | 'keySaved'>>) => patchTarget(id, patch);
+
+/** 대상 지우기: 기억해 둔 키도 지운다 */
+export function removeTarget(id: string) {
+  studioStore.set((s) => ({ stream: { ...s.stream, targets: s.stream.targets.filter((t) => t.id !== id) } }));
+  targetKeys.set((k) => {
+    const next = { ...k };
+    delete next[id];
+    return next;
+  });
+  void desktop?.streamKey.clear(id);
+}
+
+const saveTimers = new Map<string, ReturnType<typeof setTimeout>>();
+/** 대상 키 입력: 기억하기가 켜져 있으면 잠시 멈췄을 때 암호화해 저장 */
+export function setTargetKey(id: string, key: string) {
+  targetKeys.set((k) => ({ ...k, [id]: key }));
+  const sk = desktop?.streamKey;
+  clearTimeout(saveTimers.get(id));
+  const k = key.trim();
+  if (!sk || !studioStore.get().stream.rememberKey || k.length < 8 || !streamKeyStore.get().available) return;
+  saveTimers.set(
+    id,
+    setTimeout(() => {
+      if ((targetKeys.get()[id] ?? '').trim() !== k || !studioStore.get().stream.rememberKey) return;
+      void sk.save(k, id).then((r) => {
+        if (r.ok) patchTarget(id, { keySaved: true });
+        else api.toast(r.error, 'error', 5000);
+      });
+    }, 800),
+  );
+}
+
+/** 대상에 기억해 둔 키 지우기 */
+export function forgetTargetKey(id: string) {
+  setTargetKey(id, '');
+  patchTarget(id, { keySaved: false });
+  void desktop?.streamKey.clear(id);
 }

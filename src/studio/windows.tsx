@@ -10,6 +10,8 @@ import { ChildWindow } from './Window';
 import { SearchBox, Showcase } from './widgets/Showcase';
 import { startStream, stopStream } from './agent';
 import { hasEngine, useDevices, useEngineNotice } from './engine';
+import { targetKeys, updateTarget } from './streamKey';
+import { planTargets, targetLabel } from './streamTargets';
 import { desktop } from '../platform';
 import { KIND_META, activeScene, addSource, bitrateRange, canNestScene, findSource, isWidget, openFilters, openSettings, resLabel, streamReady, studioStore, updateSource, type SourceKind, type StreamSettings } from './store';
 
@@ -244,7 +246,7 @@ function GoLive({ onClose }: { onClose: () => void }) {
       title="라이브 하기"
       onClose={onClose}
       width={640}
-      height={600}
+      height={680}
       footer={
         <>
           <span className="flex-1" />
@@ -297,18 +299,50 @@ function GoLive({ onClose }: { onClose: () => void }) {
                 바꾸기
               </SBtn>
             </dd>
-            {dual && (
-              <>
-                <dt className="text-text-secondary">세로 화면</dt>
-                <dd className="text-text font-num">{s.verticalResolution.replace('x', '×')} 같이 송출</dd>
-                <dd />
-              </>
-            )}
           </dl>
         </section>
+        <GoLiveTargets dual={dual} />
         {!ready && <p className="text-caption text-danger">방송 플랫폼의 스트림 키를 넣어야 방송을 시작할 수 있어요.</p>}
       </div>
     </ChildWindow>
+  );
+}
+
+/** 라이브 하기 창의 함께 송출 목록: 이번 방송에 같이 보낼 곳을 켜고 끈다 */
+function GoLiveTargets({ dual }: { dual: boolean }) {
+  const targets = useStore(studioStore, (x) => x.stream.targets);
+  const keys = useStore(targetKeys, (k) => k);
+  const vres = useStore(studioStore, (x) => x.stream.verticalResolution);
+  const { start, skipped } = planTargets(targets, keys, dual);
+  const hasVertical = start.some((t) => t.canvas === 'vertical');
+  return (
+    <section className="space-y-2">
+      <div className="flex items-center gap-2">
+        <h3 className="flex-1 text-body font-bold text-text">함께 송출</h3>
+        <SBtn size="sm" onClick={() => openSettings('stream')}>
+          {targets.length ? '설정' : '추가하기'}
+        </SBtn>
+      </div>
+      {targets.length === 0 ? (
+        <p className="text-caption text-text-tertiary">다른 플랫폼이나 세로 화면(쇼츠)도 같이 보내려면 설정 › 송출 › 함께 송출에 추가하세요.</p>
+      ) : (
+        <ul className="space-y-1.5">
+          {targets.map((t, i) => {
+            const name = targetLabel(t, i);
+            const why = skipped.find((x) => x.name === name)?.reason;
+            return (
+              <li key={t.id} className="flex items-center gap-3 text-body">
+                <Toggle size="sm" label={`${name} 함께 송출`} on={t.enabled} onChange={(enabled) => updateTarget(t.id, { enabled })} />
+                <span className="flex-1 min-w-0 truncate text-text">{name}</span>
+                <Tag tone="muted">{t.canvas === 'vertical' ? `세로 ${vres.replace('x', '×')}` : '가로'}</Tag>
+                {t.enabled && (why ? <span className="text-caption text-danger-text">{why}</span> : <Tag tone="success">보낼 준비됨</Tag>)}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {dual && !hasVertical && <p className="text-caption text-text-tertiary">가로/세로 모드가 켜져 있지만 세로 화면을 보낼 곳이 없어요. 함께 송출에 [세로] 대상을 추가하면 세로 방송도 같이 나가요.</p>}
+    </section>
   );
 }
 

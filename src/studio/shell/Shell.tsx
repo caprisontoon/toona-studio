@@ -1,7 +1,7 @@
 // 창 틀 (스트림랩스 데스크톱 1.22 배치):
 // 제목줄(심볼 · 프로그램 이름 · 버전 · 창 버튼) / 위쪽 메뉴(편집기 · 레이아웃 · 위젯 | 가로/세로 · 스튜디오 모드 · 설정 · 계정) /
 // 아래 상태 줄(성능 · 알림 문구 | 테스트 위젯 · 가상 카메라 · 리플레이 · 녹화 · 라이브 하기)
-import { Bell, Circle, Copy, Gauge, History, MonitorUp, Save, Webcam, LayoutGrid, MonitorSmartphone, Minus, Puzzle, Settings, Square, Video, X, Columns2, UserRound, FlaskConical } from 'lucide-react';
+import { Bell, Circle, Copy, Gauge, History, MonitorUp, Save, Webcam, LayoutGrid, MonitorSmartphone, Minus, Puzzle, Settings, Square, Video, X, Columns2, UserRound, FlaskConical, Radio } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import symbol64 from '../../assets/brand/toonation-symbol-64.png';
 import { APP_VERSION } from '../../state/data';
@@ -15,6 +15,7 @@ import { SBtn } from '../parts';
 import { activeScene, openSettings, setStudioMode, studioStore, type Page } from '../store';
 import { fireTest, TESTS } from '../testWidgets';
 import { ProjectorItems, useMonitors } from '../Projector';
+import { targetLabel } from '../streamTargets';
 
 export function TitleBar() {
   const [max, setMax] = useState(false);
@@ -171,6 +172,7 @@ export function StatusBar() {
           <span className="font-num text-text-secondary">{stats.kbps.toLocaleString()}kbps</span>
         </span>
       )}
+      {on && <TargetPill />}
       <span className="w-px h-5 bg-line" />
       <Bell size={15} className="shrink-0 text-text-tertiary" />
       <span className="min-w-0 flex-1 truncate text-caption">
@@ -256,3 +258,40 @@ export const hms = (ms: number) => {
 };
 
 export { stopStream };
+
+/** 상태 줄: 함께 송출 상태 (몇 곳 중 몇 곳이 나가는지, 누르면 대상마다) */
+function TargetPill() {
+  const status = useStore(studioStore, (s) => s.targetStatus);
+  const targets = useStore(studioStore, (s) => s.stream.targets);
+  const ref = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const ids = Object.keys(status);
+  if (!ids.length) return null;
+  const liveN = ids.filter((id) => status[id].state === 'live').length;
+  const bad = ids.some((id) => status[id].state === 'off' || status[id].state === 'reconnecting');
+  const label = (id: string) => {
+    const i = targets.findIndex((t) => t.id === id);
+    return i >= 0 ? targetLabel(targets[i], i) : '함께 송출';
+  };
+  const text = { live: '나가는 중', starting: '연결 중…', reconnecting: '다시 연결 중…', stopping: '끝내는 중…', off: '멈춤' } as const;
+  return (
+    <>
+      <button ref={ref} data-testid="target-pill" onClick={() => setOpen((v) => !v)} className={`h-7 px-2 rounded-control border flex items-center gap-1.5 text-caption font-semibold ${bad ? 'border-warning-line bg-warning-tint text-warning-text' : 'border-line-control text-text-secondary hover:bg-surface-raised'}`}>
+        <Radio size={13} /> 함께 송출 <span className="font-num">{liveN}/{ids.length}</span>
+      </button>
+      <Popover anchor={ref.current} open={open} onClose={() => setOpen(false)} side="top" align="left" className="w-72 p-3 space-y-1.5">
+        <div className="text-caption font-bold text-text-secondary">함께 송출</div>
+        {ids.map((id) => (
+          <div key={id} className="text-caption">
+            <div className="flex items-center gap-2">
+              <span className={`w-2 h-2 rounded-pill ${status[id].state === 'live' ? 'bg-success' : status[id].state === 'off' ? 'bg-danger' : 'bg-warning'}`} />
+              <span className="flex-1 min-w-0 truncate text-text">{label(id)}</span>
+              <span className="text-text-secondary">{text[status[id].state]}</span>
+            </div>
+            {status[id].error && <div className="pl-4 text-micro text-danger-text">{status[id].error}</div>}
+          </div>
+        ))}
+      </Popover>
+    </>
+  );
+}

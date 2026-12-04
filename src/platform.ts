@@ -106,9 +106,10 @@ export interface DesktopBridge {
   /** 방송 엔진 (OBS, electron/obsEngine.ts) */
   /** 스트림 키 기억하기 (윈도우 보안 저장소로 암호화). 저장된 키는 화면으로 돌려주지 않는다 */
   streamKey: {
-    status(): Promise<{ saved: boolean; available: boolean }>;
-    save(key: string): Promise<{ ok: true } | { ok: false; error: string }>;
-    clear(): Promise<void>;
+    /** id: 함께 송출 대상 (없으면 기본 송출) */
+    status(id?: string): Promise<{ saved: boolean; available: boolean }>;
+    save(key: string, id?: string): Promise<{ ok: true } | { ok: false; error: string }>;
+    clear(id?: string): Promise<void>;
   };
   engine: {
     status(): Promise<EngineStatus>;
@@ -130,7 +131,7 @@ export interface DesktopBridge {
     stopRecording(): void;
     devices(kind: DeviceKind): Promise<DeviceList>;
     /** OBS 미리보기를 이 자리에 (null이면 숨김) */
-    display(name: 'main' | 'edit', rect: DisplayRect | null, dark: boolean): void;
+    display(name: 'main' | 'edit' | 'vertical', rect: DisplayRect | null, dark: boolean): void;
     pickImage(): Promise<string | null>;
     pickMedia(): Promise<string | null>;
     showFile(file: string): void;

@@ -5,6 +5,7 @@ import { createStore } from '../state/store';
 import { makeFilter, type FilterType, type SourceFilter } from './filters';
 import { cleanTransform, type SourceTransform } from './transform';
 import { normalizeTransition, type TransitionSettings } from './transitions';
+import { normalizeTargets, type StreamTarget } from './streamTargets';
 import { nestedSceneId, normalizeRecord, sceneReaches, type MonitorMode, type RecordOptions } from './engineSpec';
 export { nestedSceneId, sceneReaches };
 
@@ -131,6 +132,8 @@ export interface StreamSettings {
   encoder: 'auto' | 'nvenc' | 'x264' | 'qsv' | 'amf';
   title: string;
   privacy: 'public' | 'unlisted' | 'private';
+  /** 함께 송출 (여러 플랫폼·세로 화면). streamTargets.ts */
+  targets: StreamTarget[];
 }
 
 export type LiveState = { state: 'off' } | { state: 'starting' } | { state: 'live'; since: number } | { state: 'stopping' };
@@ -248,6 +251,8 @@ export interface StudioState {
   /** 위젯 설정 (계정 단위: 같은 위젯 소스는 모두 같은 설정, 스트림랩스와 같다) */
   widgetSettings: Record<WidgetKind, WidgetOptions>;
   live: LiveState;
+  /** 함께 송출 대상마다 상태 (방송 중에만, 저장하지 않음) */
+  targetStatus: Record<string, { state: 'off' | 'starting' | 'live' | 'reconnecting' | 'stopping'; error?: string }>;
   recording: { since: number } | null;
   /** 녹화·리플레이 버퍼 설정 (설정 › 출력) */
   record: RecordSettings;
@@ -547,6 +552,7 @@ export const studioStore = createStore<StudioState>({
   bottomHeight: saved.bottomHeight ?? 240,
   widgetSettings: Object.fromEntries(Object.entries(DEFAULT_WIDGET_SETTINGS).map(([k, v]) => [k, { ...v, ...saved.widgetSettings?.[k as WidgetKind] }])) as Record<WidgetKind, WidgetOptions>,
   live: { state: 'off' },
+  targetStatus: {},
   recording: null,
   record: normalizeRecord(saved.record),
   hotkeys: saved.hotkeys && typeof saved.hotkeys === 'object' ? Object.fromEntries(Object.entries(saved.hotkeys).filter(([, v]) => typeof v === 'string')) : {},
@@ -573,6 +579,7 @@ export const studioStore = createStore<StudioState>({
     privacy: 'public',
     rememberKey: true,
     ...saved.stream,
+    targets: normalizeTargets(saved.stream?.targets),
     key: '',
     // 저장 여부는 켤 때 메인 프로세스에 물어본다 (src/studio/streamKey.ts)
     keySaved: false,

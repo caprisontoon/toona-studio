@@ -1,6 +1,6 @@
 // 설정 창 (스트림랩스 설정 창 배치: 왼쪽 메뉴 + 오른쪽 내용).
 // 투네이션 로그인은 리모컨처럼 여기 [투네이션 연동]에 있다.
-import { Download, ExternalLink, Lock, LogIn, LogOut, RefreshCw } from 'lucide-react';
+import { Download, ExternalLink, Lock, LogIn, LogOut, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { api, settingsStore } from '../../state/app';
 import { APP_VERSION } from '../../state/data';
@@ -18,7 +18,8 @@ import { CHANNEL_META, LAYOUTS, bitrateRange, setHotkey, setRecord, studioStore,
 import { ChannelDeviceSelect } from '../ChannelWindow';
 import { engineStore, hasEngine, setPreviewMode, useDevices, useEngineNotice } from '../engine';
 import { ENCODER_LABEL, pickEncoder } from '../engineSpec';
-import { canRememberKey, forgetStreamKey, setRememberKey, streamKeyStore } from '../streamKey';
+import { addTarget, canRememberKey, forgetStreamKey, forgetTargetKey, removeTarget, setRememberKey, setTargetKey, streamKeyStore, targetKeys, updateTarget } from '../streamKey';
+import { MAX_TARGETS, isRtmpUrl, targetLabel, type StreamTarget } from '../streamTargets';
 
 const TABS: { id: SettingsTab; label: string }[] = [
   { id: 'general', label: '일반' },
@@ -392,7 +393,77 @@ function Stream() {
           </button>
         )}
       </div>
+      <Targets />
       {engineNotice && <Note>{engineNotice}</Note>}
+    </div>
+  );
+}
+
+/** 함께 송출: 기본 송출과 같이 보낼 곳 (여러 플랫폼, 세로 화면) */
+function Targets() {
+  const targets = useStore(studioStore, (x) => x.stream.targets);
+  const dual = useStore(studioStore, (x) => x.dualOutput);
+  const live = useStore(studioStore, (x) => x.live.state !== 'off');
+  return (
+    <div className="pt-6">
+      <div className="flex items-center gap-2">
+        <div className="flex-1 min-w-0">
+          <div className="text-body font-bold text-text">함께 송출</div>
+          <div className="text-caption text-text-tertiary">위 방송과 같이 다른 플랫폼에도 보내요. 세로 화면은 [가로/세로 모드]의 세로 화면을 보내요 (쇼츠 · 세로 라이브).</div>
+        </div>
+        <SBtn size="sm" variant="secondary" disabled={live || targets.length >= MAX_TARGETS} onClick={addTarget}>
+          <Plus size={14} /> 추가
+        </SBtn>
+      </div>
+      {targets.length === 0 ? (
+        <div className="mt-3 rounded-control border border-dashed border-line-control px-3 py-4 text-caption text-text-tertiary text-center">함께 보낼 곳이 없어요. [추가]를 눌러 서버 주소와 스트림 키를 넣으세요 (최대 {MAX_TARGETS}곳).</div>
+      ) : (
+        <div className="mt-3 space-y-2">
+          {targets.map((t, i) => (
+            <TargetCard key={t.id} t={t} i={i} dual={dual} live={live} />
+          ))}
+        </div>
+      )}
+      {targets.length > 0 && <Note>함께 보내는 곳마다 영상을 따로 압축해요. 컴퓨터가 버거우면 끊긴 프레임이 늘 수 있어요 (상태 줄에서 확인). 녹화는 가로 화면만 해요.</Note>}
+    </div>
+  );
+}
+
+function TargetCard({ t, i, dual, live }: { t: StreamTarget; i: number; dual: boolean; live: boolean }) {
+  const key = useStore(targetKeys, (k) => k[t.id] ?? '');
+  const keyStoreOk = useStore(streamKeyStore, (x) => x.available);
+  const remember = useStore(studioStore, (x) => x.stream.rememberKey);
+  const label = targetLabel(t, i);
+  const badServer = t.server.trim() !== '' && !isRtmpUrl(t.server);
+  return (
+    <div data-testid="stream-target" className={`rounded-control border border-line bg-surface-raised p-3 space-y-2 ${t.enabled ? '' : 'opacity-60'}`}>
+      <div className="flex items-center gap-2">
+        <Toggle size="sm" label={`${label} 켜기`} on={t.enabled} disabled={live} onChange={(enabled) => updateTarget(t.id, { enabled })} />
+        <input aria-label={`함께 송출 ${i + 1} 이름`} disabled={live} className={`${inputCls} h-8 flex-1`} value={t.name} placeholder={`함께 송출 ${i + 1} (예: 다른 플랫폼, 세로 쇼츠)`} onChange={(e) => updateTarget(t.id, { name: e.target.value })} />
+        <Seg label={`${label} 화면`} value={t.canvas} options={[['horizontal', '가로'], ['vertical', '세로']]} onChange={(canvas) => updateTarget(t.id, { canvas })} />
+        <button aria-label={`${label} 지우기`} disabled={live} onClick={() => removeTarget(t.id)} className="w-8 h-8 rounded-control flex items-center justify-center text-text-tertiary hover:text-danger-text hover:bg-surface disabled:opacity-40">
+          <Trash2 size={14} />
+        </button>
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <input aria-label={`${label} 서버 주소`} disabled={live} className={`${inputCls} h-8 ${badServer ? 'border-danger' : ''}`} value={t.server} placeholder="rtmp://… (플랫폼 방송 설정에서 복사)" onChange={(e) => updateTarget(t.id, { server: e.target.value })} />
+        {t.keySaved && !key ? (
+          <div className={`${inputCls} h-8 flex items-center gap-2 text-text-secondary`}>
+            <Lock size={12} className="shrink-0" /> <span className="flex-1 truncate">기억해 둔 키를 써요</span>
+            <button disabled={live} onClick={() => forgetTargetKey(t.id)} className="text-micro font-semibold text-link disabled:opacity-40">
+              지우기
+            </button>
+          </div>
+        ) : (
+          <input aria-label={`${label} 스트림 키`} type="password" autoComplete="off" disabled={live} className={`${inputCls} h-8`} value={key} placeholder="스트림 키" onChange={(e) => setTargetKey(t.id, e.target.value)} />
+        )}
+      </div>
+      {(badServer || (t.canvas === 'vertical' && !dual)) && (
+        <div className="text-micro text-danger-text">{badServer ? '서버 주소는 rtmp:// 또는 rtmps://로 시작해야 해요.' : '세로 화면은 위쪽 메뉴의 [가로/세로 모드]를 켜야 보내요.'}</div>
+      )}
+      {!t.keySaved && key.trim().length >= 8 && (
+        <div className="text-micro text-text-tertiary">{canRememberKey && keyStoreOk && remember ? '이 키는 위의 [이 PC에 기억하기]를 따라 암호화해 기억해요.' : '이 키는 저장하지 않아요. 프로그램을 닫으면 지워져요.'}</div>
+      )}
     </div>
   );
 }
