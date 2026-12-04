@@ -169,3 +169,12 @@ describe('OBS 장면 가져오기', () => {
     expect(() => importObsCollection('x')).not.toThrow();
   });
 });
+
+describe('OBS 오디오 고급 값 옮기기', () => {
+  it('모니터링·싱크·트랙', async () => {
+    const { audioAdv } = await import('./obsImport');
+    expect(audioAdv({ monitoring_type: 1, sync: 250_000_000, mixers: 0b11 })).toEqual({ monitor: 'monitor', syncMs: 250, tracks: [2] });
+    expect(audioAdv({ monitoring_type: 2, sync: -100_000_000, mixers: 63 })).toEqual({ monitor: 'both', syncMs: -100 });
+    expect(audioAdv({})).toEqual({});
+  });
+});

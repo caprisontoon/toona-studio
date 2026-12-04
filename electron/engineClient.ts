@@ -228,7 +228,7 @@ export class EngineClient {
 
   /** 시험용: 오디오 채널 */
   audioReport() {
-    type R = Record<string, { channel: number; type: string; deviceId: string; deflection: number; muted: boolean }>;
+    type R = Record<string, { channel: number; type: string; deviceId: string; deflection: number; muted: boolean; monitoring: number; sync: { sec: number; nsec: number }; mixers: number }>;
     return this.call<R>('audioReport', []).catch(() => ({}) as R);
   }
 

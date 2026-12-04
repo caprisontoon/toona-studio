@@ -23,6 +23,11 @@ import {
   outputErrorText,
   pickEncoder,
   RECORD_QUALITY,
+  MONITOR_TYPE,
+  defaultMonitor,
+  mixerMask,
+  recordMask,
+  syncOffset,
   planInput,
   planTransform,
   type DeviceKind,
@@ -55,6 +60,8 @@ interface OsnInput extends OsnSource {
   readonly height: number;
   volume: number;
   monitoringType: number;
+  syncOffset: { sec: number; nsec: number };
+  audioMixers: number;
 }
 interface OsnSceneItem {
   readonly id: number;
@@ -130,6 +137,8 @@ interface Tracked {
   volume: number;
   /** 위젯 소리 크기 조절기 (위젯 화면만, 처음 바꿀 때 만든다) */
   fader: any;
+  /** 위젯 소리 모니터링·싱크·트랙 (위젯 화면만) */
+  adv: string;
 }
 
 interface AudioEntry {
@@ -141,12 +150,22 @@ interface AudioEntry {
   /** OBS 오디오 출력 칸 (1 = 데스크톱, 3 = 마이크, 추가 채널은 EXTRA_AUDIO_CHANNELS) */
   channel: number;
   type: string;
+  /** 마지막으로 적용한 모니터링·싱크·트랙 (바뀐 경우만 다시 적용) */
+  adv: string;
 }
 
 /** 추가 오디오 채널 종류 → OBS 입력 */
 const EXTRA_AUDIO_TYPES: Partial<Record<AudioChannel['kind'], string>> = { input: 'wasapi_input_capture', output: 'wasapi_output_capture', app: 'wasapi_process_output_capture' };
 /** 추가 오디오 채널이 쓰는 OBS 출력 칸 (0 = 장면 전환, 1 = 데스크톱, 3 = 마이크) */
 const EXTRA_AUDIO_CHANNELS = [2, 4, 5, 6, 7, 8];
+
+/** 트랙 나누기 녹화의 화질: 인코더마다 화질 고정 방식(CRF/CQP) 값 */
+export function recordEncoderSettings(encoderId: string, quality: RecordOptions['quality']): Settings {
+  const q = { high: 20, higher: 16, lossless: 0 }[quality] ?? 20;
+  if (encoderId === 'obs_x264') return { rate_control: 'CRF', crf: q, keyint_sec: 2, preset: 'veryfast' };
+  const cq = Math.max(1, q);
+  return { rate_control: 'CQP', cqp: cq, qpi: cq, qpp: cq, qpb: cq, keyint_sec: 2 };
+}
 
 export class ObsEngine {
   private osn: Osn = null;
@@ -328,7 +347,7 @@ export class ObsEngine {
     fader.attach(input);
     const volmeter = osn.VolmeterFactory.create(1);
     volmeter.attach(input);
-    const a: AudioEntry = { input, fader, volmeter, deviceId, filters: newFilterSet(), channel, type };
+    const a: AudioEntry = { input, fader, volmeter, deviceId, filters: newFilterSet(), channel, type, adv: '' };
     this.audio.set(id, a);
     return a;
   }
@@ -350,10 +369,32 @@ export class ObsEngine {
     }
   }
 
-  /** 믹서 맞추기: 볼륨·음소거·장치, 추가 채널 만들기/지우기, 위젯 소리 크기 */
+  /** 모니터링·싱크·트랙 적용 (바뀐 경우만). 돌려준 값을 adv로 기억한다 */
+  private applyAudioAdv(input: OsnInput, ch: EngineSnapshot['mixer'][number] | undefined, kind: AudioChannel['kind'], before: string) {
+    const mon = MONITOR_TYPE[ch?.monitor ?? defaultMonitor(kind)] ?? 0;
+    const sync = ch?.syncMs ?? 0;
+    const mask = mixerMask(ch?.tracks);
+    const key = `${mon}|${sync}|${mask}`;
+    if (key === before) return before;
+    try {
+      input.monitoringType = mon;
+      input.syncOffset = syncOffset(sync);
+      input.audioMixers = mask;
+    } catch (e) {
+      console.warn('[engine] 모니터링·싱크·트랙을 바꾸지 못했어요', e);
+    }
+    return key;
+  }
+
+  /** 트랙 나누기 녹화에 담을 트랙 (마지막 믹서 기준) */
+  private trackMask = 1;
+
+  /** 믹서 맞추기: 볼륨·음소거·장치·모니터링·싱크·트랙, 추가 채널 만들기/지우기, 위젯 소리 크기 */
   private syncMixer(mixer: EngineSnapshot['mixer']) {
     const wanted = new Set<string>(['desktop', 'mic']);
     let widgetVolume = 1;
+    const alert = mixer.find((c) => c.kind === 'alert');
+    this.trackMask = recordMask(mixer);
     for (const ch of mixer) {
       if (ch.kind === 'alert') {
         // 위젯 소리: 볼륨 막대(0~100)를 소리 크기 배율로 (제곱이 귀로 듣기에 자연스럽다)
@@ -387,6 +428,7 @@ export class ObsEngine {
       if (!a) continue;
       a.fader.deflection = Math.max(0, Math.min(1, ch.volume / 100));
       a.input.muted = ch.muted;
+      a.adv = this.applyAudioAdv(a.input, ch, ch.kind, a.adv);
       if (dev !== a.deviceId) {
         if (!dev) {
           this.releaseAudio(key); // 프로그램 고르기를 지웠다
@@ -400,7 +442,8 @@ export class ObsEngine {
     for (const id of [...this.audio.keys()]) if (!wanted.has(id)) this.releaseAudio(id);
     // 위젯·텍스트(위젯 화면 브라우저 소스) 소리 크기
     for (const entry of this.scenes.values())
-      for (const t of entry.items.values())
+      for (const t of entry.items.values()) {
+        if (t.overlay) t.adv = this.applyAudioAdv(t.input, alert, 'alert', t.adv);
         if (t.overlay && t.volume !== widgetVolume) {
           try {
             if (!t.fader) {
@@ -414,6 +457,7 @@ export class ObsEngine {
             t.volume = widgetVolume;
           }
         }
+      }
   }
 
   // ---------------------------------------------------------------- 장면·소스 맞추기
@@ -477,10 +521,17 @@ export class ObsEngine {
         const input: OsnInput = osn.InputFactory.create(plan.type, obsInputName(src.id), plan.settings);
         // 위젯 소리(TTS·영상 후원)는 방송에 섞고 스트리머도 듣게 한다
         if (plan.type === 'browser_source') input.monitoringType = 2;
+        // 장면 소스 소리(미디어·웹 페이지 등)는 1번 트랙(전체 소리)에만. 위젯 화면은 믹서의 위젯 소리 설정을 따른다
+        else
+          try {
+            input.audioMixers = 1;
+          } catch {
+            /* 소리가 없는 소스 */
+          }
         // 캔버스가 하나라 지정하지 않는다 (지정하려면 transform도 함께 줘야 함)
         const item = entry.scene.add(input);
         item.boundsAlignment = 0;
-        t = { input, item, settingsKey, type: plan.type, transformKey: '', visible: true, filters: newFilterSet(), crop: null, cropKey: '', overlay: plan.type === 'browser_source' && plan.fit === 'exact', volume: 1, fader: null };
+        t = { input, item, settingsKey, type: plan.type, transformKey: '', visible: true, filters: newFilterSet(), crop: null, cropKey: '', overlay: plan.type === 'browser_source' && plan.fit === 'exact', volume: 1, fader: null, adv: '' };
         entry.items.set(src.id, t);
         entry.order = '';
       } else if (t.settingsKey !== settingsKey) {
@@ -729,6 +780,9 @@ export class ObsEngine {
 
   // ---------------------------------------------------------------- 녹화
 
+  /** 지금 녹화가 트랙 나누기(고급 녹화)인지 */
+  private recordingAdvanced = false;
+
   /** 녹화 폴더: 정한 폴더가 없으면 내 동영상\투네이션 스튜디오 */
   private recordDir(opts: RecordOptions) {
     const dir = opts.folder && path.isAbsolute(opts.folder) ? opts.folder : this.paths.videosDir;
@@ -756,12 +810,49 @@ export class ObsEngine {
     return rec;
   }
 
+  /** 트랙 나누기 녹화: 고급 녹화 객체로 여러 오디오 트랙을 한 파일에 담는다 */
+  private makeTrackRecording(opts: RecordOptions): OsnOutput {
+    const osn = this.osn;
+    const mask = this.trackMask;
+    // 오디오 트랙(1~6) 준비: 이미 있으면 그대로 쓴다 (새로 만들면 다른 출력이 쓰는 트랙이 바뀐다)
+    for (let i = 1; i <= 6; i++) {
+      if (!(mask & (1 << (i - 1)))) continue;
+      let has = false;
+      try {
+        has = !!osn.AudioTrackFactory.getAtIndex(i);
+      } catch {
+        has = false;
+      }
+      if (!has) osn.AudioTrackFactory.setAtIndex(osn.AudioTrackFactory.create(160, `track${i}`), i);
+    }
+    const id = this.encoderId(opts.encoder);
+    const rec: OsnOutput = osn.AdvancedRecordingFactory.create();
+    rec.path = this.recordDir(opts);
+    rec.format = opts.format;
+    rec.video = this.video;
+    rec.videoEncoder = osn.VideoEncoderFactory.create(id, 'toona-rec-video', recordEncoderSettings(id, opts.quality));
+    rec.mixer = mask;
+    rec.useStreamEncoders = false;
+    rec.rescaling = false;
+    rec.overwrite = false;
+    rec.noSpace = false;
+    // 고급 녹화는 송출 객체를 같이 받는다 (시작하지 않음)
+    const str: OsnOutput = osn.AdvancedStreamingFactory.create();
+    str.videoEncoder = osn.VideoEncoderFactory.create(id, 'toona-rec-str-video', { rate_control: 'CBR', bitrate: 6000, keyint_sec: 2 });
+    str.audioTrack = 1;
+    str.video = this.video;
+    rec.streaming = str;
+    return rec;
+  }
+
   startRecording(opts: RecordOptions): { ok: true } | { ok: false; error: string } {
     if (!this.ready() || !this.video) return { ok: false, error: '방송 엔진이 준비되지 않았어요.' };
     if (this.recordingState !== 'off') return { ok: false, error: '이미 녹화 중이에요.' };
     try {
       this.applyVideoIfIdle();
-      const rec = this.makeRecording(opts, 'rec');
+      const tracks = opts.trackSplit && opts.format !== 'flv';
+      const rec = tracks ? this.makeTrackRecording(opts) : this.makeRecording(opts, 'rec');
+      this.recordingAdvanced = tracks;
       if (opts.splitMinutes > 0) {
         rec.enableFileSplit = true;
         rec.splitType = 0; // 시간마다
@@ -832,10 +923,17 @@ export class ObsEngine {
     if (!r) return;
     try {
       const v = r.videoEncoder;
-      const a = r.audioEncoder;
-      this.osn.SimpleRecordingFactory.destroy(r);
+      const a = this.recordingAdvanced ? null : r.audioEncoder;
+      const str = this.recordingAdvanced ? r.streaming : null;
+      if (this.recordingAdvanced) this.osn.AdvancedRecordingFactory.destroy(r);
+      else this.osn.SimpleRecordingFactory.destroy(r);
       v?.release?.();
       a?.release?.();
+      if (str) {
+        const sv = str.videoEncoder;
+        this.osn.AdvancedStreamingFactory.destroy(str);
+        sv?.release?.();
+      }
     } catch {
       /* 정리 실패는 무시 */
     }
@@ -1093,7 +1191,7 @@ export class ObsEngine {
 
   /** 시험용: 오디오 채널 (OBS 출력 칸·입력 종류·장치·볼륨 조절기) */
   audioReport() {
-    return Object.fromEntries([...this.audio].map(([id, a]) => [id, { channel: a.channel, type: a.type, deviceId: a.deviceId, deflection: Math.round(a.fader.deflection * 100) / 100, muted: a.input.muted }]));
+    return Object.fromEntries([...this.audio].map(([id, a]) => [id, { channel: a.channel, type: a.type, deviceId: a.deviceId, deflection: Math.round(a.fader.deflection * 100) / 100, muted: a.input.muted, monitoring: a.input.monitoringType, sync: a.input.syncOffset, mixers: a.input.audioMixers }]));
   }
 
   /** 방송 화면 캡처 파일 (자동 시험·진단용). 만든 파일 경로 */
@@ -1111,7 +1209,7 @@ export class ObsEngine {
   // ---------------------------------------------------------------- 끄기
 
   isBusy() {
-    return this.streamState !== 'off' || this.recordingState !== 'off';
+    return this.streamState !== 'off' || this.recordingState !== 'off' || this.replayState !== 'off';
   }
 
   shutdown() {

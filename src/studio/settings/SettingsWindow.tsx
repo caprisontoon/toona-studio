@@ -465,6 +465,9 @@ function RecordRows() {
       <Row label="파일 나누기" desc="긴 방송을 정해진 시간마다 새 파일로 나눠 저장해요. 0이면 나누지 않아요. (이 엔진 버전은 녹화 일시정지를 지원하지 않아 대신 파일 나누기를 넣었어요)">
         <NumBox label="파일 나누기" value={r.splitMinutes} unit="분" onChange={(splitMinutes) => setRecord({ splitMinutes })} />
       </Row>
+      <Row label="트랙 나누기" desc={r.format === 'flv' ? 'FLV 형식은 트랙을 하나만 담을 수 있어요. MP4·MKV·MOV를 골라 주세요.' : '1번 트랙(전체 소리)에 더해, 믹서 채널마다 ⚙ › 녹화 트랙에서 고른 2~6번 트랙을 따로 녹화해요. 편집할 때 마이크·게임 소리를 따로 다룰 수 있어요.'}>
+        <Toggle on={r.trackSplit} onChange={(trackSplit) => setRecord({ trackSplit })} label="트랙 나누기" />
+      </Row>
       <Row label="리플레이 버퍼 길이" desc="상태 줄의 리플레이 버튼을 켜 두면 방금 이만큼을 늘 기억했다가, [저장]하면 파일로 남겨요. (5~600초)">
         <NumBox label="리플레이 버퍼 길이" value={r.replaySeconds} unit="초" onChange={(replaySeconds) => setRecord({ replaySeconds })} />
       </Row>

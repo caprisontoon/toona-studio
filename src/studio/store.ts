@@ -5,7 +5,7 @@ import { createStore } from '../state/store';
 import { makeFilter, type FilterType, type SourceFilter } from './filters';
 import { cleanTransform, type SourceTransform } from './transform';
 import { normalizeTransition, type TransitionSettings } from './transitions';
-import { normalizeRecord, type RecordOptions } from './engineSpec';
+import { normalizeRecord, type MonitorMode, type RecordOptions } from './engineSpec';
 
 /**
  * 투네이션 위젯 (위젯 메뉴·소스 추가의 [위젯] 탭). 투네이션 크리에이터 페이지의 위젯 구성과 같다.
@@ -163,6 +163,12 @@ export interface AudioChannel {
   muted: boolean;
   /** 소리 필터 (잡음 제거·노이즈 게이트·컴프레서 등) */
   filters?: SourceFilter[];
+  /** 모니터링 (없으면 종류별 기본: 위젯 소리는 듣고 내보내기, 나머지는 끄기) */
+  monitor?: MonitorMode;
+  /** 싱크 맞추기: 이만큼(ms) 늦게 (음수면 빨리) */
+  syncMs?: number;
+  /** 녹화 트랙 나누기: 이 채널을 따로 담을 트랙 (2~6, 1번 전체 소리에는 늘 들어감) */
+  tracks?: number[];
 }
 
 /** 에이전트가 방금 바꾼 것: 미리보기 점선 */

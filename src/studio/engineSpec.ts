@@ -67,7 +67,7 @@ export interface EngineSnapshot {
   /** 편집 중인 장면 (스튜디오 모드일 때 왼쪽 미리보기) */
   editSceneId: string;
   selectedSourceId: string | null;
-  mixer: Pick<AudioChannel, 'id' | 'kind' | 'volume' | 'muted' | 'deviceId' | 'filters'>[];
+  mixer: Pick<AudioChannel, 'id' | 'kind' | 'volume' | 'muted' | 'deviceId' | 'filters' | 'monitor' | 'syncMs' | 'tracks'>[];
   /** 장면 전환 효과 (없으면 페이드 0.3초) */
   transition?: TransitionSettings;
 }
@@ -99,9 +99,11 @@ export interface RecordOptions {
   splitMinutes: number;
   /** 리플레이 버퍼: 저장할 길이(초) */
   replaySeconds: number;
+  /** 트랙 나누기: 1번 트랙(전체 소리) + 채널마다 고른 2~6번 트랙을 따로 녹화 (MP4·MKV·MOV) */
+  trackSplit: boolean;
 }
 
-export const DEFAULT_RECORD: Omit<RecordOptions, 'encoder'> = { format: 'mp4', quality: 'high', folder: '', splitMinutes: 0, replaySeconds: 30 };
+export const DEFAULT_RECORD: Omit<RecordOptions, 'encoder'> = { format: 'mp4', quality: 'high', folder: '', splitMinutes: 0, replaySeconds: 30, trackSplit: false };
 
 /** OSN ERecordingQuality: 0 Stream, 1 HighQuality, 2 HigherQuality, 3 Lossless */
 export const RECORD_QUALITY: Record<RecordOptions['quality'], number> = { high: 1, higher: 2, lossless: 3 };
@@ -115,7 +117,35 @@ export function normalizeRecord(v: Partial<RecordOptions> | undefined): Omit<Rec
     folder: typeof r.folder === 'string' ? r.folder : '',
     splitMinutes: Math.max(0, Math.min(240, Math.round(Number(r.splitMinutes) || 0))),
     replaySeconds: Math.max(5, Math.min(600, Math.round(Number(r.replaySeconds) || 30))),
+    trackSplit: r.trackSplit === true,
   };
+}
+
+// ------------------------------------------------------------------ 오디오 고급 (모니터링 · 싱크 · 트랙)
+
+/** 모니터링: off 끄기 / monitor 내 스피커로만 듣기(방송엔 안 나감) / both 듣고 방송에도 내보내기 */
+export type MonitorMode = 'off' | 'monitor' | 'both';
+/** OSN EMonitoringType */
+export const MONITOR_TYPE: Record<MonitorMode, number> = { off: 0, monitor: 1, both: 2 };
+/** 위젯 소리(TTS·영상 후원)는 스트리머도 듣도록 기본이 듣고 내보내기, 나머지는 끄기 */
+export const defaultMonitor = (kind: AudioChannel['kind']): MonitorMode => (kind === 'alert' ? 'both' : 'off');
+/** 싱크 맞추기 범위 (OBS와 같음, ms) */
+export const SYNC_MIN = -950;
+export const SYNC_MAX = 20000;
+export const clampSync = (ms: number) => Math.max(SYNC_MIN, Math.min(SYNC_MAX, Math.round(Number(ms) || 0)));
+/** ms → OBS 시간 값 (음수도 sec는 내림, nsec는 0 이상) */
+export function syncOffset(ms: number) {
+  const v = clampSync(ms);
+  const sec = Math.floor(v / 1000);
+  return { sec, nsec: (v - sec * 1000) * 1_000_000 };
+}
+/** 채널이 들어갈 녹화 트랙(OBS audioMixers 비트): 1번(전체 소리)은 늘 켜고, 고른 2~6번을 더한다 */
+export function mixerMask(tracks?: number[]) {
+  return (tracks ?? []).reduce((m, t) => (Number.isInteger(t) && t >= 2 && t <= 6 ? m | (1 << (t - 1)) : m), 1);
+}
+/** 트랙 나누기 녹화에 담을 트랙: 채널들이 쓰는 트랙을 모두 합친다 */
+export function recordMask(mixer: { tracks?: number[] }[]) {
+  return mixer.reduce((m, c) => m | mixerMask(c.tracks), 1);
 }
 
 /** 소스 속성 창의 장치·창·모니터 목록 */

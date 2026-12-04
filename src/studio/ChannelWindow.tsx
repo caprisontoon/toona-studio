@@ -1,12 +1,13 @@
-// 오디오 채널 설정 창 (믹서 채널 이름·⚙): 이름 · 장치(또는 프로그램) · 볼륨 · 음소거 · 필터 · 삭제.
+// 오디오 채널 설정 창 (믹서 채널 이름·⚙): 이름 · 장치(또는 프로그램) · 볼륨 · 음소거 · 고급(모니터링·싱크·녹화 트랙) · 필터 · 삭제.
 // 장치 고르기(ChannelDeviceSelect)는 설정 › 오디오에서도 같이 쓴다.
 import { SlidersHorizontal, Trash2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { useStore } from '../state/store';
 import { Toggle } from '../components/ui';
-import { RangeField, SBtn, inputCls } from './parts';
+import { RangeField, SBtn, Seg, inputCls } from './parts';
 import { ChildWindow } from './Window';
 import { useDevices } from './engine';
-import type { DeviceKind } from './engineSpec';
+import { SYNC_MAX, SYNC_MIN, clampSync, defaultMonitor, type DeviceKind, type MonitorMode } from './engineSpec';
 import { CHANNEL_META, openFilters, removeChannel, studioStore, updateChannel, type AudioChannel } from './store';
 
 /** 채널 종류 → 이 PC 장치 목록 종류 */
@@ -73,7 +74,7 @@ export function ChannelWindow({ id }: { id: string }) {
       title={`${c.name} 설정`}
       onClose={close}
       width={560}
-      height={520}
+      height={700}
       footer={
         <>
           {!fixed && (
@@ -118,7 +119,89 @@ export function ChannelWindow({ id }: { id: string }) {
           <span className="flex-1 text-body text-text">음소거</span>
           <Toggle on={c.muted} onChange={(v) => updateChannel(c.id, { muted: v })} label="음소거" />
         </div>
+        <AdvancedAudio c={c} />
       </div>
     </ChildWindow>
+  );
+}
+
+/** 고급 오디오: 모니터링 · 싱크 맞추기 · 녹화 트랙 */
+function AdvancedAudio({ c }: { c: AudioChannel }) {
+  const trackSplit = useStore(studioStore, (s) => s.record.trackSplit);
+  const monitor = c.monitor ?? defaultMonitor(c.kind);
+  const loop = monitor !== 'off' && (c.kind === 'desktop' || c.kind === 'output');
+  const tracks = c.tracks ?? [];
+  const toggleTrack = (t: number) => updateChannel(c.id, { tracks: tracks.includes(t) ? tracks.filter((x) => x !== t) : [...tracks, t].sort() });
+  return (
+    <div className="pt-3 mt-1 border-t border-line space-y-4">
+      <div className="text-caption font-bold text-text-secondary">고급</div>
+      <div>
+        <span className="block text-caption text-text-secondary mb-1">모니터링 (내 스피커·헤드셋으로 듣기)</span>
+        <Seg<MonitorMode>
+          label="모니터링"
+          value={monitor}
+          options={[
+            ['off', '끄기'],
+            ['monitor', '듣기만'],
+            ['both', '듣고 방송에도'],
+          ]}
+          onChange={(m) => updateChannel(c.id, { monitor: m })}
+        />
+        <span className="block mt-1 text-micro text-text-tertiary">듣기만: 나만 듣고 방송에는 안 나가요. 듣고 방송에도: 나도 듣고 시청자에게도 나가요.</span>
+        {loop && <span className="block mt-1 text-micro text-warning-text">스피커 소리를 다시 스피커로 들으면 소리가 겹치거나 울릴 수 있어요. 헤드셋을 쓸 때만 켜세요.</span>}
+      </div>
+      <div>
+        <span className="block text-caption text-text-secondary mb-1">싱크 맞추기</span>
+        <SyncBox value={c.syncMs ?? 0} onChange={(v) => updateChannel(c.id, { syncMs: v || undefined })} />
+        <span className="block mt-1 text-micro text-text-tertiary">
+          입 모양보다 소리가 빠르면 늦춰요(+). 캡처보드·블루투스처럼 소리가 늦게 오면 빨리(−). {SYNC_MIN}~{SYNC_MAX.toLocaleString()}ms
+        </span>
+      </div>
+      <div>
+        <span className="block text-caption text-text-secondary mb-1">녹화 트랙</span>
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="녹화 트랙">
+          <span className="h-8 px-3 rounded-control border border-brand bg-brand-tint text-caption font-semibold text-link flex items-center" title="1번 트랙에는 모든 소리가 늘 들어가요">1 전체</span>
+          {[2, 3, 4, 5, 6].map((t) => (
+            <button
+              key={t}
+              aria-pressed={tracks.includes(t)}
+              onClick={() => toggleTrack(t)}
+              className={`h-8 w-10 rounded-control border text-caption font-semibold ${tracks.includes(t) ? 'border-brand bg-brand text-white' : 'border-line-control text-text-secondary hover:bg-surface-raised'}`}
+            >
+              {t}
+            </button>
+          ))}
+        </div>
+        <span className="block mt-1 text-micro text-text-tertiary">
+          {trackSplit
+            ? '녹화 파일에 이 채널 소리를 고른 트랙에 따로 담아요. 편집할 때 마이크·게임 소리를 따로 다룰 수 있어요.'
+            : '설정 › 출력 › [트랙 나누기]를 켜면 녹화할 때 쓰여요.'}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function SyncBox({ value, onChange }: { value: number; onChange: (v: number) => void }) {
+  const [text, setText] = useState(String(value));
+  useEffect(() => setText(String(value)), [value]);
+  const commit = () => {
+    const v = clampSync(Number(text));
+    onChange(v);
+    setText(String(v));
+  };
+  return (
+    <span className="relative block w-40">
+      <input
+        aria-label="싱크 맞추기"
+        inputMode="numeric"
+        value={text}
+        onChange={(e) => setText(e.target.value.replace(/[^\d-]/g, ''))}
+        onBlur={commit}
+        onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+        className={`${inputCls} pr-10 font-num`}
+      />
+      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-caption text-text-tertiary">ms</span>
+    </span>
   );
 }

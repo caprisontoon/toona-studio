@@ -80,7 +80,7 @@ export function buildSnapshot(s: StudioState): EngineSnapshot {
     programSceneId: s.studioMode ? s.programSceneId : s.activeSceneId,
     editSceneId: s.activeSceneId,
     selectedSourceId: s.selectedSourceId,
-    mixer: s.mixer.map((c) => ({ id: c.id, kind: c.kind, volume: c.volume, muted: c.muted, deviceId: c.deviceId, filters: c.filters })),
+    mixer: s.mixer.map((c) => ({ id: c.id, kind: c.kind, volume: c.volume, muted: c.muted, deviceId: c.deviceId, filters: c.filters, monitor: c.monitor, syncMs: c.syncMs, tracks: c.tracks })),
     transition: s.transition,
   };
 }

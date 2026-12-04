@@ -4,6 +4,7 @@
 import { filterTypeFromObs, obsColorToHex, type SourceFilter } from './filters';
 import { cleanTransform, normRotation } from './transform';
 import { normalizeTransition, type Direction, type TransitionSettings } from './transitions';
+import { clampSync } from './engineSpec';
 import { KIND_META, sid, type AudioChannel, type ExtraChannelKind, type MediaKind, type Scene, type SourceKind, type StudioSource, type WidgetKind } from './store';
 
 type Json = Record<string, unknown>;
@@ -31,6 +32,22 @@ export interface ObsImportResult {
 }
 
 /** OBS 장면 컬렉션 파일인지 대강 확인 */
+/** OBS 오디오 고급 값 → 채널: monitoring_type(0·1·2) · sync(나노초) · mixers(트랙 비트, 기본 63 = 모든 트랙이면 옮기지 않음) */
+export function audioAdv(src: Json): Pick<AudioChannel, 'monitor' | 'syncMs' | 'tracks'> {
+  const out: Pick<AudioChannel, 'monitor' | 'syncMs' | 'tracks'> = {};
+  const mon = num(src.monitoring_type, 0);
+  if (mon === 1) out.monitor = 'monitor';
+  else if (mon === 2) out.monitor = 'both';
+  const ms = clampSync(num(src.sync, 0) / 1_000_000);
+  if (ms) out.syncMs = ms;
+  const mixers = num(src.mixers, 63);
+  if ((mixers & 63) !== 63) {
+    const tracks = [2, 3, 4, 5, 6].filter((t) => mixers & (1 << (t - 1)));
+    if (tracks.length) out.tracks = tracks;
+  }
+  return out;
+}
+
 export function isObsCollection(v: unknown): boolean {
   const o = obj(v);
   return Array.isArray(o.sources) && (Array.isArray(o.scene_order) || arr(o.sources).some((s) => obj(s).id === 'scene'));
@@ -304,6 +321,7 @@ export function importObsCollection(json: unknown, canvas: ObsCanvas = { width: 
       volume: mulToVolume(num(src.volume, 1)),
       muted: !!src.muted,
       ...(filters.length ? { filters } : {}),
+      ...audioAdv(src),
     });
   };
 
@@ -379,7 +397,7 @@ export function importObsCollection(json: unknown, canvas: ObsCanvas = { width: 
     const filters = convertFilters(src.filters, str(src.name), warn);
     stats.filters += filters.length;
     audioSeen.add(str(src.name));
-    return { volume: mulToVolume(num(src.volume, 1)), muted: !!src.muted, ...(dev && dev !== 'default' ? { deviceId: dev } : {}), ...(filters.length ? { filters } : {}) };
+    return { volume: mulToVolume(num(src.volume, 1)), muted: !!src.muted, ...(dev && dev !== 'default' ? { deviceId: dev } : {}), ...(filters.length ? { filters } : {}), ...audioAdv(src) };
   };
   audio.desktop = toBase(global('DesktopAudioDevice1'));
   audio.mic = toBase(global('AuxAudioDevice1'));

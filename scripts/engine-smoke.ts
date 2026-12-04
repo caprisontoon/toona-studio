@@ -170,10 +170,12 @@ app.whenReady().then(async () => {
     mixer: [
       { id: 'desktop', kind: 'desktop', volume: 60, muted: false },
       // 추가 채널: 다른 입력 장치(기본 장치), 프로그램 소리(아직 안 고름 → 만들지 않음), 위젯 소리 50%
-      { id: 'in2', kind: 'input', volume: 70, muted: false },
+      // 오디오 고급: 추가 입력은 200ms 빨리 + 3번 트랙
+      { id: 'in2', kind: 'input', volume: 70, muted: false, syncMs: -200, tracks: [3] },
       { id: 'app1', kind: 'app', volume: 70, muted: false },
       { id: 'wsnd', kind: 'alert', volume: 50, muted: false },
-      { id: 'mic', kind: 'mic', volume: 80, muted: true, filters: [{ id: 'ns', type: 'noiseSuppress', enabled: true, settings: {} }, { id: 'ng', type: 'noiseGate', enabled: true, settings: {} }, { id: 'cp', type: 'compressor', enabled: true, settings: {} }] },
+      // 마이크: 내 스피커로만 듣기 + 250ms 늦게 + 2번 트랙
+      { id: 'mic', kind: 'mic', volume: 80, muted: true, monitor: 'monitor', syncMs: 250, tracks: [2], filters: [{ id: 'ns', type: 'noiseSuppress', enabled: true, settings: {} }, { id: 'ng', type: 'noiseGate', enabled: true, settings: {} }, { id: 'cp', type: 'compressor', enabled: true, settings: {} }] },
     ],
   };
   engine.sync(snap);
@@ -197,6 +199,10 @@ app.whenReady().then(async () => {
   log('오디오', ar);
   check(ar.in2?.type === 'wasapi_input_capture' && ar.in2.channel === 2 && ar.in2.deviceId === 'default', '추가 입력 장치 채널 (OBS 출력 칸 2)');
   check(!ar.app1, '프로그램을 안 고른 프로그램 소리는 만들지 않음');
+  const sec = (t?: { sec: number; nsec: number }) => (t ? t.sec * 1000 + t.nsec / 1e6 : NaN);
+  check(ar.mic?.monitoring === 1 && sec(ar.mic.sync) === 250 && ar.mic.mixers === 0b11, `마이크 모니터링·싱크·트랙 ${JSON.stringify(ar.mic)}`);
+  check(ar.in2?.monitoring === 0 && sec(ar.in2.sync) === -200 && ar.in2.mixers === 0b101, `입력 장치 싱크(-200ms)·트랙 ${JSON.stringify(ar.in2)}`);
+  check(ar.desktop?.monitoring === 0 && sec(ar.desktop.sync) === 0 && ar.desktop.mixers === 1, `데스크톱 소리 기본값 ${JSON.stringify(ar.desktop)}`);
   const g = await engine.itemReport('smoke', 'g1');
   check(!!g && Math.abs(g.volume - 0.25) < 0.01, `위젯 소리 크기 ${g?.volume}`);
   log('프로그램 소리 목록', (await engine.listDevices('audio_app')).items.slice(0, 5));
@@ -271,7 +277,7 @@ app.whenReady().then(async () => {
   for (const k of ['display', 'webcam', 'window', 'audio_in', 'audio_out'] as const) log('장치', k, (await engine.listDevices(k)).items.slice(0, 5));
 
   // 녹화 5초
-  const recOpts = { encoder: 'x264' as const, format: 'mp4' as const, quality: 'high' as const, folder: out, splitMinutes: 0, replaySeconds: 10 };
+  const recOpts = { encoder: 'x264' as const, format: 'mp4' as const, quality: 'high' as const, folder: out, splitMinutes: 0, replaySeconds: 10, trackSplit: false };
   const r = await engine.startRecording(recOpts);
   check(r.ok, `녹화 시작 ${JSON.stringify(r)}`);
   const live = await waitFor((e) => e.type === 'recording' && (e.state === 'live' || e.state === 'off'), 15_000);
@@ -283,6 +289,18 @@ app.whenReady().then(async () => {
   const size = file && fs.existsSync(file) ? fs.statSync(file).size : 0;
   check(size > 20_000, `녹화 파일 ${file} (${size} bytes)`);
   if (file && size && path.dirname(file) !== out) fs.copyFileSync(file, path.join(out, 'recording.mp4'));
+
+  // 트랙 나누기 녹화 (MKV, 트랙 1·2·3): 고급 녹화로 파일이 생겨야 한다
+  const tr = await engine.startRecording({ ...recOpts, format: 'mkv', trackSplit: true });
+  check(tr.ok, `트랙 나누기 녹화 시작 ${JSON.stringify(tr)}`);
+  const trLive = await waitFor((e) => e.type === 'recording' && (e.state === 'live' || e.state === 'off'), 15_000);
+  check(!!trLive && trLive.type === 'recording' && trLive.state === 'live', `트랙 나누기 녹화 시작 신호 ${JSON.stringify(trLive)}`);
+  await sleep(4000);
+  engine.stopRecording();
+  const trDone = await waitFor((e) => e.type === 'recording' && e.state === 'off', 20_000);
+  const tfile = trDone && trDone.type === 'recording' ? trDone.file : undefined;
+  const tsize = tfile && fs.existsSync(tfile) ? fs.statSync(tfile).size : 0;
+  check(tsize > 20_000, `트랙 나누기 녹화 파일 ${tfile} (${tsize} bytes) ${trDone && trDone.type === 'recording' && trDone.error ? trDone.error : ''}`);
 
   // 리플레이 버퍼: 켜고 6초 뒤 저장 → 파일이 생겨야 한다
   const rb = await engine.startReplay(recOpts);
