@@ -86,6 +86,7 @@ contextBridge.exposeInMainWorld('toona', {
     startReplay: (opts: unknown) => ipcRenderer.invoke('engine:startReplay', opts),
     stopReplay: () => ipcRenderer.send('engine:stopReplay'),
     saveReplay: () => ipcRenderer.invoke('engine:saveReplay'),
+    optimize: (req: unknown) => ipcRenderer.invoke('engine:optimize', req),
     startVirtualCam: () => ipcRenderer.invoke('engine:startVirtualCam'),
     stopVirtualCam: () => ipcRenderer.send('engine:stopVirtualCam'),
     pickFolder: () => ipcRenderer.invoke('engine:pickFolder'),

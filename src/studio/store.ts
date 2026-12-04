@@ -6,7 +6,7 @@ import { makeFilter, type FilterType, type SourceFilter } from './filters';
 import { cleanTransform, type SourceTransform } from './transform';
 import { normalizeTransition, type TransitionSettings } from './transitions';
 import { normalizeTargets, type StreamTarget } from './streamTargets';
-import { nestedSceneId, normalizeRecord, sceneReaches, type MonitorMode, type RecordOptions } from './engineSpec';
+import { bitrateRangeFor, nestedSceneId, normalizeRecord, sceneReaches, type MonitorMode, type RecordOptions } from './engineSpec';
 export { nestedSceneId, sceneReaches };
 
 /**
@@ -286,6 +286,9 @@ export interface StudioState {
   /** 장면 전환 효과 창 */
   transitionOpen: boolean;
   goLiveOpen: boolean;
+  /** 통계 창 · 자동 최적화 창 */
+  statsOpen: boolean;
+  optimizeOpen: boolean;
   /** 소스 오른쪽 클릭 메뉴 (화면 좌표) */
   contextMenu: { x: number; y: number; sourceId: string } | null;
   /** 소스 목록에서 이름 바꾸는 중인 소스 */
@@ -594,6 +597,8 @@ export const studioStore = createStore<StudioState>({
   transition: normalizeTransition(saved.transition),
   transitionOpen: false,
   goLiveOpen: false,
+  statsOpen: false,
+  optimizeOpen: false,
   contextMenu: null,
   renamingSourceId: null,
   confirmDeleteId: null,
@@ -995,8 +1000,7 @@ export const streamReady = (s = studioStore.get().stream) => (s.method === 'acco
 
 /** 유튜브 권장 비트레이트 범위 (kbps) */
 export function bitrateRange(s: Pick<StreamSettings, 'resolution' | 'fps'>): [number, number] {
-  if (s.resolution === '1920x1080') return s.fps === 60 ? [4500, 9000] : [3000, 6000];
-  return s.fps === 60 ? [2250, 6000] : [1500, 4000];
+  return bitrateRangeFor(s.resolution, s.fps);
 }
 export const resLabel = (s: Pick<StreamSettings, 'resolution'>) => (s.resolution === '1920x1080' ? '1080p' : '720p');
 

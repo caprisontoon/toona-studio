@@ -5,7 +5,7 @@
 import { utilityProcess, type BrowserWindow, type UtilityProcess } from 'electron';
 import type { EnginePaths } from './obsEngine';
 import { appLog } from './appLog';
-import type { DeviceKind, DeviceList, DisplayRect, EngineEvent, EngineSnapshot, EngineStatus, OutputState, RecordOptions, StreamStart, VideoConfig } from '../src/studio/engineSpec';
+import type { DeviceKind, DeviceList, DisplayRect, EngineEvent, EngineSnapshot, EngineStatus, OptimizeRequest, OptimizeResult, OutputState, RecordOptions, StreamStart, VideoConfig } from '../src/studio/engineSpec';
 
 type Result = { ok: true } | { ok: false; error: string };
 
@@ -173,6 +173,11 @@ export class EngineClient {
 
   stopReplay() {
     this.send('stopReplay');
+  }
+
+  /** 자동 최적화 (엔진이 인코더 성능을 재는 데 1분 넘게 걸릴 수 있다) */
+  optimize(req: OptimizeRequest): Promise<OptimizeResult> {
+    return this.call<OptimizeResult>('optimize', [req], 120_000).catch((e: Error) => ({ ok: false as const, error: e.message }));
   }
 
   saveReplay() {

@@ -32,8 +32,8 @@ jobs:
       - run: npm run fetch:osn
       - name: 엔진 시험
         shell: bash
-        # 시험 자체 제한은 180초. 불러오다 멈추면(오류 창) 여기서 끊는다
-        timeout-minutes: 6
+        # 시험 자체 제한은 300초. 불러오다 멈추면(오류 창) 여기서 끊는다
+        timeout-minutes: 8
         env:
           TOONA_OSN_DIR: ${{ github.workspace }}\vendor\obs-studio-node
           TOONA_SMOKE_OUT: ${{ github.workspace }}\smoke-out

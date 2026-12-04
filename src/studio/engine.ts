@@ -9,7 +9,7 @@ import { dataStore } from '../state/stores';
 import { desktop } from '../platform';
 import { useEffect, useState } from 'react';
 import { useStore } from '../state/store';
-import { parseResolution, type DeviceKind, type DeviceList, type EngineEvent, type EngineSnapshot, type EngineStatus, type OverlayState } from './engineSpec';
+import { parseResolution, type DeviceKind, type DeviceList, type EngineEvent, type EngineSnapshot, type EngineStats, type EngineStatus, type OptimizeResult, type OverlayState, estimateSettings } from './engineSpec';
 import { isWidget, sid, studioStore, verticalRect, type StudioState } from './store';
 import { targetLabel } from './streamTargets';
 
@@ -19,6 +19,11 @@ export interface EngineUi {
   levels: Record<string, number>;
   /** 미리보기: engine = OBS 화면(실제 캡처), editor = 편집 화면(가벼움) */
   preview: 'engine' | 'editor';
+  /** 통계 창: 엔진의 자세한 수치 (1초마다) · 최근 2분 기록 */
+  detail: EngineStats | null;
+  history: { t: number; cpu: number; kbps: number; fps: number }[];
+  /** 자동 최적화 진행 (없으면 안 하는 중) */
+  optimize: { phase: Extract<EngineEvent, { type: 'optimize' }>['phase']; progress: number } | null;
 }
 
 const PREVIEW_KEY = 'toona.studio.preview';
@@ -34,6 +39,9 @@ export const engineStore = createStore<EngineUi>({
   status: desktop?.engine ? { state: 'starting' } : { state: 'unavailable', reason: '웹 화면에는 방송 엔진이 없어요. 설치형 프로그램에서 송출할 수 있어요.' },
   levels: {},
   preview: readPreview(),
+  detail: null,
+  history: [],
+  optimize: null,
 });
 
 export const hasEngine = !!desktop?.engine;
@@ -244,11 +252,15 @@ function onEvent(ev: EngineEvent) {
     case 'stats': {
       const s = studioStore.get();
       studioStore.set({ stats: { fps: ev.stats.fps, kbps: ev.stats.kbps, cpu: ev.stats.cpu, dropped: ev.stats.dropped } });
+      recordStats(ev.stats);
       if (s.live.state === 'live') watchDropped(ev.stats.dropped);
       break;
     }
     case 'levels':
       engineStore.set({ levels: ev.levels });
+      break;
+    case 'optimize':
+      engineStore.set({ optimize: { phase: ev.phase, progress: ev.progress } });
       break;
   }
 }
@@ -344,4 +356,40 @@ export function useDevices(kind: DeviceKind | null): DeviceList['items'] | null 
     };
   }, [ready, kind]);
   return items;
+}
+
+// ------------------------------------------------------------------ 자동 최적화
+
+/** 자동 최적화 실행: 설치형은 엔진이 이 PC에서 재 보고, 웹은 흉내(인코더 종류 추정) */
+/** 통계 창용: 자세한 수치와 최근 2분 기록 (웹 흉내 송출도 여기에 넣는다) */
+export function recordStats(stats: EngineStats) {
+  const now = Date.now();
+  engineStore.set((e) => ({ detail: stats, history: [...e.history.filter((h) => now - h.t < 120_000), { t: now, cpu: stats.cpu, kbps: stats.kbps, fps: stats.fps }] }));
+}
+
+export async function runOptimize(): Promise<OptimizeResult> {
+  const s = studioStore.get();
+  const req = {
+    current: { ...parseResolution(s.stream.resolution), fps: s.stream.fps, bitrate: s.stream.bitrate, encoder: s.stream.encoder },
+    vertical: s.dualOutput ? parseResolution(s.stream.verticalResolution) : null,
+    targets: s.stream.targets.filter((t) => t.enabled).length,
+  };
+  engineStore.set({ optimize: { phase: 'preflight', progress: 0 } });
+  try {
+    if (desktop?.engine) {
+      const problem = engineProblem();
+      if (problem) return { ok: false, error: problem };
+      return await desktop.engine.optimize(req);
+    }
+    // 웹: 단계만 흉내 내고 추정값을 보여 준다
+    const phases = ['preflight', 'hardware', 'bandwidth', 'recommendation', 'cleanup'] as const;
+    for (let i = 0; i < phases.length; i++) {
+      engineStore.set({ optimize: { phase: phases[i], progress: i / phases.length } });
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    const e = estimateSettings(['obs_x264'], navigator.hardwareConcurrency || 4, req.targets);
+    return { ok: true, source: 'estimate', ...e, warnings: ['웹 화면이라 실제로 재지 않고 흉내 낸 값이에요. 설치형 프로그램에서 하면 이 PC를 직접 재요.', ...e.warnings] };
+  } finally {
+    engineStore.set({ optimize: null });
+  }
 }

@@ -164,6 +164,14 @@ export function StatusBar() {
         <Row k="비트레이트" v={on ? `${stats.kbps.toLocaleString()} kbps` : '-'} />
         <Row k="끊긴 프레임" v={on ? `${stats.dropped}` : '-'} warn={stats.dropped >= DROPPED_WARN} />
         {!hasEngine && <p className="pt-1 text-micro text-text-tertiary">웹 화면이라 수치는 흉내 값이에요. 설치형 프로그램에서는 방송 엔진의 실제 수치가 보여요.</p>}
+        <div className="pt-1.5 flex gap-1.5">
+          <SBtn size="sm" variant="secondary" className="flex-1" onClick={() => (setPerfOpen(false), studioStore.set({ statsOpen: true }))}>
+            통계 창
+          </SBtn>
+          <SBtn size="sm" variant="secondary" className="flex-1" onClick={() => (setPerfOpen(false), studioStore.set({ optimizeOpen: true }))}>
+            자동 최적화
+          </SBtn>
+        </div>
       </Popover>
       {on && (
         <span className="h-7 px-2 rounded-control bg-danger-tint border border-danger-line flex items-center gap-1.5 text-caption font-bold text-text">

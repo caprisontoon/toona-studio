@@ -13,6 +13,7 @@ import { WidgetsPage } from './studio/widgets/WidgetsPage';
 import { WidgetEditor } from './studio/widgets/WidgetEditor';
 import { SettingsWindow } from './studio/settings/SettingsWindow';
 import { AddSourceWindow, ConfirmCloseWindow, GoLiveWindow, SourceEditor } from './studio/windows';
+import { OptimizeWindow, StatsWindow } from './studio/StatsWindow';
 import { DockPanel, DockRail, NoticeCard } from './studio/Dock';
 import { DeleteSourceConfirm, SourceContextMenu } from './studio/editor/SourceMenu';
 import { Onboarding } from './studio/Onboarding';
@@ -41,6 +42,8 @@ export default function App() {
   const transitionOpen = useStore(studioStore, (s) => s.transitionOpen);
   const collectionsOpen = useStore(studioStore, (s) => s.collectionsOpen);
   const goLive = useStore(studioStore, (s) => s.goLiveOpen);
+  const statsOpen = useStore(studioStore, (s) => s.statsOpen);
+  const optimizeOpen = useStore(studioStore, (s) => s.optimizeOpen);
   const liveState = useStore(studioStore, (s) => s.live.state);
   const recording = useStore(studioStore, (s) => !!s.recording);
   const onboarding = useStore(studioStore, (s) => s.onboarding);
@@ -83,6 +86,8 @@ export default function App() {
       {filterEditor && <FiltersWindow key={`${filterEditor.target}:${filterEditor.id}`} target={filterEditor} />}
       {widgetEditor && <WidgetEditor key={widgetEditor} kind={widgetEditor} />}
       {goLive && <GoLiveWindow />}
+      {statsOpen && <StatsWindow />}
+      {optimizeOpen && <OptimizeWindow />}
       {settingsTab && <SettingsWindow tab={settingsTab} />}
       <DeleteSourceConfirm />
       {confirmClose && (

@@ -78,9 +78,9 @@ process.on('uncaughtException', (e) => {
   app.exit(1);
 });
 setTimeout(() => {
-  log('FAIL 시간 초과 (180초)');
+  log('FAIL 시간 초과 (300초)');
   app.exit(1);
-}, 180_000);
+}, 300_000);
 
 app.whenReady().then(async () => {
   // 실제 앱과 같은 길: 엔진 전용 프로세스(engine-host.cjs)를 띄워 메시지로 부린다
@@ -349,6 +349,8 @@ app.whenReady().then(async () => {
   const end = await waitFor((e) => e.type === 'stream' && e.state === 'off', 40_000);
   check(!!end && end.type === 'stream' && !!end.error, `송출 실패 처리: ${end && end.type === 'stream' ? end.error : '신호 없음'}`);
 
+  // 연결 실패로 끝난 송출은 deactivate 신호 없이 끝난다 → 엔진이 3초 뒤 직접 정리해야 해상도·세로 화면을 바꿀 수 있다
+  await sleep(4000);
   // 가로/세로 모드: 세로 화면을 만들면 소스마다 세로 화면 항목이 생긴다 (세로 전용은 가로에서 숨김, 가로 전용은 세로에 없음)
   engine.setVideo({ width: 1280, height: 720, fps: 30, vertical: { width: 720, height: 1280 } });
   const dualSnap: EngineSnapshot = {
@@ -399,7 +401,7 @@ app.whenReady().then(async () => {
   check(!!tv && tv.type === 'target' && !!tv.error, `세로 대상 실패 처리: ${tv && tv.type === 'target' ? tv.error : '신호 없음'}`);
   check(!!th && th.type === 'target' && !!th.error, `가로 대상 실패 처리: ${th && th.type === 'target' ? th.error : '신호 없음'}`);
   check(events.slice(ev0).some((e) => e.type === 'target' && e.id === 'tv' && e.state === 'starting'), '세로 대상 연결 시도');
-  await sleep(1500);
+  await sleep(4000);
   // 세로 화면 없애기: 세로 항목이 모두 빠진다
   engine.setVideo({ width: 1280, height: 720, fps: 30 });
   await sleep(800);
@@ -421,6 +423,18 @@ app.whenReady().then(async () => {
   engine.hideDisplay('proj-2');
   const back = await engine.listDevices('display');
   check(back.items.length > 0, '미리보기 숨기기·보이기·프로젝터 뒤에도 엔진 응답');
+
+  // 통계: 끊김 원인(그리기·압축)과 출력별 수치가 같이 온다
+  const statEv = [...events].reverse().find((e) => e.type === 'stats');
+  check(!!statEv && statEv.type === 'stats' && typeof statEv.stats.renderTotal === 'number' && typeof statEv.stats.encodeTotal === 'number', `통계 자세히 ${statEv && statEv.type === 'stats' ? JSON.stringify(statEv.stats) : '없음'}`);
+
+  // 자동 최적화: 엔진이 이 PC에서 재 보고(못 하면 추정) 추천값을 돌려준다
+  const ev1 = events.length;
+  const tOpt = Date.now();
+  const opt = await engine.optimize({ current: { width: 1280, height: 720, fps: 30, bitrate: 2500, encoder: 'auto' }, vertical: null, targets: 0 });
+  check(opt.ok && opt.width > 0 && opt.bitrate > 0, `자동 최적화 (${Math.round((Date.now() - tOpt) / 1000)}초) ${JSON.stringify(opt)}`);
+  const phases = [...new Set(events.slice(ev1).flatMap((e) => (e.type === 'optimize' ? [e.phase] : [])))];
+  log('자동 최적화 단계', phases.join(' → ') || '(신호 없음)');
 
   const t1 = Date.now();
   await engine.shutdown();

@@ -478,6 +478,11 @@ function Output() {
   return (
     <div>
       <EngineRow />
+      <Row label="자동 최적화" desc="이 컴퓨터 성능을 재 보고 해상도·FPS·비트레이트·인코더를 추천해요.">
+        <SBtn variant="secondary" onClick={() => studioStore.set({ settingsTab: null, optimizeOpen: true })}>
+          자동으로 맞추기
+        </SBtn>
+      </Row>
       <Row label="인코더" desc={`자동: 이 PC에서 되는 하드웨어 인코더를 골라요 (인텔 QuickSync → NVIDIA → AMD → 소프트웨어).${chosen ? ` 이 PC에서 쓸 인코더: ${chosen}` : ''}`}>
         <select aria-label="인코더" value={s.encoder} onChange={(e) => setStream({ encoder: e.target.value as StreamSettings['encoder'] })} className={`${inputCls} w-56`}>
           <option value="auto">자동 (추천)</option>

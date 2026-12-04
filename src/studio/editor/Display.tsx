@@ -268,7 +268,7 @@ function VerticalEngineLayer({ empty }: { empty: boolean }) {
 /** 이 칸의 위치를 엔진에 알려 OBS 화면을 겹친다. 창·메뉴·알림이 위에 뜨면 잠깐 숨긴다 (OBS 화면은 웹 화면보다 위에 그려지므로) */
 function EngineSurface({ name }: { name: 'main' | 'edit' | 'vertical' }) {
   const ref = useRef<HTMLDivElement>(null);
-  const blocked = useStore(studioStore, (s) => !!(s.settingsTab || s.widgetEditor || s.addSource || s.sourceEditor || s.goLiveOpen || s.contextMenu || s.confirmDeleteId || s.onboarding));
+  const blocked = useStore(studioStore, (s) => !!(s.settingsTab || s.widgetEditor || s.addSource || s.sourceEditor || s.goLiveOpen || s.statsOpen || s.optimizeOpen || s.contextMenu || s.confirmDeleteId || s.onboarding));
   useEffect(() => {
     const e = desktop?.engine;
     if (!e) return;

@@ -8,6 +8,7 @@
 // 엔진 파일 위치: 설치본 resources/obs-studio-node, 개발 vendor/obs-studio-node, 또는 TOONA_OSN_DIR.
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
+import os from 'node:os';
 import path from 'node:path';
 import { FILTER_META, obsFilterSettings, type SourceFilter } from '../src/studio/filters';
 import { clampCrop, cropPixels, hasCrop, type Crop } from '../src/studio/transform';
@@ -34,6 +35,9 @@ import {
   acceptedNesting,
   planInput,
   planTransform,
+  estimateSettings,
+  type OptimizeRequest,
+  type OptimizeResult,
   type StreamTargetStart,
   type DeviceKind,
   type DeviceList,
@@ -835,11 +839,21 @@ export class ObsEngine {
 
   startStream(opts: StreamStart): { ok: true } | { ok: false; error: string } {
     if (!this.ready() || !this.video) return { ok: false, error: '방송 엔진이 준비되지 않았어요.' };
+    // 연결 실패로 끝나 아직 정리 전인 출력은 지금 정리한다
+    if (this.streamState === 'off' && this.stream) this.releaseStream();
+    for (const [id, x] of this.extra)
+      if (x.state === 'off') {
+        this.extra.delete(id);
+        this.releaseOutput(x.out);
+      }
     if (this.streamState !== 'off' || this.extra.size) return { ok: false, error: '이미 방송 중이에요.' };
     try {
       this.applyVideoIfIdle();
       const stream = this.makeStream(opts, this.video, 'main');
-      stream.signalHandler = (s) => this.onStreamSignal(s);
+      // 이미 정리한 예전 출력의 늦은 신호는 무시
+      stream.signalHandler = (s) => {
+        if (this.stream === stream) this.onStreamSignal(s);
+      };
       this.stream = stream;
       this.setStream('starting');
       stream.start();
@@ -918,8 +932,17 @@ export class ObsEngine {
         break;
       case 'stop':
         set('off', s.code ? outputErrorText(s.code, s.error) : undefined);
+        // 연결에 실패하면 deactivate 신호가 오지 않는다 → 잠시 뒤에도 남아 있으면 직접 정리
+        setTimeout(() => {
+          const now = this.extra.get(id);
+          if (now !== x || now.state !== 'off') return;
+          this.extra.delete(id);
+          this.releaseOutput(x.out);
+          this.applyVideoIfIdle();
+        }, 3000);
         break;
       case 'deactivate':
+        if (this.extra.get(id) !== x) break;
         this.extra.delete(id);
         this.releaseOutput(x.out);
         if (x.state !== 'off') set('off');
@@ -966,9 +989,19 @@ export class ObsEngine {
       case 'reconnect':
         this.setStream('reconnecting');
         break;
-      case 'stop':
+      case 'stop': {
         this.setStream('off', s.code ? outputErrorText(s.code, s.error) : undefined);
+        // 연결에 실패하면 deactivate 신호가 오지 않는다 → 잠시 뒤에도 남아 있으면 직접 정리
+        // (안 그러면 '방송 중'으로 여겨져 해상도·세로 화면 바꾸기가 계속 미뤄진다)
+        const out = this.stream;
+        setTimeout(() => {
+          if (!out || this.stream !== out || this.streamState !== 'off') return;
+          this.releaseStream();
+          this.stopTargets();
+          this.applyVideoIfIdle();
+        }, 3000);
         break;
+      }
       case 'deactivate':
         this.releaseStream();
         if (this.streamState !== 'off') this.setStream('off');
@@ -1322,18 +1355,112 @@ export class ObsEngine {
     try {
       const g = this.osn.Global;
       const s = this.stream;
+      const num = (v: unknown) => Number(v) || 0;
+      const out = (id: string, o: OsnOutput | null) => {
+        if (!o) return null;
+        try {
+          return { id, kbps: Math.round(num(o.kbitsPerSec)), dropped: num(o.droppedFrames), total: num(o.totalFrames) };
+        } catch {
+          return null;
+        }
+      };
+      const outputs = [out('main', s), ...[...this.extra].map(([id, x]) => out(id, x.out))].filter((x): x is NonNullable<typeof x> => !!x);
+      let disk = 0;
+      try {
+        disk = num(g.diskSpaceAvailable);
+      } catch {
+        /* 못 읽음 */
+      }
       this.emit({
         type: 'stats',
         stats: {
-          cpu: Math.round(Number(g.cpuPercentage) || 0),
-          fps: Math.round(Number(g.currentFrameRate) || 0),
-          kbps: s ? Math.round(Number(s.kbitsPerSec) || 0) : 0,
-          dropped: s ? Number(s.droppedFrames) || 0 : 0,
-          total: s ? Number(s.totalFrames) || 0 : 0,
+          cpu: Math.round(num(g.cpuPercentage)),
+          fps: Math.round(num(g.currentFrameRate)),
+          kbps: s ? Math.round(num(s.kbitsPerSec)) : 0,
+          dropped: s ? num(s.droppedFrames) : 0,
+          total: s ? num(s.totalFrames) : 0,
+          renderLagged: num(g.laggedFrames),
+          renderTotal: num(g.totalFrames),
+          renderMs: Math.round(num(g.averageFrameRenderTime) * 10) / 10,
+          encodeSkipped: num((this.video as any)?.skippedFrames),
+          encodeTotal: num((this.video as any)?.encodedFrames),
+          memoryMb: Math.round(num(g.memoryUsage)),
+          diskMb: Math.round(disk),
+          outputs,
         },
       });
     } catch {
       /* 수치를 못 읽으면 다음에 다시 */
+    }
+  }
+
+  // ---------------------------------------------------------------- 자동 최적화
+
+  private optimizing = false;
+
+  /** 이 PC에서 인코더 성능을 재 보고 해상도·FPS·비트레이트·인코더를 추천한다 (방송·녹화 중에는 안 함) */
+  async optimize(req: OptimizeRequest): Promise<OptimizeResult> {
+    if (!this.ready()) return { ok: false, error: '방송 엔진이 준비되지 않았어요.' };
+    if (this.isBusy()) return { ok: false, error: '방송·녹화 중에는 자동 최적화를 할 수 없어요. 끝난 뒤에 해 주세요.' };
+    if (this.optimizing) return { ok: false, error: '이미 자동 최적화 중이에요.' };
+    const encoders = this.status.state === 'ready' ? this.status.encoders : [];
+    const estimate = (why: string): OptimizeResult => {
+      const e = estimateSettings(encoders, os.cpus().length, req.targets);
+      return { ok: true, source: 'estimate', ...e, warnings: [why, ...e.warnings] };
+    };
+    const ao = this.osn.NodeObs?.AutoOptimizer;
+    if (!ao?.run) return estimate('방송 엔진의 측정 기능을 쓸 수 없어 인코더 종류로 추정했어요.');
+    this.optimizing = true;
+    try {
+      const c = req.current;
+      const current = { width: c.width, height: c.height, fpsNum: c.fps, fpsDen: 1, bitrateKbps: c.bitrate, encoderId: pickEncoder(c.encoder, encoders), canvasId: (this.video as any)?.canvasId };
+      const request = {
+        streamSetup: req.vertical ? 'dual-output' : req.targets > 0 ? 'mixed' : 'custom-rtmp',
+        outputs: [
+          {
+            outputId: 'main',
+            display: req.vertical ? 'both' : 'horizontal',
+            outputKind: 'standard',
+            destinations: ['custom'],
+            current,
+            estimateReason: req.vertical ? 'dual_output' : 'custom_rtmp',
+            ...(req.vertical && this.vvideo ? { additionalVideo: { display: 'vertical', current: { ...current, width: req.vertical.width, height: req.vertical.height, canvasId: (this.vvideo as any)?.canvasId } } } : {}),
+          },
+        ],
+      };
+      const run = ao.run(request, (ev: { type: string; phase: string; progress: number }) => {
+        if (ev?.phase) this.emit({ type: 'optimize', phase: ev.phase as any, progress: Math.max(0, Math.min(1, Number(ev.progress) || 0)) });
+      });
+      const timeout = new Promise<null>((r) => setTimeout(() => r(null), 90_000));
+      const result: any = await Promise.race([run.result, timeout]);
+      if (!result) {
+        void run.cancel?.().catch(() => undefined);
+        return estimate('측정이 너무 오래 걸려 멈추고 인코더 종류로 추정했어요.');
+      }
+      const o = result.outputs?.find((x: any) => x.outputId === 'main') ?? result.outputs?.[0];
+      const v = o?.videos?.find((x: any) => x.display === 'horizontal') ?? o?.videos?.[0];
+      if (!o || !v || !o.encoding || result.status === 'failed' || result.status === 'cancelled') {
+        return estimate(`방송 엔진이 측정을 끝내지 못했어요${result.error?.code ? ` (${result.error.code})` : ''}. 인코더 종류로 추정했어요.`);
+      }
+      const warnings: string[] = [];
+      if (o.measurement?.mode !== 'active') warnings.push('인터넷 속도는 직접 재지 않고 추정했어요. 방송 중 끊긴 프레임이 늘면 비트레이트를 낮춰 주세요.');
+      if (req.targets > 0) warnings.push(`함께 송출 ${req.targets}곳이 있어 업로드가 ${req.targets + 1}배로 늘어요.`);
+      return {
+        ok: true,
+        source: 'engine',
+        width: Number(v.width) || c.width,
+        height: Number(v.height) || c.height,
+        fps: Math.round((Number(v.fpsNum) || c.fps) / (Number(v.fpsDen) || 1)),
+        bitrate: Number(o.encoding.bitrateKbps) || c.bitrate,
+        encoderId: String(o.encoding.encoderId || current.encoderId),
+        confidence: o.measurement?.confidence ?? 'low',
+        warnings,
+      };
+    } catch (e) {
+      console.warn('[engine] 자동 최적화 실패', e);
+      return estimate('방송 엔진 측정 중 오류가 나 인코더 종류로 추정했어요.');
+    } finally {
+      this.optimizing = false;
     }
   }
 

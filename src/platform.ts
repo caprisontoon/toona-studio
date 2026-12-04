@@ -2,7 +2,7 @@
 import type { Donation } from './types';
 import type { LiveStatus } from './api/toonation';
 import type { HttpResult, LoginResult, ServerCall, ServerCommand, ServerEvent, ServerFetch, ServerInfo } from './api/toonaServer';
-import type { DeviceKind, DeviceList, DisplayRect, EngineEvent, EngineSnapshot, EngineStatus, OverlayState, RecordOptions, StreamStart, VideoConfig } from './studio/engineSpec';
+import type { DeviceKind, DeviceList, DisplayRect, EngineEvent, EngineSnapshot, EngineStatus, OptimizeRequest, OptimizeResult, OverlayState, RecordOptions, StreamStart, VideoConfig } from './studio/engineSpec';
 
 export type UpdateStatus =
   | { state: 'idle'; checkedAt?: number }
@@ -124,6 +124,8 @@ export interface DesktopBridge {
     startReplay(opts: RecordOptions): Promise<{ ok: true } | { ok: false; error: string }>;
     stopReplay(): void;
     saveReplay(): Promise<{ ok: true } | { ok: false; error: string }>;
+    /** 자동 최적화: 이 PC 성능을 재 보고 송출 설정 추천 */
+    optimize(req: OptimizeRequest): Promise<OptimizeResult>;
     /** 가상 카메라 (처음 켤 때 장치 설치) */
     startVirtualCam(): Promise<{ ok: true } | { ok: false; error: string }>;
     stopVirtualCam(): void;

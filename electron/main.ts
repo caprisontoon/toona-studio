@@ -14,7 +14,7 @@ import { OverlayServer } from './overlay';
 import { StreamKeyStore } from './streamKey';
 import { appLog, initAppLog, logDir } from './appLog';
 import { Projectors, listMonitors, type ProjectorTarget } from './projector';
-import type { DeviceKind, DisplayRect, EngineSnapshot, RecordOptions, StreamStart, VideoConfig } from '../src/studio/engineSpec';
+import type { DeviceKind, DisplayRect, EngineSnapshot, OptimizeRequest, RecordOptions, StreamStart, VideoConfig } from '../src/studio/engineSpec';
 
 const DEV_URL = process.env.VITE_DEV_SERVER_URL;
 
@@ -285,6 +285,7 @@ ipcMain.handle('engine:startRecording', (_e, opts: RecordOptions) => engine.star
 ipcMain.handle('engine:startReplay', (_e, opts: RecordOptions) => engine.startReplay(opts));
 ipcMain.on('engine:stopReplay', () => engine.stopReplay());
 ipcMain.handle('engine:saveReplay', () => engine.saveReplay());
+ipcMain.handle('engine:optimize', (_e, req: OptimizeRequest) => engine.optimize(req));
 ipcMain.handle('engine:startVirtualCam', () => engine.startVirtualCam());
 ipcMain.on('engine:stopVirtualCam', () => engine.stopVirtualCam());
 ipcMain.handle('engine:pickFolder', async () => {

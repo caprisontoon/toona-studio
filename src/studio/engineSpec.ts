@@ -26,7 +26,45 @@ export interface EngineStats {
   kbps: number;
   dropped: number;
   total: number;
+  /** 통계 창: 그리기 늦어 빠진 프레임 / 그린 프레임 (장면이 무거움) */
+  renderLagged?: number;
+  renderTotal?: number;
+  /** 한 프레임 그리는 데 걸린 평균 시간(ms) */
+  renderMs?: number;
+  /** 압축이 늦어 건너뛴 프레임 / 압축한 프레임 (인코더 과부하) */
+  encodeSkipped?: number;
+  encodeTotal?: number;
+  memoryMb?: number;
+  /** 녹화 폴더 디스크 남은 공간(MB) */
+  diskMb?: number;
+  /** 출력마다 (main = 기본 송출, 함께 송출 대상 id, recording = 녹화) */
+  outputs?: { id: string; kbps: number; dropped: number; total: number }[];
 }
+
+/** 자동 최적화 요청: 지금 설정 + 같이 보낼 곳 수 */
+export interface OptimizeRequest {
+  current: { width: number; height: number; fps: number; bitrate: number; encoder: StreamSettings['encoder'] };
+  vertical: { width: number; height: number } | null;
+  /** 함께 송출 대상 수 (업로드가 그만큼 늘어난다) */
+  targets: number;
+}
+
+/** 자동 최적화 결과 */
+export type OptimizeResult =
+  | {
+      ok: true;
+      /** engine = 방송 엔진이 이 PC에서 직접 재 봄, estimate = 엔진 측정을 못 해 인코더 종류로 추정 */
+      source: 'engine' | 'estimate';
+      width: number;
+      height: number;
+      fps: number;
+      bitrate: number;
+      encoderId: string;
+      /** 측정 믿음 정도 */
+      confidence: 'high' | 'medium' | 'low';
+      warnings: string[];
+    }
+  | { ok: false; error: string };
 
 /** 엔진 → 화면 알림 */
 export type EngineEvent =
@@ -40,6 +78,8 @@ export type EngineEvent =
   /** 가상 카메라 */
   | { type: 'vcam'; state: OutputState; error?: string }
   | { type: 'stats'; stats: EngineStats }
+  /** 자동 최적화 진행 (0~1) */
+  | { type: 'optimize'; phase: 'preflight' | 'hardware' | 'bandwidth' | 'recommendation' | 'cleanup'; progress: number }
   /** 오디오 미터: 채널 id → 0~1 */
   | { type: 'levels'; levels: Record<string, number> };
 
@@ -387,4 +427,42 @@ export function sceneReaches(scenes: NestScene[], from: string, to: string, seen
     const id = nestedSceneId(x);
     return !!id && sceneReaches(scenes, id, to, seen);
   });
+}
+
+// ------------------------------------------------------------------ 자동 최적화
+
+/** 해상도·FPS별 권장 비트레이트 범위 (유튜브 권장값 기준) */
+export function bitrateRangeFor(resolution: StreamSettings['resolution'], fps: number): [number, number] {
+  if (resolution === '1920x1080') return fps === 60 ? [4500, 9000] : [3000, 6000];
+  return fps === 60 ? [2250, 6000] : [1500, 4000];
+}
+
+/** OBS 인코더 id → 설정의 인코더 값 */
+export function encoderKeyOf(id: string): StreamSettings['encoder'] {
+  for (const [k, ids] of Object.entries(ENCODER_IDS)) if (ids.includes(id)) return k as StreamSettings['encoder'];
+  return 'auto';
+}
+
+/** 추천값 → 설정 칸 (해상도는 1080p/720p, FPS는 60/30, 비트레이트는 500 단위로 권장 범위 안) */
+export function optimizeToSettings(r: { width: number; height: number; fps: number; bitrate: number; encoderId: string }) {
+  const resolution: StreamSettings['resolution'] = r.width >= 1600 || r.height >= 900 ? '1920x1080' : '1280x720';
+  const fps: 30 | 60 = r.fps >= 50 ? 60 : 30;
+  const [lo, hi] = bitrateRangeFor(resolution, fps);
+  const bitrate = Math.min(hi, Math.max(lo, Math.round(r.bitrate / 500) * 500));
+  return { resolution, fps, bitrate, encoder: encoderKeyOf(r.encoderId) };
+}
+
+/**
+ * 엔진 측정을 못 할 때의 추정: 하드웨어 인코더가 있으면 1080p, 없으면 CPU 코어 수로 720p 60/30.
+ * 함께 송출이 있으면 업로드가 늘어나므로 비트레이트를 범위 아래쪽으로.
+ */
+export function estimateSettings(encoders: string[], cores: number, targets: number): Omit<Extract<OptimizeResult, { ok: true }>, 'ok' | 'source'> {
+  const hw = (['nvenc', 'qsv', 'amf'] as const).find((k) => ENCODER_IDS[k].some((id) => encoders.includes(id)));
+  const encoderId = hw ? ENCODER_IDS[hw].find((id) => encoders.includes(id))! : 'obs_x264';
+  const [width, height, fps] = hw ? [1920, 1080, 60] : cores >= 8 ? [1280, 720, 60] : [1280, 720, 30];
+  const [lo, hi] = bitrateRangeFor(width === 1920 ? '1920x1080' : '1280x720', fps);
+  const bitrate = Math.round((targets > 0 ? lo + (hi - lo) * 0.3 : lo + (hi - lo) * 0.6) / 500) * 500;
+  const warnings = ['인터넷 속도는 재지 않았어요. 방송 중 끊긴 프레임이 늘면 비트레이트를 낮춰 주세요.'];
+  if (!hw) warnings.push('하드웨어 인코더가 없어 컴퓨터(CPU)로 압축해요. 게임과 같이 하면 버거울 수 있어요.');
+  return { width, height, fps, bitrate, encoderId, confidence: 'low', warnings };
 }

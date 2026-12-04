@@ -31,6 +31,7 @@
 | 변형 편집 (Ctrl+E) | 위치·크기(픽셀) · 회전 · 뒤집기 · 자르기 | `src/studio/TransformWindow.tsx`, `src/studio/transform.ts` |
 | 소스 오른쪽 클릭 메뉴 · 삭제 확인 | 소스 목록·미리보기에서 | `src/studio/editor/SourceMenu.tsx` |
 | 함께 송출 · 세로 송출 | 설정 > 송출 > 함께 송출 · 라이브 하기 창 · 상태 줄 [함께 송출 n/m] | `src/studio/streamTargets.ts`, `src/studio/streamKey.ts`, `electron/obsEngine.ts` |
+| 통계 창 · 자동 최적화 | 상태 줄 성능 버튼 · 설정 > 출력 > 자동으로 맞추기. 끊김 원인 3가지(그리기·압축·인터넷)와 고치는 법, 이 PC에 맞는 송출 설정 추천 | `src/studio/StatsWindow.tsx`, `src/studio/engineSpec.ts`(`optimizeToSettings`·`estimateSettings`) |
 | 단축키 | 설정 > 단축키에서 키 바꾸기·전역 단축키 | `src/studio/hotkeys.ts`(목록·기본 키), `src/studio/shortcuts.ts`(실행) |
 
 - 오류 기록·꺼짐 대비: `electron/appLog.ts`(<사용자 데이터>/logs), 화면 자동 다시 불러오기·엔진 자동 다시 켜기(`electron/main.ts`, `electron/engineClient.ts`), 화면 오류 안내(`src/components/AppErrorBoundary.tsx`)

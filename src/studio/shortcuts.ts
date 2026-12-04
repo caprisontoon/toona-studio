@@ -51,6 +51,8 @@ export function runHotkey(id: string) {
       return toggleDock('agent');
     case 'settings':
       return openSettings('general');
+    case 'stats':
+      return studioStore.set({ statsOpen: !s.statsOpen });
   }
 }
 
@@ -58,7 +60,7 @@ const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isConte
 
 const modalOpen = () => {
   const s = studioStore.get();
-  return !!(s.settingsTab || s.widgetEditor || s.addSource || s.sourceEditor || s.goLiveOpen || s.onboarding || s.confirmDeleteId || s.contextMenu) || !!document.querySelector('[role="dialog"],[role="alertdialog"]');
+  return !!(s.settingsTab || s.widgetEditor || s.addSource || s.sourceEditor || s.goLiveOpen || s.statsOpen || s.optimizeOpen || s.onboarding || s.confirmDeleteId || s.contextMenu) || !!document.querySelector('[role="dialog"],[role="alertdialog"]');
 };
 
 /** 단축키를 바꾸는 중에는 실행하지 않는다 (설정 › 단축키의 키 받기) */

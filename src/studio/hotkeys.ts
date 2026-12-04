@@ -72,6 +72,7 @@ export function buildActions(scenes: { id: string; name: string }[], mixer: { id
     ...mixer.map((c) => ({ id: `mute:${c.id}`, label: `음소거 / 해제: ${c.name}`, group: '소리' as const, def: c.kind === 'mic' ? 'M' : '' })),
     { id: 'agent', label: 'AI 에이전트 열기 / 닫기', group: '프로그램', def: 'Ctrl+K' },
     { id: 'settings', label: '설정 열기', group: '프로그램', def: 'Ctrl+,' },
+    { id: 'stats', label: '통계 창 열기 / 닫기', group: '프로그램', def: '' },
   ];
 }
 

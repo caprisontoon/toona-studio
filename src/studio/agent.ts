@@ -3,7 +3,7 @@
 // 다음 단계에서 이 자리를 실제 AI(도구 호출)로 바꾼다. 도구 목록 = 아래 실행 함수들 + 투네이션 서버 동작.
 import { api, dataStore } from '../state/app';
 import { desktop } from '../platform';
-import { engineProblem } from './engine';
+import { engineProblem, recordStats } from './engine';
 import { planTargets } from './streamTargets';
 import { targetKeys } from './streamKey';
 import {
@@ -362,10 +362,32 @@ export function startStream() {
   setTimeout(() => {
     studioStore.set({ live: { state: 'live', since: Date.now() }, targetStatus: Object.fromEntries(targets.map((t) => [t.id, { state: 'live' as const }])) });
     clearInterval(statsTimer);
+    // 웹 흉내: 통계 창에 보일 그리기·압축 수치도 같이 만든다
+    const sim = { frames: 0, lagged: 0, skipped: 0 };
     statsTimer = setInterval(() => {
       const st = studioStore.get();
       const target = st.stream.bitrate;
-      studioStore.set({ stats: { fps: st.stream.fps - (Math.random() < 0.1 ? 1 : 0), kbps: Math.round(target * (0.94 + Math.random() * 0.08)), cpu: Math.round(18 + Math.random() * 9), dropped: st.stats.dropped + (Math.random() < 0.03 ? 1 : 0) } });
+      const stats = { fps: st.stream.fps - (Math.random() < 0.1 ? 1 : 0), kbps: Math.round(target * (0.94 + Math.random() * 0.08)), cpu: Math.round(18 + Math.random() * 9), dropped: st.stats.dropped + (Math.random() < 0.03 ? 1 : 0) };
+      studioStore.set({ stats });
+      sim.frames += st.stream.fps;
+      if (Math.random() < 0.2) sim.lagged += 1;
+      if (Math.random() < 0.1) sim.skipped += 1;
+      const total = sim.frames + stats.dropped;
+      recordStats({
+        ...stats,
+        total,
+        renderLagged: sim.lagged,
+        renderTotal: sim.frames,
+        renderMs: 4 + Math.round(Math.random() * 30) / 10,
+        encodeSkipped: sim.skipped,
+        encodeTotal: sim.frames,
+        memoryMb: 820 + Math.round(Math.random() * 40),
+        diskMb: 182_000,
+        outputs: [
+          { id: 'main', kbps: stats.kbps, dropped: stats.dropped, total },
+          ...Object.keys(studioStore.get().targetStatus).map((id) => ({ id, kbps: Math.round(target * (0.95 + Math.random() * 0.05)), dropped: 0, total: sim.frames })),
+        ],
+      });
     }, 1000);
     // 목업: 방송 8초 뒤 끊긴 프레임이 늘어난 상황을 만들고, 에이전트가 먼저 알린다
     clearTimeout(noticeTimer);
