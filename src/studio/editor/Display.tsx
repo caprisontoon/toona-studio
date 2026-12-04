@@ -3,13 +3,16 @@
 // - 가로/세로 모드: 가로 화면 + 세로(9:16) 화면 나란히. 소스마다 보일 화면을 고른다
 // - 스튜디오 모드: 편집 화면(왼쪽) · [전환] · 방송 화면(오른쪽)
 // 소스를 누르면 선택(테두리 + 손잡이 + 이름표), 끌면 이동, 오른쪽 아래 손잡이로 크기 조절. 방송 화면은 고칠 수 없다.
-import { ArrowRight, Plus, Sparkles, SquareArrowOutUpRight } from 'lucide-react';
+import { ArrowRight, Info, Plus, Sparkles, SquareArrowOutUpRight } from 'lucide-react';
 import { useRef } from 'react';
 import { useStore } from '../../state/store';
 import { focusAgent } from '../agent';
+import { useData } from '../../lib/hooks';
+import { dataSource } from '../../lib/dataSource';
+import { openSourceMenu } from './SourceMenu';
 import { SBtn } from '../parts';
 import { SourceView } from '../SourceView';
-import { activeScene, isWidget, programScene, setHighlight, studioStore, transition, updateSource, verticalRect, type Rect, type Scene, type StudioSource } from '../store';
+import { activeScene, isWidget, openSettings, programScene, setHighlight, studioStore, transition, updateSource, verticalRect, type Rect, type Scene, type StudioSource } from '../store';
 
 type Orientation = 'horizontal' | 'vertical';
 
@@ -143,7 +146,8 @@ function Canvas({ scene, orientation, editable, chip }: { scene: Scene; orientat
         return (
           <div
             key={src.id}
-            onPointerDown={(e) => startDrag(e, src, 'move')}
+            onPointerDown={(e) => e.button === 0 && startDrag(e, src, 'move')}
+            onContextMenu={(e) => editable && openSourceMenu(e, src, orientation)}
             className={`absolute ${editable && !src.locked ? 'cursor-move' : ''} ${highlight?.sourceIds.includes(src.id) ? 'outline-2 outline-dashed outline-offset-[3px] outline-brand-bi' : ''}`}
             style={{ left: `${r.x * 100}%`, top: `${r.y * 100}%`, width: `${r.w * 100}%`, height: `${r.h * 100}%` }}
           >
@@ -171,6 +175,7 @@ function Canvas({ scene, orientation, editable, chip }: { scene: Scene; orientat
 
       {/* 방송 중: 방송에 나가는 화면 테두리 빨강 */}
       <span aria-hidden className={`absolute inset-0 pointer-events-none ${isLive && isProgram ? 'ring-2 ring-inset ring-danger-strong' : ''}`} />
+      {editable && <DataChip hasWidget={scene.sources.some((x) => isWidget(x.kind) && shows(x, orientation))} />}
       {chip && <span className="absolute top-2 right-2 h-6 px-2 rounded-tag bg-black/70 text-white/85 text-[11px] font-num leading-6 pointer-events-none">{chip}</span>}
       {highlight && editable && (
         <span className="absolute bottom-3 left-1/2 -translate-x-1/2 h-7 px-3 rounded-pill bg-black/80 border border-brand-bi text-white text-caption font-semibold flex items-center gap-1.5 whitespace-nowrap pointer-events-none">
@@ -179,6 +184,21 @@ function Canvas({ scene, orientation, editable, chip }: { scene: Scene; orientat
       )}
       {scene.sources.length === 0 && editable && <EmptyScene />}
     </div>
+  );
+}
+
+/** 왼쪽 위 안내: 로그인 전이면 위젯에 내 후원이 안 보인다는 것, 예시 데이터면 예시라는 것 */
+function DataChip({ hasWidget }: { hasWidget: boolean }) {
+  const ready = useData((d) => d.session.phase === 'ready');
+  if (!hasWidget || (ready && dataSource === 'server')) return null;
+  return (
+    <button
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={() => openSettings('toonation')}
+      className="absolute top-2 left-2 h-6 px-2 rounded-tag bg-black/70 border border-white/15 text-white/85 text-[11px] font-semibold flex items-center gap-1 hover:bg-black/85"
+    >
+      <Info size={12} /> {ready ? '위젯은 예시 데이터예요' : '로그인하면 위젯에 내 후원이 보여요'}
+    </button>
   );
 }
 

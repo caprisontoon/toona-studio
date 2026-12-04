@@ -13,6 +13,12 @@ describe('스튜디오 상태', () => {
     const v = { x: 0.1, y: 0.2, w: 0.5, h: 0.1 };
     expect(verticalRect({ ...makeSource('text'), v })).toBe(v);
   });
+  it('세로 화면 자동 배치: 웹캠 · 알림창 · 채팅 · 공지가 서로 겹치지 않는다', () => {
+    const kinds = ['webcam', 'toonAlert', 'toonChat', 'text', 'toonGoal', 'toonTicker'] as const;
+    const rects = kinds.map((k) => verticalRect(makeSource(k)));
+    const overlap = (a: typeof rects[0], b: typeof rects[0]) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+    for (let i = 0; i < rects.length; i++) for (let j = i + 1; j < rects.length; j++) expect(overlap(rects[i], rects[j]), `${kinds[i]} / ${kinds[j]}`).toBe(false);
+  });
   it('스트림 키는 8자 이상이어야 방송할 수 있다', () => {
     const base = { platform: 'youtube', method: 'key', channel: '', server: '', resolution: '1280x720', verticalResolution: '720x1280', fps: 30, bitrate: 4000, encoder: 'auto', title: '', privacy: 'public' } as const;
     expect(streamReady({ ...base, key: '' })).toBe(false);

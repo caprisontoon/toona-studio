@@ -12,6 +12,7 @@ import { desktop, openUrl, type AppInfo, type UpdateStatus } from '../../platfor
 import { Confirm, Toggle } from '../../components/ui';
 import { SBtn, Seg, Tag, inputCls } from '../parts';
 import { ChildWindow } from '../Window';
+import { SHORTCUTS } from '../shortcuts';
 import { LAYOUTS, bitrateRange, studioStore, updateChannel, type SettingsTab, type StreamSettings } from '../store';
 
 const TABS: { id: SettingsTab; label: string }[] = [
@@ -21,6 +22,7 @@ const TABS: { id: SettingsTab; label: string }[] = [
   { id: 'output', label: '출력' },
   { id: 'video', label: '비디오' },
   { id: 'audio', label: '오디오' },
+  { id: 'hotkeys', label: '단축키' },
   { id: 'appearance', label: '모양' },
   { id: 'update', label: '업데이트' },
   { id: 'about', label: '프로그램 정보' },
@@ -47,7 +49,7 @@ export function SettingsWindow({ tab }: { tab: SettingsTab }) {
         <div className="flex-1 min-w-0 overflow-y-auto px-6 py-5">
           <h2 className="mb-4 text-[1.125rem] font-bold text-text">{title}</h2>
           <div className="max-w-[600px]">
-            {tab === 'general' ? <General /> : tab === 'toonation' ? <Toonation /> : tab === 'stream' ? <Stream /> : tab === 'output' ? <Output /> : tab === 'video' ? <Video /> : tab === 'audio' ? <Audio /> : tab === 'appearance' ? <Appearance /> : tab === 'update' ? <Update /> : <About />}
+            {tab === 'general' ? <General /> : tab === 'toonation' ? <Toonation /> : tab === 'stream' ? <Stream /> : tab === 'output' ? <Output /> : tab === 'video' ? <Video /> : tab === 'audio' ? <Audio /> : tab === 'hotkeys' ? <Hotkeys /> : tab === 'appearance' ? <Appearance /> : tab === 'update' ? <Update /> : <About />}
           </div>
         </div>
       </div>
@@ -84,6 +86,11 @@ function General() {
     <div>
       <Row label="방송 중에 창을 닫을 때 확인" desc="방송 중에 X를 누르면 방송을 끝내고 닫을지 먼저 물어봐요.">
         <Tag tone="success">항상 켜짐</Tag>
+      </Row>
+      <Row label="시작 안내" desc="투네이션 로그인 → 장면 고르기 → 스트림 키 넣기 순서로 안내해요.">
+        <SBtn size="sm" onClick={() => studioStore.set({ settingsTab: null, onboarding: true })}>
+          시작 안내 다시 보기
+        </SBtn>
       </Row>
       <Row label="편집기 배치" desc={`지금: ${LAYOUTS[layout].name} · 위쪽 메뉴 [레이아웃]에서 바꿔요.`}>
         <SBtn size="sm" onClick={() => studioStore.set({ settingsTab: null, page: 'layout' })}>레이아웃 열기</SBtn>
@@ -414,6 +421,21 @@ function Audio() {
         </Row>
       ))}
       <Note>장치 목록은 예시예요. OBS 엔진을 붙이면 이 PC의 실제 장치가 보여요.</Note>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ 단축키
+
+function Hotkeys() {
+  return (
+    <div>
+      {SHORTCUTS.map((k) => (
+        <Row key={k.keys} label={k.label}>
+          <kbd className="inline-flex h-7 px-2 items-center rounded-tag border border-line-strong bg-surface-raised font-num text-caption font-semibold text-text">{k.keys}</kbd>
+        </Row>
+      ))}
+      <Note>글자를 입력하는 칸에 있을 때와 설정 같은 창이 열려 있을 때는 단축키가 동작하지 않아요 (Ctrl+K는 언제나 동작). 단축키 바꾸기는 다음 버전에서 넣을게요.</Note>
     </div>
   );
 }

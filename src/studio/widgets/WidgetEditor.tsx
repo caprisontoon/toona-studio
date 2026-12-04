@@ -7,7 +7,7 @@ import { openUrl } from '../../platform';
 import { useStore } from '../../state/store';
 import { Toggle } from '../../components/primitives';
 import { RangeField, SBtn, Seg, Tag, inputCls } from '../parts';
-import { WidgetView } from '../SourceView';
+import { WidgetView, ZoomFrame } from '../SourceView';
 import { ChildWindow } from '../Window';
 import { KIND_META, activeScene, addSource, setWidgetOption, studioStore, updateSource, type WidgetKind, type WidgetOptions } from '../store';
 import { WIDGET_INFO, WIDGET_TABS, type Field } from './catalog';
@@ -86,18 +86,15 @@ export function WidgetEditor({ kind }: { kind: WidgetKind }) {
   );
 }
 
-/** 위쪽 미리보기: 방송 화면(16:9) 위 위젯 자리에 실제 모양으로 */
+/** 위쪽 미리보기: 실제 모양으로, 작은 위젯은 확대해서 */
 function Preview({ kind, options }: { kind: WidgetKind; options: WidgetOptions }) {
-  const [, , w, h] = KIND_META[kind].defaultRect;
-  const scale = Math.min(0.9 / w, 0.86 / h, 1.8);
-  const fw = Math.min(1, w * scale);
-  const fh = Math.min(1, h * scale);
+  const [x, y, w, h] = KIND_META[kind].defaultRect;
   return (
     <div className="h-[250px] shrink-0 relative bg-surface-sunken flex items-center justify-center">
-      <div className="relative h-[226px] aspect-video bg-[radial-gradient(circle_at_30%_20%,#1c2433,#0b0d12)] rounded-[4px] overflow-hidden" style={{ containerType: 'size' }}>
-        <div className="absolute" style={{ left: `${((1 - fw) / 2) * 100}%`, top: `${((1 - fh) / 2) * 100}%`, width: `${fw * 100}%`, height: `${fh * 100}%` }}>
+      <div className="relative h-[226px] aspect-video bg-[radial-gradient(circle_at_30%_20%,#1c2433,#0b0d12)] rounded-[4px] overflow-hidden">
+        <ZoomFrame rect={{ x, y, w, h }} fill={0.8} max={3}>
           <WidgetView kind={kind} options={options} />
-        </div>
+        </ZoomFrame>
       </div>
       {(kind === 'toonAlert' || kind === 'toonVideo' || kind === 'toonTicker' || kind === 'toonRank') && (
         <SBtn size="sm" variant="secondary" className="absolute right-3 bottom-3" onClick={() => fireTest(kind === 'toonVideo' ? 'video' : 'text')}>

@@ -23,6 +23,9 @@
 | 설정 | 일반 · 투네이션 연동(로그인) · 송출 · 출력 · 비디오 · 오디오 · 모양 · 업데이트 · 프로그램 정보 | `src/studio/settings/SettingsWindow.tsx` |
 | 오른쪽 도크 | AI 에이전트(Ctrl+K) · 대기 중인 후원 | `src/studio/Dock.tsx`, `src/studio/AgentPanel.tsx` |
 | 창 틀 | 제목줄 · 위쪽 메뉴 · 상태 줄 | `src/studio/shell/Shell.tsx` |
+| 시작 안내 | 처음 켤 때: 투네이션 로그인 → 장면 고르기 → 스트림 키 | `src/studio/Onboarding.tsx` |
+| 소스 오른쪽 클릭 메뉴 · 삭제 확인 | 소스 목록·미리보기에서 | `src/studio/editor/SourceMenu.tsx` |
+| 단축키 | 목록은 설정 > 단축키 | `src/studio/shortcuts.ts` |
 
 - 상태: `src/studio/store.ts` (장면·소스·믹서·송출·배치·위젯 설정, 이 PC에 저장 / 스트림 키는 저장하지 않음)
 - 투네이션 데이터(로그인·후원·대기 중인 후원): 리모컨의 데이터 계층을 그대로 씀 (`src/api/*`, `src/state/*`, `electron/toonaServer.ts`)

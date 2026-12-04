@@ -13,7 +13,10 @@ import { WidgetsPage } from './studio/widgets/WidgetsPage';
 import { WidgetEditor } from './studio/widgets/WidgetEditor';
 import { SettingsWindow } from './studio/settings/SettingsWindow';
 import { AddSourceWindow, ConfirmCloseWindow, GoLiveWindow, SourceEditor } from './studio/windows';
-import { DockPanel, DockRail, NoticeCard, toggleDock } from './studio/Dock';
+import { DockPanel, DockRail, NoticeCard } from './studio/Dock';
+import { DeleteSourceConfirm, SourceContextMenu } from './studio/editor/SourceMenu';
+import { Onboarding } from './studio/Onboarding';
+import { useShortcuts } from './studio/shortcuts';
 import { stopStream } from './studio/agent';
 import { SBtn } from './studio/parts';
 import { studioStore } from './studio/store';
@@ -27,6 +30,7 @@ export default function App() {
   const sourceEditor = useStore(studioStore, (s) => s.sourceEditor);
   const goLive = useStore(studioStore, (s) => s.goLiveOpen);
   const liveState = useStore(studioStore, (s) => s.live.state);
+  const onboarding = useStore(studioStore, (s) => s.onboarding);
   const [confirmClose, setConfirmClose] = useState(false);
 
   useEffect(() => {
@@ -37,17 +41,8 @@ export default function App() {
   useEffect(() => desktop?.app.setLive(liveState !== 'off'), [liveState]);
   useEffect(() => desktop?.app.onConfirmClose(() => setConfirmClose(true)), []);
 
-  // 단축키: Ctrl+K = AI 에이전트
-  useEffect(() => {
-    const h = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        toggleDock('agent');
-      }
-    };
-    window.addEventListener('keydown', h);
-    return () => window.removeEventListener('keydown', h);
-  }, []);
+  // 단축키 (목록: src/studio/shortcuts.ts, 설정 > 단축키)
+  useShortcuts();
 
   return (
     <div className="h-full flex flex-col bg-canvas text-text">
@@ -60,11 +55,14 @@ export default function App() {
       </div>
       <StatusBar />
       <NoticeCard />
+      <SourceContextMenu />
+      {onboarding && <Onboarding />}
       {addSource && <AddSourceWindow tab={addSource.tab} pick={addSource.pick} />}
       {sourceEditor && <SourceEditor id={sourceEditor} />}
       {widgetEditor && <WidgetEditor key={widgetEditor} kind={widgetEditor} />}
       {goLive && <GoLiveWindow />}
       {settingsTab && <SettingsWindow tab={settingsTab} />}
+      <DeleteSourceConfirm />
       {confirmClose && (
         <ConfirmCloseWindow
           onClose={() => setConfirmClose(false)}
