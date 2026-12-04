@@ -8,6 +8,8 @@ import { SourceView } from './SourceView';
 import { ChildWindow } from './Window';
 import { SearchBox, Showcase } from './widgets/Showcase';
 import { startStream, stopStream } from './agent';
+import { hasEngine, useDevices } from './engine';
+import { desktop } from '../platform';
 import { KIND_META, activeScene, addSource, bitrateRange, findSource, isWidget, openSettings, resLabel, streamReady, studioStore, updateSource, type SourceKind, type StreamSettings } from './store';
 
 // ------------------------------------------------------------------ 소스 추가
@@ -73,6 +75,9 @@ const CAPTURE: Partial<Record<SourceKind, { label: string; options: string[] }>>
 export function SourceEditor({ id }: { id: string }) {
   const src = useStore(studioStore, (s) => findSource(id, s));
   const close = () => studioStore.set({ sourceEditor: null });
+  // 방송 엔진이 있으면 이 PC의 실제 장치·창·모니터 목록 (훅이므로 아래 return보다 먼저)
+  const deviceKind = src && (src.kind === 'game' || src.kind === 'display' || src.kind === 'window' || src.kind === 'webcam') ? src.kind : null;
+  const real = useDevices(deviceKind);
   if (!src) return null;
   const o = src.options ?? {};
   const setOpt = (k: string, v: string | number | boolean) => updateSource(src.id, { options: { ...o, [k]: v } });
@@ -93,7 +98,44 @@ export function SourceEditor({ id }: { id: string }) {
             <span className="block text-caption text-text-secondary mb-1">소스 이름</span>
             <input aria-label="소스 이름" value={src.name} onChange={(e) => updateSource(src.id, { name: e.target.value })} className={inputCls} />
           </label>
-          {cap && (
+          {cap && src.kind === 'image' && hasEngine && (
+            <div>
+              <span className="block text-caption text-text-secondary mb-1">{cap.label}</span>
+              <div className="flex items-center gap-2">
+                <span className={`${inputCls} flex-1 flex items-center truncate`}>{String(o.file ?? '') || '고른 파일이 없어요'}</span>
+                <SBtn
+                  variant="secondary"
+                  onClick={() =>
+                    void desktop?.engine.pickImage().then((file) => {
+                      if (file) updateSource(src.id, { options: { ...o, file, target: file.split(/[\\/]/).pop() ?? file } });
+                    })
+                  }
+                >
+                  파일 고르기
+                </SBtn>
+              </div>
+            </div>
+          )}
+          {cap && real && (
+            <label className="block">
+              <span className="block text-caption text-text-secondary mb-1">{cap.label}</span>
+              <select
+                aria-label={cap.label}
+                value={String(o.device ?? '')}
+                onChange={(e) => updateSource(src.id, { options: { ...o, device: e.target.value, target: real.find((x) => x.value === e.target.value)?.label ?? '' } })}
+                className={inputCls}
+              >
+                <option value="">{src.kind === 'game' ? '전체 화면 게임 자동' : '고르세요'}</option>
+                {real.filter((x) => x.value !== 'any_fullscreen').map((x) => (
+                  <option key={x.value} value={x.value}>
+                    {x.label}
+                  </option>
+                ))}
+              </select>
+              {real.length === 0 && <span className="block mt-1 text-micro text-text-tertiary">찾은 항목이 없어요. 장치를 연결하거나 프로그램을 켠 뒤 창을 다시 열어 주세요.</span>}
+            </label>
+          )}
+          {cap && !real && !(src.kind === 'image' && hasEngine) && (
             <label className="block">
               <span className="block text-caption text-text-secondary mb-1">{cap.label}</span>
               <select aria-label={cap.label} value={capValue} onChange={(e) => setOpt('target', e.target.value)} className={inputCls}>
@@ -101,7 +143,7 @@ export function SourceEditor({ id }: { id: string }) {
                   <option key={v}>{v}</option>
                 ))}
               </select>
-              <span className="block mt-1 text-micro text-text-tertiary">목록은 예시예요. OBS 엔진을 붙이면 이 PC의 실제 게임·창·장치가 보여요.</span>
+              <span className="block mt-1 text-micro text-text-tertiary">{hasEngine ? '방송 엔진이 켜지면 이 PC의 실제 게임·창·장치가 보여요.' : '목록은 예시예요. 설치형 프로그램에서는 이 PC의 실제 게임·창·장치가 보여요.'}</span>
             </label>
           )}
           {src.kind === 'text' && (
@@ -158,7 +200,7 @@ function GoLive({ onClose }: { onClose: () => void }) {
   const go = () => {
     if (!startStream()) return;
     onClose();
-    api.toast('방송을 시작했어요 (흉내: 실제 송출은 OBS 엔진을 붙인 뒤 돼요)');
+    if (!hasEngine) api.toast('방송을 시작했어요 (웹 화면: 흉내만 내요. 실제 송출은 설치형 프로그램에서 돼요)');
   };
   return (
     <ChildWindow

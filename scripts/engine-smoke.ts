@@ -1,0 +1,144 @@
+// 방송 엔진 자동 시험 (윈도우 CI에서 Electron으로 실행: electron dist-electron/engine-smoke.cjs).
+// 엔진 켜기 → 위젯 화면 서버 → 장면(화면 캡처·이미지·텍스트·후원 목표 위젯) → 방송 화면 캡처(PNG)
+// → 장치 목록 → 녹화 5초(MP4 확인) → 없는 서버로 송출(오류 처리 확인) → 끄기.
+// 결과(log.txt, PNG, MP4)는 TOONA_SMOKE_OUT 폴더에 남기고, 실패하면 종료 코드 1.
+import { BrowserWindow, app } from 'electron';
+import fs from 'node:fs';
+import path from 'node:path';
+import { ObsEngine } from '../electron/obsEngine';
+import { OverlayServer } from '../electron/overlay';
+import { initialData } from '../src/api/mock';
+import { DEFAULT_WIDGET_SETTINGS } from '../src/studio/store';
+import type { EngineEvent, EngineSnapshot, OverlayState } from '../src/studio/engineSpec';
+
+const out = path.resolve(process.env.TOONA_SMOKE_OUT ?? 'smoke-out');
+fs.mkdirSync(out, { recursive: true });
+const log = (...a: unknown[]) => {
+  const line = a.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join(' ');
+  console.log(line);
+  fs.appendFileSync(path.join(out, 'log.txt'), line + '\n');
+};
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+let failed = false;
+const check = (ok: boolean, what: string) => {
+  log(ok ? 'OK  ' : 'FAIL', what);
+  if (!ok) failed = true;
+};
+
+const events: EngineEvent[] = [];
+function waitFor(pred: (e: EngineEvent) => boolean, ms: number): Promise<EngineEvent | null> {
+  const start = events.length;
+  return new Promise((resolve) => {
+    const t0 = Date.now();
+    const iv = setInterval(() => {
+      const hit = events.slice(start).find(pred);
+      if (hit || Date.now() - t0 > ms) {
+        clearInterval(iv);
+        resolve(hit ?? null);
+      }
+    }, 100);
+  });
+}
+
+setTimeout(() => {
+  log('FAIL 시간 초과 (180초)');
+  app.exit(1);
+}, 180_000);
+
+app.whenReady().then(async () => {
+  const engine = new ObsEngine((ev) => {
+    events.push(ev);
+    if (ev.type !== 'levels' && ev.type !== 'stats') log('event', ev);
+  });
+  const overlay = new OverlayServer(path.resolve('dist'));
+  const port = await overlay.start();
+  check(port > 0, `위젯 화면 서버 포트 ${port}`);
+
+  const t0 = Date.now();
+  engine.start(overlay.base(), { width: 1280, height: 720, fps: 30 });
+  const st = engine.getStatus();
+  check(st.state === 'ready', `엔진 켜기 (${Date.now() - t0}ms) ${JSON.stringify(st)}`);
+  if (st.state !== 'ready') {
+    app.exit(1);
+    return;
+  }
+  log('인코더', st.encoders);
+
+  const data = initialData();
+  const overlayState: OverlayState = {
+    data: { donations: data.donations, chat: data.chat, crew: data.crew, vote: data.vote },
+    widgetSettings: DEFAULT_WIDGET_SETTINGS,
+    sources: {
+      t1: { kind: 'text', w: 0.7, h: 0.14, options: { text: '투네이션 스튜디오 엔진 시험', fontSize: 72, color: '#ffffff' } },
+      g1: { kind: 'toonGoal', w: 0.4, h: 0.1 },
+    },
+  };
+  overlay.publish(overlayState);
+  const snap: EngineSnapshot = {
+    scenes: [
+      {
+        id: 'smoke',
+        sources: [
+          { id: 't1', kind: 'text', visible: true, x: 0.15, y: 0.08, w: 0.7, h: 0.14, options: overlayState.sources.t1.options },
+          { id: 'g1', kind: 'toonGoal', visible: true, x: 0.05, y: 0.82, w: 0.4, h: 0.1 },
+          { id: 'img', kind: 'image', visible: true, x: 0.7, y: 0.45, w: 0.22, h: 0.39, options: { file: path.resolve('build/icon.png') } },
+          { id: 'dsp', kind: 'display', visible: true, x: 0, y: 0, w: 1, h: 1 },
+        ],
+      },
+      { id: 'second', sources: [{ id: 't2', kind: 'text', visible: true, x: 0.3, y: 0.4, w: 0.4, h: 0.2, options: { text: '두 번째 장면' } }] },
+    ],
+    programSceneId: 'smoke',
+    editSceneId: 'smoke',
+    selectedSourceId: 'img',
+    mixer: [
+      { id: 'desktop', kind: 'desktop', volume: 60, muted: false },
+      { id: 'mic', kind: 'mic', volume: 80, muted: true },
+    ],
+  };
+  engine.sync(snap);
+  check(true, '장면 맞추기 (예외 없음)');
+
+  // 미리보기 창 붙이기 (예외만 확인)
+  const win = new BrowserWindow({ width: 1280, height: 800, show: true, backgroundColor: '#0e0f12' });
+  await win.loadURL('about:blank');
+  engine.showDisplay(win, 'main', { x: 0, y: 0, width: 1280, height: 720 }, true);
+  check(true, '미리보기 화면 만들기');
+
+  log('위젯 화면이 뜨기를 8초 기다림');
+  await sleep(8000);
+  const shot = await engine.screenshot(out);
+  check(!!shot && fs.existsSync(shot), `방송 화면 캡처 ${shot}`);
+
+  // 장면 고치기: 위치 바꾸기·숨기기·순서·삭제
+  engine.sync({ ...snap, scenes: [{ ...snap.scenes[0], sources: [snap.scenes[0].sources[2], { ...snap.scenes[0].sources[0], x: 0.2, y: 0.3 }, { ...snap.scenes[0].sources[1], visible: false }] }, snap.scenes[1]], programSceneId: 'second' });
+  await sleep(1500);
+  const shot2 = await engine.screenshot(out);
+  check(!!shot2, `장면 바꾼 뒤 캡처 ${shot2}`);
+  engine.sync(snap);
+
+  for (const k of ['display', 'webcam', 'window', 'audio_in', 'audio_out'] as const) log('장치', k, engine.listDevices(k).items.slice(0, 5));
+
+  // 녹화 5초
+  const r = engine.startRecording('x264');
+  check(r.ok, `녹화 시작 ${JSON.stringify(r)}`);
+  const live = await waitFor((e) => e.type === 'recording' && (e.state === 'live' || e.state === 'off'), 15_000);
+  check(!!live && live.type === 'recording' && live.state === 'live', '녹화 시작 신호');
+  await sleep(5000);
+  engine.stopRecording();
+  const done = await waitFor((e) => e.type === 'recording' && e.state === 'off', 20_000);
+  const file = done && done.type === 'recording' ? done.file : undefined;
+  const size = file && fs.existsSync(file) ? fs.statSync(file).size : 0;
+  check(size > 20_000, `녹화 파일 ${file} (${size} bytes)`);
+  if (file && size) fs.copyFileSync(file, path.join(out, 'recording.mp4'));
+
+  // 없는 서버로 송출: 오류로 끝나야 한다
+  const s = engine.startStream({ server: 'rtmp://127.0.0.1:1/live', key: 'smoke-test', encoder: 'auto', bitrate: 2500 });
+  check(s.ok, `송출 시작 호출 ${JSON.stringify(s)}`);
+  const end = await waitFor((e) => e.type === 'stream' && e.state === 'off', 40_000);
+  check(!!end && end.type === 'stream' && !!end.error, `송출 실패 처리: ${end && end.type === 'stream' ? end.error : '신호 없음'}`);
+
+  engine.shutdown();
+  overlay.stop();
+  log(failed ? '결과: 실패' : '결과: 모두 통과');
+  app.exit(failed ? 1 : 0);
+});

@@ -1,0 +1,44 @@
+name: engine-test
+
+# 방송 엔진(OBS) 자동 시험: 윈도우 서버에서 엔진을 실제로 켜고 장면 구성·방송 화면 캡처·녹화·송출 오류 처리를 확인한다.
+# 결과(방송 화면 PNG, 녹화 MP4, 기록)는 실행 결과의 engine-smoke 아티팩트로 남는다.
+on:
+  push:
+    branches: ['claude/vigilant-euler-3wydak', main]
+    paths:
+      - 'electron/**'
+      - 'scripts/engine-smoke.ts'
+      - 'scripts/fetch-osn.mjs'
+      - 'src/studio/engineSpec.ts'
+      - 'src/overlay/**'
+      - '.github/workflows/engine-test.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build:desktop
+      - run: npm run fetch:osn
+      - name: 엔진 시험
+        shell: bash
+        env:
+          TOONA_OSN_DIR: ${{ github.workspace }}\vendor\obs-studio-node
+          TOONA_SMOKE_OUT: ${{ github.workspace }}\smoke-out
+        run: npx electron dist-electron/engine-smoke.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: engine-smoke
+          path: smoke-out
+          if-no-files-found: warn

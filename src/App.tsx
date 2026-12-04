@@ -20,6 +20,7 @@ import { useShortcuts } from './studio/shortcuts';
 import { stopStream } from './studio/agent';
 import { SBtn } from './studio/parts';
 import { studioStore } from './studio/store';
+import { initEngine } from './studio/engine';
 
 export default function App() {
   const theme = useStore(settingsStore, (s) => s.theme);
@@ -30,6 +31,7 @@ export default function App() {
   const sourceEditor = useStore(studioStore, (s) => s.sourceEditor);
   const goLive = useStore(studioStore, (s) => s.goLiveOpen);
   const liveState = useStore(studioStore, (s) => s.live.state);
+  const recording = useStore(studioStore, (s) => !!s.recording);
   const onboarding = useStore(studioStore, (s) => s.onboarding);
   const [confirmClose, setConfirmClose] = useState(false);
 
@@ -37,8 +39,11 @@ export default function App() {
     document.documentElement.classList.toggle('dark', theme === 'dark');
   }, [theme]);
 
-  // 방송 중 창 닫기 확인: 메인 프로세스에 방송 상태를 알린다
-  useEffect(() => desktop?.app.setLive(liveState !== 'off'), [liveState]);
+  // 방송 엔진 연결 (설치형): 장면·소스를 엔진에 맞추고, 송출·녹화 상태를 받는다
+  useEffect(() => initEngine(), []);
+
+  // 방송·녹화 중 창 닫기 확인: 메인 프로세스에 상태를 알린다
+  useEffect(() => desktop?.app.setLive(liveState !== 'off' || recording), [liveState, recording]);
   useEffect(() => desktop?.app.onConfirmClose(() => setConfirmClose(true)), []);
 
   // 단축키 (목록: src/studio/shortcuts.ts, 설정 > 단축키)

@@ -2,36 +2,16 @@
 // 리모컨(remote01)의 데이터 계층을 그대로 가져왔다: 후원·대기 중인 후원·퀵 제어(일시 정지·스킵)·볼륨 등.
 // 스튜디오는 창이 하나라 리모컨처럼 창 사이에 상태를 나눠 줄 필요가 없다.
 import type { RemoteBackend } from '../api/backend';
-import { MockBackend, initialData } from '../api/mock';
+import { MockBackend } from '../api/mock';
 import { ServerBackend } from '../api/serverBackend';
 import { dataSource } from '../lib/dataSource';
 import { desktop } from '../platform';
 import type { Settings } from '../types';
-import { DEFAULT_SETTINGS, type RemoteData } from './data';
-import { createStore } from './store';
+import { dataStore, settingsStore } from './stores';
 
 export type Api = RemoteBackend & { updateSettings(patch: Partial<Settings>): void };
 
-function load<T>(key: string, fallback: T): T {
-  try {
-    const raw = localStorage.getItem(key);
-    return raw ? { ...fallback, ...JSON.parse(raw) } : fallback;
-  } catch {
-    return fallback;
-  }
-}
-function save(key: string, value: unknown) {
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    /* noop */
-  }
-}
-
-const SETTINGS_KEY = 'toona.studio.settings';
-export const dataStore = createStore<RemoteData>(initialData());
-export const settingsStore = createStore<Settings>(load(SETTINGS_KEY, DEFAULT_SETTINGS));
-settingsStore.subscribe(() => save(SETTINGS_KEY, settingsStore.get()));
+export { dataStore, settingsStore };
 
 // 데이터 연결: 설치형은 투네이션 서버(기본: 개발 서버), 웹(개발용)과 '예시 데이터로 체험'은 목업
 const backend = dataSource === 'server' && desktop?.server ? new ServerBackend(dataStore, desktop.server) : new MockBackend(dataStore);

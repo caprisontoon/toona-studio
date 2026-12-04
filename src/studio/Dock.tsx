@@ -1,10 +1,7 @@
-// 오른쪽 도크: [AI 에이전트] · [대기 중인 후원]. 맨 오른쪽 세로 막대의 아이콘으로 열고 닫는다 (Ctrl+K = 에이전트).
+// 오른쪽 도크: [AI 에이전트]. 맨 오른쪽 세로 막대의 아이콘으로 열고 닫는다 (Ctrl+K = 에이전트).
 // 방송 중 에이전트가 먼저 거는 알림(끊긴 프레임 등)은 도크가 닫혀 있어도 오른쪽 아래 카드로 보인다.
-import { Hourglass, Sparkles, TriangleAlert, X } from 'lucide-react';
+import { Sparkles, TriangleAlert, X } from 'lucide-react';
 import { useStore } from '../state/store';
-import { useData } from '../lib/hooks';
-import { PendingView } from '../widgets/Pending';
-import { Badge } from '../components/ui';
 import { AgentPanel } from './AgentPanel';
 import { dismissNotice, focusAgent, noticeToPlan } from './agent';
 import { SBtn } from './parts';
@@ -12,7 +9,6 @@ import { openSettings, studioStore, type DockTab } from './store';
 
 const TABS: { id: DockTab; label: string; icon: typeof Sparkles }[] = [
   { id: 'agent', label: 'AI 에이전트', icon: Sparkles },
-  { id: 'pending', label: '대기 중인 후원', icon: Hourglass },
 ];
 
 export function toggleDock(tab: DockTab) {
@@ -24,7 +20,6 @@ export function toggleDock(tab: DockTab) {
 /** 맨 오른쪽 세로 막대 */
 export function DockRail() {
   const dock = useStore(studioStore, (s) => s.dock);
-  const pending = useData((d) => d.pending.length);
   return (
     <div className="w-11 shrink-0 flex flex-col items-center gap-1 py-2 bg-canvas border-l border-line">
       {TABS.map(({ id, label, icon: Icon }) => {
@@ -32,7 +27,6 @@ export function DockRail() {
         return (
           <button key={id} aria-label={label} title={id === 'agent' ? `${label} (Ctrl+K)` : label} aria-pressed={on} onClick={() => toggleDock(id)} className={`relative w-8 h-8 rounded-control flex items-center justify-center ${on ? 'bg-brand-tint text-link' : 'text-text-secondary hover:text-text hover:bg-surface-raised'}`}>
             <Icon size={17} />
-            {id === 'pending' && pending > 0 && <Badge count={pending} className="absolute -top-1 -right-1" />}
           </button>
         );
       })}
@@ -43,7 +37,6 @@ export function DockRail() {
 /** 도크 내용 (열렸을 때) */
 export function DockPanel() {
   const dock = useStore(studioStore, (s) => s.dock);
-  const ready = useData((d) => d.session.phase === 'ready');
   if (!dock.open) return null;
   const tab = TABS.find((t) => t.id === dock.tab)!;
   return (
@@ -55,20 +48,7 @@ export function DockPanel() {
           <X size={16} />
         </button>
       </header>
-      {dock.tab === 'agent' ? (
-        <AgentPanel onOpenStream={() => openSettings('stream')} />
-      ) : ready ? (
-        <div className="flex-1 min-h-0">
-          <PendingView studio emptyText="대기 중인 후원이 없어요." />
-        </div>
-      ) : (
-        <div className="flex-1 flex flex-col items-center justify-center gap-3 p-6 text-center text-caption text-text-tertiary">
-          투네이션에 로그인하면 승인을 기다리는 영상·그림·게임 후원이 여기에 보여요.
-          <SBtn size="sm" variant="primary" onClick={() => openSettings('toonation')}>
-            로그인
-          </SBtn>
-        </div>
-      )}
+      <AgentPanel onOpenStream={() => openSettings('stream')} />
     </aside>
   );
 }

@@ -3,6 +3,7 @@
 import { ChevronDown, Copy, Eye, EyeOff, GripVertical, Lock, LockOpen, Monitor, MoreHorizontal, Pencil, Plus, Settings2, Smartphone, Trash2, Volume2, VolumeX } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useStore } from '../../state/store';
+import { engineStore } from '../engine';
 import { Popover } from '../../components/ui';
 import { SBtn, SrcIcon, Tag } from '../parts';
 import { SceneThumb } from './SceneThumb';
@@ -361,11 +362,15 @@ function Channel({ c }: { c: AudioChannel }) {
 /** 목업 소리 크기: 볼륨에 비례해 흔들린다 (실제 레벨은 OBS 엔진 단계에서) */
 function useLevel(c: AudioChannel) {
   const [v, setV] = useState(0);
+  // 방송 엔진이 있으면 실제 소리 크기
+  const real = useStore(engineStore, (e) => (e.status.state === 'ready' ? (e.levels[c.kind === 'mic' ? 'mic' : c.kind === 'desktop' ? 'desktop' : c.id] ?? 0) : null));
   useEffect(() => {
+    if (real !== null) return;
     if (c.muted || c.volume === 0) return setV(0);
     const base = c.kind === 'mic' ? 0.55 : 0.45;
     const t = setInterval(() => setV(Math.round(Math.min(100, c.volume * (base + Math.random() * 0.4)))), 120);
     return () => clearInterval(t);
-  }, [c.muted, c.volume, c.kind]);
+  }, [c.muted, c.volume, c.kind, real]);
+  if (real !== null) return c.muted ? 0 : Math.round(real * 100);
   return v;
 }

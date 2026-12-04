@@ -54,6 +54,8 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      # 방송 엔진(obs-studio-node)을 받아 설치 파일에 넣는다 (resources/obs-studio-node)
+      - run: npm run fetch:osn
       - run: npm run dist:win
       - name: 릴리스에 올리기
         shell: bash

@@ -6,4 +6,6 @@ const common = { bundle: true, platform: 'node', format: 'cjs', target: 'node20'
 await Promise.all([
   build({ ...common, entryPoints: ['electron/main.ts'], outfile: 'dist-electron/main.cjs' }),
   build({ ...common, entryPoints: ['electron/preload.ts'], outfile: 'dist-electron/preload.cjs' }),
+  // 방송 엔진 자동 시험 (윈도우 CI 전용, 설치 파일에는 넣지 않음)
+  build({ ...common, entryPoints: ['scripts/engine-smoke.ts'], outfile: 'dist-electron/engine-smoke.cjs' }),
 ]);

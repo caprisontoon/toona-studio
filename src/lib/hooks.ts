@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { dataStore, settingsStore } from '../state/app';
+import { dataStore, settingsStore } from '../state/stores';
 import type { RemoteData } from '../state/data';
 import { useStore } from '../state/store';
 import type { Settings } from '../types';

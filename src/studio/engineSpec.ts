@@ -1,0 +1,229 @@
+// 방송 엔진(OBS, obs-studio-node)과 화면이 주고받는 모양, 그리고 "우리 소스 → OBS 소스" 바꾸는 규칙.
+// 화면(렌더러)과 메인 프로세스(electron/obsEngine.ts)가 같이 쓴다. 순수 함수만 두어 리눅스에서도 시험한다.
+import type { AudioChannel, MediaKind, SourceKind, StreamSettings } from './store';
+
+/** OBS 캔버스(기준 화면) 크기. 우리 좌표(0~1)를 이 크기에 곱한다. 송출 크기는 따로 줄인다 */
+export const CANVAS = { width: 1920, height: 1080 } as const;
+
+/** 엔진 상태 */
+export type EngineStatus =
+  /** 이 PC에서 엔진을 쓸 수 없음 (웹 화면, 윈도우가 아님, 엔진 파일 없음) */
+  | { state: 'unavailable'; reason: string }
+  | { state: 'starting' }
+  | { state: 'ready'; version: string; encoders: string[] }
+  | { state: 'error'; message: string };
+
+export type OutputState = 'off' | 'starting' | 'live' | 'reconnecting' | 'stopping';
+
+export interface EngineStats {
+  cpu: number;
+  fps: number;
+  kbps: number;
+  dropped: number;
+  total: number;
+}
+
+/** 엔진 → 화면 알림 */
+export type EngineEvent =
+  | { type: 'status'; status: EngineStatus }
+  | { type: 'stream'; state: OutputState; error?: string }
+  | { type: 'recording'; state: OutputState; error?: string; file?: string }
+  | { type: 'stats'; stats: EngineStats }
+  /** 오디오 미터: 채널 id → 0~1 */
+  | { type: 'levels'; levels: Record<string, number> };
+
+export interface EngineSource {
+  id: string;
+  kind: SourceKind;
+  visible: boolean;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  options?: Record<string, string | number | boolean>;
+}
+
+export interface EngineScene {
+  id: string;
+  /** 위에서 아래 순서 (sources[0]이 맨 위) */
+  sources: EngineSource[];
+}
+
+/** 화면 → 엔진: 장면·소스·믹서 전체 모습. 엔진이 지금 OBS 상태와 비교해 바뀐 것만 고친다 */
+export interface EngineSnapshot {
+  scenes: EngineScene[];
+  /** 방송에 나가는 장면 */
+  programSceneId: string;
+  /** 편집 중인 장면 (스튜디오 모드일 때 왼쪽 미리보기) */
+  editSceneId: string;
+  selectedSourceId: string | null;
+  mixer: Pick<AudioChannel, 'id' | 'kind' | 'volume' | 'muted' | 'deviceId'>[];
+}
+
+/** 송출 화면 설정 (방송·녹화 중이 아닐 때만 바꾼다) */
+export interface VideoConfig {
+  width: number;
+  height: number;
+  fps: number;
+}
+
+export interface StreamStart {
+  server: string;
+  /** 스트림 키: 메인 프로세스 메모리에만 두고 저장·기록하지 않는다 */
+  key: string;
+  encoder: StreamSettings['encoder'];
+  bitrate: number;
+}
+
+/** 소스 속성 창의 장치·창·모니터 목록 */
+export interface DeviceList {
+  items: { value: string; label: string }[];
+}
+
+/** 미리보기 칸 위치 (창 안 물리 픽셀) */
+export interface DisplayRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+// ------------------------------------------------------------------ 이름
+
+/** OBS 안 이름은 겹치면 안 되므로 우리 id로 만든다 */
+export const obsSceneName = (sceneId: string) => `toona-scene:${sceneId}`;
+export const obsInputName = (sourceId: string) => `toona-src:${sourceId}`;
+
+// ------------------------------------------------------------------ 소스 → OBS 입력
+
+/** 장치 목록을 받을 수 있는 것: 소스 종류 + 마이크(audio_in)·스피커(audio_out) */
+export type DeviceKind = MediaKind | 'audio_in' | 'audio_out';
+
+/** 장치를 고르는 소스: OBS 입력 종류와 설정 키 */
+export const DEVICE_INPUT: Partial<Record<DeviceKind, { type: string; key: string }>> = {
+  audio_in: { type: 'wasapi_input_capture', key: 'device_id' },
+  audio_out: { type: 'wasapi_output_capture', key: 'device_id' },
+  webcam: { type: 'dshow_input', key: 'video_device_id' },
+  display: { type: 'monitor_capture', key: 'monitor_id' },
+  window: { type: 'window_capture', key: 'window' },
+  game: { type: 'game_capture', key: 'window' },
+};
+
+/** 게임 캡처 기본값: 전체 화면 게임 자동 */
+export const GAME_ANY = 'any_fullscreen';
+
+export interface InputPlan {
+  type: string;
+  settings: Record<string, string | number | boolean>;
+  /** exact: 소스 픽셀 = 칸 크기 (브라우저·위젯·텍스트), fit: 칸 안에 비율 유지해 맞춤 (캡처·카메라·이미지) */
+  fit: 'exact' | 'fit';
+}
+
+/** 위젯·텍스트는 앱이 띄우는 로컬 화면(같은 React 위젯)을 브라우저 소스로 넣는다 → 미리보기와 방송 모양이 같다 */
+/** base 예: http://127.0.0.1:<포트>/index.html?ws=<포트> (electron/overlay.ts) */
+export function overlayUrl(base: string, sourceId: string) {
+  return `${base}#/overlay?source=${encodeURIComponent(sourceId)}`;
+}
+
+/** 화면 → 위젯 화면(브라우저 소스): 위젯을 그리는 데 필요한 것만 */
+export interface OverlayState {
+  data: { donations: unknown[]; chat: unknown[]; crew: unknown; vote: unknown };
+  widgetSettings: Record<string, Record<string, string | number | boolean>>;
+  /** 소스 id → 종류·옵션 (텍스트 문구 등) */
+  sources: Record<string, { kind: SourceKind; w: number; h: number; options?: Record<string, string | number | boolean> }>;
+}
+
+const px = (v: number, max: number) => Math.max(2, Math.round(v * max));
+
+export function planInput(src: EngineSource, overlayBase: string): InputPlan {
+  const o = src.options ?? {};
+  const device = typeof o.device === 'string' ? o.device : '';
+  const w = px(src.w, CANVAS.width);
+  const h = px(src.h, CANVAS.height);
+  switch (src.kind) {
+    case 'webcam':
+    case 'display':
+    case 'window': {
+      const d = DEVICE_INPUT[src.kind]!;
+      return { type: d.type, settings: device ? { [d.key]: device, ...(src.kind === 'display' ? { capture_cursor: true } : {}) } : src.kind === 'display' ? { capture_cursor: true } : {}, fit: 'fit' };
+    }
+    case 'game':
+      return { type: 'game_capture', settings: !device || device === GAME_ANY ? { capture_mode: GAME_ANY } : { capture_mode: 'window', window: device }, fit: 'fit' };
+    case 'image':
+      return { type: 'image_source', settings: typeof o.file === 'string' && o.file ? { file: o.file } : {}, fit: 'fit' };
+    case 'browser':
+      return { type: 'browser_source', settings: { url: String(o.url ?? 'about:blank'), width: Number(o.width ?? w), height: Number(o.height ?? h), reroute_audio: true }, fit: 'fit' };
+    default:
+      // 텍스트·투네이션 위젯
+      return { type: 'browser_source', settings: { url: overlayUrl(overlayBase, src.id), width: w, height: h, reroute_audio: true, shutdown: false, css: '' }, fit: 'exact' };
+  }
+}
+
+/** 칸 위치·크기 → OBS 장면 항목 변환 (위치는 왼쪽 위 기준, fit이면 bounds 안에 비율 유지) */
+export function planTransform(src: EngineSource, plan: InputPlan) {
+  const position = { x: Math.round(src.x * CANVAS.width), y: Math.round(src.y * CANVAS.height) };
+  if (plan.fit === 'exact') return { position, boundsType: 0, bounds: { x: 0, y: 0 } };
+  // boundsType 2 = ScaleInner (비율 유지, 칸 안에 맞춤)
+  return { position, boundsType: 2, bounds: { x: Math.max(2, Math.round(src.w * CANVAS.width)), y: Math.max(2, Math.round(src.h * CANVAS.height)) } };
+}
+
+// ------------------------------------------------------------------ 인코더
+
+/** 인코더 설정값 → OBS 인코더 id 후보 (앞에서부터 이 PC에 있는 것을 쓴다) */
+export const ENCODER_IDS: Record<Exclude<StreamSettings['encoder'], 'auto'>, string[]> = {
+  qsv: ['obs_qsv11_v2', 'obs_qsv11'],
+  nvenc: ['obs_nvenc_h264_tex', 'jim_nvenc', 'ffmpeg_nvenc'],
+  amf: ['h264_texture_amf', 'amd_amf_h264'],
+  x264: ['obs_x264'],
+};
+
+/** 자동: 인텔 QuickSync → NVIDIA → AMD → 소프트웨어(x264) */
+export function pickEncoder(pref: StreamSettings['encoder'], available: string[]): string {
+  const order: (keyof typeof ENCODER_IDS)[] = pref === 'auto' ? ['qsv', 'nvenc', 'amf', 'x264'] : [pref, 'x264'];
+  for (const k of order) {
+    const id = ENCODER_IDS[k].find((x) => available.includes(x));
+    if (id) return id;
+  }
+  return 'obs_x264';
+}
+
+export const ENCODER_LABEL: Record<string, string> = {
+  obs_qsv11_v2: '인텔 QuickSync',
+  obs_qsv11: '인텔 QuickSync',
+  obs_nvenc_h264_tex: 'NVIDIA NVENC',
+  jim_nvenc: 'NVIDIA NVENC',
+  ffmpeg_nvenc: 'NVIDIA NVENC',
+  h264_texture_amf: 'AMD AMF',
+  amd_amf_h264: 'AMD AMF',
+  obs_x264: '소프트웨어 (x264)',
+};
+
+/** 오디오 미터: dB(-60~0) → 0~1 */
+export const dbToLevel = (db: number) => (Number.isFinite(db) ? Math.max(0, Math.min(1, (db + 60) / 60)) : 0);
+
+/** 송출 해상도 문자열 → 숫자 */
+export function parseResolution(r: string): { width: number; height: number } {
+  const m = /^(\d+)x(\d+)$/.exec(r);
+  return m ? { width: Number(m[1]), height: Number(m[2]) } : { width: 1280, height: 720 };
+}
+
+/** OBS 출력 오류 코드 → 쉬운 문구 */
+export function outputErrorText(code: number, error: string): string {
+  switch (code) {
+    case -1:
+      return '송출 주소가 잘못됐어요. 설정 › 방송의 서버 주소를 확인해 주세요.';
+    case -2:
+      return '방송 서버에 연결하지 못했어요. 인터넷 연결과 스트림 키를 확인해 주세요.';
+    case -3:
+      return '방송 서버가 스트림 키를 받지 않았어요. 스트림 키를 다시 확인해 주세요.';
+    case -5:
+      return '방송 서버와 연결이 끊겼어요.';
+    case -7:
+      return '디스크 공간이 부족해요.';
+    case -8:
+    case -65:
+      return '인코더를 시작하지 못했어요. 설정 › 출력에서 인코더를 소프트웨어(x264)로 바꿔 보세요.';
+    default:
+      return error ? `송출 오류: ${error}` : `송출 오류 (코드 ${code})`;
+  }
+}

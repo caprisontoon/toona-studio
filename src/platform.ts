@@ -2,6 +2,7 @@
 import type { Donation } from './types';
 import type { LiveStatus } from './api/toonation';
 import type { HttpResult, LoginResult, ServerCall, ServerCommand, ServerEvent, ServerFetch, ServerInfo } from './api/toonaServer';
+import type { DeviceKind, DeviceList, DisplayRect, EngineEvent, EngineSnapshot, EngineStatus, OverlayState, StreamStart, VideoConfig } from './studio/engineSpec';
 
 export type UpdateStatus =
   | { state: 'idle'; checkedAt?: number }
@@ -85,6 +86,24 @@ export interface DesktopBridge {
     getAuto(): Promise<boolean>;
     setAuto(on: boolean): Promise<void>;
     onStatus(cb: (s: UpdateStatus) => void): () => void;
+  };
+  /** 방송 엔진 (OBS, electron/obsEngine.ts) */
+  engine: {
+    status(): Promise<EngineStatus>;
+    sync(snap: EngineSnapshot): void;
+    setVideo(v: VideoConfig): void;
+    /** 위젯 화면(브라우저 소스)에 보낼 데이터 */
+    publishOverlay(state: OverlayState): void;
+    startStream(opts: StreamStart): Promise<{ ok: true } | { ok: false; error: string }>;
+    stopStream(): void;
+    startRecording(encoder: StreamStart['encoder']): Promise<{ ok: true } | { ok: false; error: string }>;
+    stopRecording(): void;
+    devices(kind: DeviceKind): Promise<DeviceList>;
+    /** OBS 미리보기를 이 자리에 (null이면 숨김) */
+    display(name: 'main' | 'edit', rect: DisplayRect | null, dark: boolean): void;
+    pickImage(): Promise<string | null>;
+    showFile(file: string): void;
+    onEvent(cb: (ev: EngineEvent) => void): () => void;
   };
   openExternal(url: string): void;
   quit(): void;

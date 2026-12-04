@@ -5,12 +5,12 @@ import { Bell, Circle, Copy, Gauge, LayoutGrid, MonitorSmartphone, Minus, Puzzle
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import symbol64 from '../../assets/brand/toonation-symbol-64.png';
 import { APP_VERSION } from '../../state/data';
-import { api } from '../../state/app';
 import { useData, useNow } from '../../lib/hooks';
 import { desktop } from '../../platform';
 import { Popover } from '../../components/ui';
 import { useStore } from '../../state/store';
 import { DROPPED_WARN, stopStream } from '../agent';
+import { toggleRecording } from '../engine';
 import { SBtn } from '../parts';
 import { openSettings, setStudioMode, studioStore, type Page } from '../store';
 import { fireTest, TESTS } from '../testWidgets';
@@ -165,15 +165,12 @@ export function StatusBar() {
             </SBtn>
           ))}
         </div>
-        <p className="px-1 pt-2 text-micro text-text-tertiary">이 PC의 미리보기와 미니 피드에만 보여요. 방송 알림창 테스트는 투네이션 서버 API 확인 후 연결해요.</p>
+        <p className="px-1 pt-2 text-micro text-text-tertiary">이 PC의 미리보기에만 보여요. 방송 알림창 테스트는 투네이션 서버 API 확인 후 연결해요.</p>
       </Popover>
       <button
         aria-label={rec ? '녹화 중지' : '녹화 시작'}
-        title={rec ? `녹화 중 ${hms(now - rec.since)}` : '녹화 (목업)'}
-        onClick={() => {
-          studioStore.set({ recording: rec ? null : { since: Date.now() } });
-          api.toast(rec ? '녹화를 멈췄어요 (목업: 파일은 만들지 않아요)' : '녹화를 시작했어요 (목업: 파일은 만들지 않아요)');
-        }}
+        title={rec ? `녹화 중 ${hms(now - rec.since)}` : '녹화 (내 동영상 › 투네이션 스튜디오 폴더에 저장)'}
+        onClick={toggleRecording}
         className={`h-8 rounded-pill flex items-center justify-center gap-1 text-[10px] font-extrabold border ${rec ? 'px-2.5 bg-danger-strong border-danger-strong text-white' : 'w-8 border-line-control text-danger hover:bg-surface-raised'}`}
       >
         <Circle size={rec ? 8 : 10} fill="currentColor" />
