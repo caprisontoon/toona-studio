@@ -2,7 +2,7 @@
 // 창 하나(편집기)를 띄우고, 설치형 전용 기능을 맡는다:
 // 창 버튼·위치 기억, 투네이션 서버 로그인·실시간 연결(리모컨에서 가져옴), 자동 업데이트, 방송 중 닫기 확인.
 // 방송 엔진(OBS, obs-studio-node)은 엔진 전용 프로세스에서 돌고 여기서 부린다 (electron/engineClient.ts, docs/studio/방송엔진-OBS.md).
-import { BrowserWindow, app, crashReporter, dialog, ipcMain, screen, session, shell, type IpcMainEvent, type Rectangle } from 'electron';
+import { BrowserWindow, app, crashReporter, dialog, globalShortcut, ipcMain, screen, session, shell, type IpcMainEvent, type Rectangle } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ToonationFeed } from './toonation';
@@ -296,6 +296,22 @@ ipcMain.on('engine:display', (e, name: 'main' | 'edit', rect: DisplayRect | null
   if (rect && rect.width > 0 && rect.height > 0) engine.showDisplay(win, name, rect, dark);
   else engine.hideDisplay(name);
 });
+// 전역 단축키: 화면이 준 목록으로 다시 등록하고, 눌리면 화면에 동작 id를 알린다. 등록 못 한 키 이름을 돌려준다
+ipcMain.handle('hotkeys:setGlobal', (_e, list: { accelerator: string; id: string }[]) => {
+  globalShortcut.unregisterAll();
+  const failed: string[] = [];
+  for (const h of Array.isArray(list) ? list.slice(0, 100) : []) {
+    if (typeof h?.accelerator !== 'string' || typeof h.id !== 'string') continue;
+    try {
+      if (!globalShortcut.register(h.accelerator, () => main?.webContents.send('hotkeys:fire', h.id))) failed.push(h.accelerator);
+    } catch {
+      failed.push(h.accelerator);
+    }
+  }
+  return failed;
+});
+app.on('will-quit', () => globalShortcut.unregisterAll());
+
 // 프로젝터 (다른 모니터·창에 방송 화면이나 장면 크게 보기)
 let projectors: Projectors | null = null;
 ipcMain.handle('projector:monitors', () => listMonitors());

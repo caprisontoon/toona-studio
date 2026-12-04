@@ -28,7 +28,7 @@ import {
   mixerMask,
   recordMask,
   syncOffset,
-  sceneReaches,
+  acceptedNesting,
   planInput,
   planTransform,
   type DeviceKind,
@@ -478,7 +478,8 @@ export class ObsEngine {
         seen.add(sc.id);
         if (!this.scenes.has(sc.id)) this.scenes.set(sc.id, { scene: osn.SceneFactory.create(obsSceneName(sc.id)), items: new Map(), order: '' });
       }
-      for (const sc of snap.scenes) this.syncScene(this.scenes.get(sc.id)!, sc.sources, snap.selectedSourceId, sc.id, snap.scenes);
+      const nesting = acceptedNesting(snap.scenes);
+      for (const sc of snap.scenes) this.syncScene(this.scenes.get(sc.id)!, sc.sources, snap.selectedSourceId, sc.id, nesting);
       this.applyTransition(snap);
       // 방송 장면 바꾸기 (고른 전환 효과로)
       if (snap.programSceneId !== this.programSceneId) {
@@ -507,7 +508,7 @@ export class ObsEngine {
     }
   }
 
-  private syncScene(entry: { scene: OsnScene; items: Map<string, Tracked>; order: string }, sources: EngineSource[], selected: string | null, sceneId: string, all: EngineSnapshot['scenes']) {
+  private syncScene(entry: { scene: OsnScene; items: Map<string, Tracked>; order: string }, sources: EngineSource[], selected: string | null, sceneId: string, nesting: Set<string>) {
     const osn = this.osn;
     const seen = new Set<string>();
     // 아래(마지막)부터 추가해야 OBS 순서가 맞는다
@@ -515,7 +516,7 @@ export class ObsEngine {
       const plan = planInput(src, this.overlayBase);
       // 장면 안에 장면: 없는 장면·돌고 도는 넣기는 건너뛴다 (있던 항목은 아래에서 정리)
       const nested = plan.type.startsWith('scene:') ? plan.type.slice(6) : null;
-      if (nested !== null && (!nested || !this.scenes.has(nested) || sceneReaches(all, nested, sceneId))) continue;
+      if (nested !== null && (!this.scenes.has(nested) || !nesting.has(`${sceneId}/${src.id}`))) continue;
       seen.add(src.id);
       const settingsKey = JSON.stringify(plan.settings);
       let t = entry.items.get(src.id);

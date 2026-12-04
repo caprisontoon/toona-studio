@@ -85,3 +85,14 @@ describe('장면 안에 장면', () => {
     expect(a.sources[0].options?.scene).toBe(b.id);
   });
 });
+
+describe('엔진의 장면 넣기 (꼬인 데이터)', () => {
+  it('서로 넣은 두 장면은 앞의 넣기만 받아들인다', async () => {
+    const { acceptedNesting } = await import('./engineSpec');
+    const scenes = [
+      { id: 'a', sources: [{ id: 'n', kind: 'scene', options: { scene: 'b' } }] },
+      { id: 'b', sources: [{ id: 'x', kind: 'color' }, { id: 'loop', kind: 'scene', options: { scene: 'a' } }, { id: 'self', kind: 'scene', options: { scene: 'b' } }, { id: 'gone', kind: 'scene', options: { scene: 'zz' } }] },
+    ];
+    expect([...acceptedNesting(scenes)]).toEqual(['a/n']);
+  });
+});

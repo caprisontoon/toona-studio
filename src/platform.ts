@@ -32,6 +32,11 @@ export interface DesktopBridge {
     isMaximized(): Promise<boolean>;
     onMaximized(cb: (on: boolean) => void): () => void;
   };
+  /** 전역 단축키: 프로그램이 뒤에 있어도 동작 (등록 못 한 키 이름을 돌려준다) */
+  hotkeys?: {
+    setGlobal(list: { accelerator: string; id: string }[]): Promise<string[]>;
+    onFire(cb: (id: string) => void): () => void;
+  };
   /** 프로젝터: 방송 화면이나 장면을 다른 모니터(전체 화면)·창에 크게 */
   projector: {
     monitors(): Promise<{ index: number; label: string }[]>;

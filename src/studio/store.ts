@@ -97,6 +97,16 @@ export interface CollectionData {
 /** 녹화·리플레이 버퍼 설정 (인코더는 송출 설정을 같이 쓴다) */
 export type RecordSettings = Omit<RecordOptions, 'encoder'>;
 
+/** 단축키 바꾸기 (key: 키 이름, '' = 없음, null = 기본으로) */
+export function setHotkey(id: string, key: string | null) {
+  studioStore.set((s) => {
+    const next = { ...s.hotkeys };
+    if (key === null) delete next[id];
+    else next[id] = key;
+    return { hotkeys: next };
+  });
+}
+
 export function setRecord(patch: Partial<RecordSettings>) {
   studioStore.set((s) => ({ record: normalizeRecord({ ...s.record, ...patch }) }));
 }
@@ -241,6 +251,10 @@ export interface StudioState {
   recording: { since: number } | null;
   /** 녹화·리플레이 버퍼 설정 (설정 › 출력) */
   record: RecordSettings;
+  /** 바꾼 단축키 (동작 id → 키 이름, '' = 없음). 없는 동작은 기본 키 (hotkeys.ts) */
+  hotkeys: Record<string, string>;
+  /** 프로그램이 뒤에 있어도 단축키 쓰기 (Ctrl·Alt 조합, F키, 숫자패드만) */
+  globalHotkeys: boolean;
   /** 리플레이 버퍼 (방금 장면 저장) */
   replay: 'off' | 'starting' | 'live' | 'stopping';
   /** 가상 카메라 */
@@ -442,7 +456,7 @@ export const LAYOUTS: Record<LayoutId, { name: string; desc: string; slots: numb
  * 스트림 키는 여기에 남기지 않는다 (기억하기는 메인 프로세스가 윈도우 보안 저장소로 암호화해 저장, src/studio/streamKey.ts).
  */
 const SAVE_KEY = 'toona.studio';
-type Saved = Pick<StudioState, 'scenes' | 'activeSceneId' | 'mixer' | 'stream' | 'record' | 'layout' | 'bottomHeight' | 'widgetSettings' | 'dualOutput' | 'transition' | 'collections' | 'collectionId' | 'collectionData'>;
+type Saved = Pick<StudioState, 'scenes' | 'activeSceneId' | 'mixer' | 'stream' | 'record' | 'hotkeys' | 'globalHotkeys' | 'layout' | 'bottomHeight' | 'widgetSettings' | 'dualOutput' | 'transition' | 'collections' | 'collectionId' | 'collectionData'>;
 function loadSaved(): Partial<Saved> {
   try {
     const raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(SAVE_KEY);
@@ -535,6 +549,8 @@ export const studioStore = createStore<StudioState>({
   live: { state: 'off' },
   recording: null,
   record: normalizeRecord(saved.record),
+  hotkeys: saved.hotkeys && typeof saved.hotkeys === 'object' ? Object.fromEntries(Object.entries(saved.hotkeys).filter(([, v]) => typeof v === 'string')) : {},
+  globalHotkeys: saved.globalHotkeys === true,
   replay: 'off',
   vcam: 'off',
   stats: { fps: 0, kbps: 0, cpu: 0, dropped: 0 },
@@ -592,7 +608,7 @@ export const studioStore = createStore<StudioState>({
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 let lastSaved: Saved | null = null;
-const SAVED_KEYS: (keyof Saved)[] = ['scenes', 'activeSceneId', 'mixer', 'stream', 'record', 'layout', 'bottomHeight', 'widgetSettings', 'dualOutput', 'transition', 'collections', 'collectionId', 'collectionData'];
+const SAVED_KEYS: (keyof Saved)[] = ['scenes', 'activeSceneId', 'mixer', 'stream', 'record', 'hotkeys', 'globalHotkeys', 'layout', 'bottomHeight', 'widgetSettings', 'dualOutput', 'transition', 'collections', 'collectionId', 'collectionData'];
 studioStore.subscribe(() => {
   const s = studioStore.get();
   if (lastSaved && SAVED_KEYS.every((k) => lastSaved![k] === s[k])) return;

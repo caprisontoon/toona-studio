@@ -12,8 +12,9 @@ import { desktop, openUrl, type AppInfo, type UpdateStatus } from '../../platfor
 import { Confirm, Toggle } from '../../components/ui';
 import { SBtn, Seg, Tag, inputCls } from '../parts';
 import { ChildWindow } from '../Window';
-import { SHORTCUTS } from '../shortcuts';
-import { CHANNEL_META, LAYOUTS, bitrateRange, setRecord, studioStore, type SettingsTab, type StreamSettings } from '../store';
+import { captureState, currentActions } from '../shortcuts';
+import { FIXED_KEYS, RESERVED, canBeGlobal, comboFromEvent, conflictOf, keyOf, showKey, type HotkeyAction, type HotkeyGroup } from '../hotkeys';
+import { CHANNEL_META, LAYOUTS, bitrateRange, setHotkey, setRecord, studioStore, type SettingsTab, type StreamSettings } from '../store';
 import { ChannelDeviceSelect } from '../ChannelWindow';
 import { engineStore, hasEngine, setPreviewMode, useDevices, useEngineNotice } from '../engine';
 import { ENCODER_LABEL, pickEncoder } from '../engineSpec';
@@ -562,15 +563,106 @@ function Audio() {
 // ------------------------------------------------------------------ 단축키
 
 function Hotkeys() {
+  const overrides = useStore(studioStore, (x) => x.hotkeys);
+  const global = useStore(studioStore, (x) => x.globalHotkeys);
+  const scenes = useStore(studioStore, (x) => x.scenes);
+  const mixer = useStore(studioStore, (x) => x.mixer);
+  const actions = currentActions({ ...studioStore.get(), scenes, mixer });
+  const [editing, setEditing] = useState<string | null>(null);
+  const [msg, setMsg] = useState<{ id: string; text: string; tone: 'info' | 'error' } | null>(null);
+  const groups: HotkeyGroup[] = ['방송', '장면', '소리', '프로그램'];
+  const changed = Object.keys(overrides).length > 0;
+
+  // 키 받기: 누른 키를 이 동작에 준다 (Esc 취소, Backspace 없음). 다른 동작이 쓰던 키면 옮겨 온다
+  useEffect(() => {
+    if (!editing) return;
+    captureState.on = true;
+    void desktop?.hotkeys?.setGlobal([]); // 전역 키가 키 받기를 가로채지 않게 잠깐 풀기
+    const h = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.code === 'Escape') return setEditing(null);
+      if (e.code === 'Backspace' || e.code === 'Delete') {
+        setHotkey(editing, '');
+        return setEditing(null);
+      }
+      const combo = comboFromEvent(e);
+      if (!combo) return; // 보조 키만 누름 → 계속 기다림
+      if (RESERVED.has(combo)) {
+        setMsg({ id: editing, text: `${showKey(combo)}는 편집에 쓰는 키라 줄 수 없어요.`, tone: 'error' });
+        return setEditing(null);
+      }
+      const other = conflictOf(actions, overrides, editing, combo);
+      if (other) setHotkey(other.id, '');
+      setHotkey(editing, combo);
+      setMsg(other ? { id: editing, text: `「${other.label}」에서 이 키를 옮겨 왔어요.`, tone: 'info' } : null);
+      setEditing(null);
+    };
+    window.addEventListener('keydown', h, true);
+    return () => {
+      window.removeEventListener('keydown', h, true);
+      captureState.on = false;
+      studioStore.set((x) => ({ hotkeys: { ...x.hotkeys } })); // 전역 키 다시 등록
+    };
+  }, [editing]); // eslint-disable-line react-hooks/exhaustive-deps
+
   return (
     <div>
-      {SHORTCUTS.map((k) => (
+      <Row label="프로그램이 뒤에 있어도 단축키 쓰기" desc="게임 중에도 녹화·장면 바꾸기를 할 수 있어요. Ctrl·Alt가 들어간 키, F1~F24, 숫자패드 키만 돼요 (글자 키 하나는 다른 프로그램 타자를 막아서 안 돼요).">
+        <Toggle on={global} onChange={(v) => studioStore.set({ globalHotkeys: v })} label="전역 단축키" />
+      </Row>
+      {groups.map((g) => (
+        <div key={g}>
+          <div className="pt-5 pb-1 text-caption font-bold text-text-secondary">{g}</div>
+          {actions
+            .filter((a) => a.group === g)
+            .map((a) => (
+              <HotkeyRow key={a.id} a={a} value={keyOf(a, overrides)} changed={a.id in overrides} editing={editing === a.id} global={global} msg={msg?.id === a.id ? msg : null} onEdit={() => { setMsg(null); setEditing(editing === a.id ? null : a.id); }} />
+            ))}
+        </div>
+      ))}
+      <div className="pt-5 pb-1 text-caption font-bold text-text-secondary">편집 (바꿀 수 없음)</div>
+      {FIXED_KEYS.map((k) => (
         <Row key={k.keys} label={k.label}>
-          <kbd className="inline-flex h-7 px-2 items-center rounded-tag border border-line-strong bg-surface-raised font-num text-caption font-semibold text-text">{k.keys}</kbd>
+          <kbd className="inline-flex h-7 px-2 items-center rounded-tag border border-line bg-surface-raised font-num text-caption font-semibold text-text-secondary">{k.keys}</kbd>
         </Row>
       ))}
-      <Note>글자를 입력하는 칸에 있을 때와 설정 같은 창이 열려 있을 때는 단축키가 동작하지 않아요 (Ctrl+K는 언제나 동작). 단축키 바꾸기는 다음 버전에서 넣을게요.</Note>
+      <div className="pt-4 flex items-center gap-2">
+        <SBtn size="sm" variant="secondary" disabled={!changed} onClick={() => studioStore.set({ hotkeys: {} })}>
+          모두 기본으로
+        </SBtn>
+        <span className="text-micro text-text-tertiary">키 칸을 누르고 원하는 키를 누르세요. Esc 취소, Backspace 지우기.</span>
+      </div>
+      <Note>글자를 입력하는 칸에 있을 때와 설정 같은 창이 열려 있을 때는 단축키가 동작하지 않아요 (AI 에이전트 키는 언제나 동작).</Note>
     </div>
+  );
+}
+
+function HotkeyRow({ a, value, changed, editing, global, msg, onEdit }: { a: HotkeyAction; value: string; changed: boolean; editing: boolean; global: boolean; msg: { text: string; tone: 'info' | 'error' } | null; onEdit: () => void }) {
+  return (
+    <Row
+      label={a.label}
+      desc={
+        msg ? (
+          <span className={msg.tone === 'error' ? 'text-danger-text' : 'text-link'}>{msg.text}</span>
+        ) : global && value && !canBeGlobal(value) ? (
+          '이 키는 프로그램이 앞에 있을 때만 동작해요'
+        ) : undefined
+      }
+    >
+      <span className="flex items-center gap-1.5">
+        <button
+          aria-label={`${a.label} 단축키`}
+          onClick={onEdit}
+          className={`min-w-[120px] h-8 px-3 rounded-control border font-num text-caption font-semibold ${editing ? 'border-brand bg-brand-tint text-link animate-pulse' : value ? 'border-line-strong bg-surface-raised text-text hover:border-brand' : 'border-dashed border-line-control text-text-tertiary hover:border-brand'}`}
+        >
+          {editing ? '키를 누르세요…' : showKey(value)}
+        </button>
+        <button aria-label={`${a.label} 기본으로`} title={`기본으로 (${showKey(a.def)})`} disabled={!changed} onClick={() => setHotkey(a.id, null)} className="w-7 h-7 rounded-control flex items-center justify-center text-text-tertiary hover:text-text hover:bg-surface-raised disabled:opacity-0">
+          <RefreshCw size={13} />
+        </button>
+      </span>
+    </Row>
   );
 }
 

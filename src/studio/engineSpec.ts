@@ -323,13 +323,30 @@ export function outputErrorText(code: number, error: string): string {
 
 // ------------------------------------------------------------------ 장면 안에 장면
 
-type NestSource = { kind: string; options?: Record<string, string | number | boolean> };
+type NestSource = { id?: string; kind: string; options?: Record<string, string | number | boolean> };
 type NestScene = { id: string; sources: NestSource[] };
 
 /** 장면 소스가 보여 주는 장면 id (장면 소스가 아니면 '') */
 export const nestedSceneId = (src: NestSource) => (src.kind === 'scene' && typeof src.options?.scene === 'string' ? src.options.scene : '');
 
 /** from 장면이 (안에 넣은 장면을 따라가며) to 장면을 보여 주는지 */
+/** 엔진이 실제로 넣을 장면 넣기 ("장면id/소스id"). 앞에서부터 받아들이고, 이미 받아들인 것과 돌고 도는 넣기가 되는 것만 뺀다
+ *  (화면에서는 canNestScene이 막지만, 저장된 데이터가 꼬여 있어도 한쪽은 보이게) */
+export function acceptedNesting(scenes: NestScene[]): Set<string> {
+  const ok = new Set<string>();
+  const graph: NestScene[] = scenes.map((sc) => ({ id: sc.id, sources: [] }));
+  for (const sc of scenes) {
+    const g = graph.find((x) => x.id === sc.id)!;
+    for (const src of sc.sources) {
+      const id = nestedSceneId(src);
+      if (!id || !scenes.some((x) => x.id === id) || sceneReaches(graph, id, sc.id)) continue;
+      ok.add(`${sc.id}/${src.id}`);
+      g.sources.push(src);
+    }
+  }
+  return ok;
+}
+
 export function sceneReaches(scenes: NestScene[], from: string, to: string, seen = new Set<string>()): boolean {
   if (from === to) return true;
   if (seen.has(from)) return false;

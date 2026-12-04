@@ -18,6 +18,10 @@ contextBridge.exposeInMainWorld('toona', {
     isMaximized: () => ipcRenderer.invoke('window:isMaximized'),
     onMaximized: (cb: (on: boolean) => void) => on('window:maximized', cb),
   },
+  hotkeys: {
+    setGlobal: (list: unknown) => ipcRenderer.invoke('hotkeys:setGlobal', list),
+    onFire: (cb: (id: string) => void) => on('hotkeys:fire', cb),
+  },
   projector: {
     monitors: () => ipcRenderer.invoke('projector:monitors'),
     open: (t: unknown) => ipcRenderer.invoke('projector:open', t),
