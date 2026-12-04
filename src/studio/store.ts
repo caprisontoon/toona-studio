@@ -3,6 +3,7 @@
 // 실제 캡처·인코딩·송출은 방송 엔진(OBS)이 이 상태를 받아 한다 (src/studio/engine.ts, electron/obsEngine.ts).
 import { createStore } from '../state/store';
 import { makeFilter, type FilterType, type SourceFilter } from './filters';
+import { cleanTransform, type SourceTransform } from './transform';
 
 /** 투네이션 위젯 (위젯 메뉴·소스 추가의 [위젯] 탭) */
 export type WidgetKind = 'toonAlert' | 'toonChat' | 'toonGoal' | 'toonVote' | 'toonRoulette' | 'toonCrew' | 'toonRank' | 'toonTicker' | 'toonVideo';
@@ -34,6 +35,8 @@ export interface StudioSource extends Rect {
   options?: Record<string, string | number | boolean>;
   /** 화면 필터 (크로마키·색 보정 등, 위에서부터 차례로 적용) */
   filters?: SourceFilter[];
+  /** 회전·뒤집기·자르기 (없으면 그대로) */
+  xf?: SourceTransform;
 }
 
 export interface Scene {
@@ -171,6 +174,8 @@ export interface StudioState {
   sourceEditor: string | null;
   /** 필터 창: 소스(지금 장면) 또는 믹서 채널 */
   filterEditor: FilterTarget | null;
+  /** 변형 편집 창 (소스 id) */
+  transformEditor: string | null;
   goLiveOpen: boolean;
   /** 소스 오른쪽 클릭 메뉴 (화면 좌표) */
   contextMenu: { x: number; y: number; sourceId: string } | null;
@@ -357,6 +362,7 @@ export const studioStore = createStore<StudioState>({
   addSource: null,
   sourceEditor: null,
   filterEditor: null,
+  transformEditor: null,
   goLiveOpen: false,
   contextMenu: null,
   renamingSourceId: null,
@@ -458,6 +464,53 @@ export function fitSource(id: string, how: 'center' | 'fill') {
   const r = vertical ? verticalRect(src) : src;
   const next: Rect = how === 'fill' ? { x: 0, y: 0, w: 1, h: 1 } : { x: (1 - r.w) / 2, y: (1 - r.h) / 2, w: r.w, h: r.h };
   updateSource(id, vertical ? { v: next } : next);
+}
+
+// ------------------------------------------------------------------ 소스 다듬기 (회전·뒤집기·자르기·정렬)
+
+/** 변형 바꾸기: 기본값은 빼고 저장 (잠근 소스는 그대로) */
+export function setTransform(id: string, patch: Partial<SourceTransform>) {
+  const src = findSource(id);
+  if (!src || src.locked) return;
+  updateSource(id, { xf: cleanTransform({ ...src.xf, ...patch }) });
+}
+export const rotateSource = (id: string, deg: number) => setTransform(id, { rotation: (findSource(id)?.xf?.rotation ?? 0) + deg });
+export const flipSource = (id: string, axis: 'h' | 'v') => {
+  const xf = findSource(id)?.xf;
+  setTransform(id, axis === 'h' ? { flipH: !xf?.flipH } : { flipV: !xf?.flipV });
+};
+/** 회전·뒤집기·자르기 모두 없애기 (위치·크기는 그대로) */
+export function resetTransform(id: string) {
+  const src = findSource(id);
+  if (src && !src.locked) updateSource(id, { xf: undefined });
+}
+export const openTransform = (id: string) => studioStore.set({ transformEditor: id, contextMenu: null });
+
+export type AlignTo = 'left' | 'hcenter' | 'right' | 'top' | 'vcenter' | 'bottom';
+/** 화면 가장자리·가운데에 맞추기 (지금 고른 화면: 가로 또는 세로) */
+export function alignSource(id: string, to: AlignTo) {
+  const s = studioStore.get();
+  const src = findSource(id, s);
+  if (!src || src.locked) return;
+  const vertical = s.dualOutput && s.selectedDisplay === 'vertical';
+  const r = vertical ? verticalRect(src) : src;
+  const next: Rect = { x: r.x, y: r.y, w: r.w, h: r.h };
+  if (to === 'left') next.x = 0;
+  if (to === 'hcenter') next.x = (1 - r.w) / 2;
+  if (to === 'right') next.x = 1 - r.w;
+  if (to === 'top') next.y = 0;
+  if (to === 'vcenter') next.y = (1 - r.h) / 2;
+  if (to === 'bottom') next.y = 1 - r.h;
+  updateSource(id, vertical ? { v: next } : next);
+}
+
+/** 지금 고른 화면(가로/세로)에서의 위치 바꾸기 (변형 편집 창) */
+export function setSourceRect(id: string, r: Rect) {
+  const s = studioStore.get();
+  const src = findSource(id, s);
+  if (!src || src.locked) return;
+  const vertical = s.dualOutput && s.selectedDisplay === 'vertical';
+  updateSource(id, vertical ? { v: r } : r);
 }
 
 /** 방향키로 선택한 소스 옮기기 (가로 화면 1px = 1/1920) */

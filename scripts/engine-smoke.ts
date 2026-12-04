@@ -130,6 +130,8 @@ app.whenReady().then(async () => {
               { id: 'fk', type: 'chromaKey', enabled: false, settings: {} },
             ],
           },
+          // 다듬기: 90° 회전 + 좌우 뒤집기 + 왼쪽 30% 자르기
+          { id: 'img2', kind: 'image', visible: true, x: 0.42, y: 0.4, w: 0.2, h: 0.36, options: { file: path.resolve('build/icon.png') }, xf: { rotation: 90, flipH: true, crop: { l: 0.3, t: 0, r: 0, b: 0 } } },
           { id: 'dsp', kind: 'display', visible: true, x: 0, y: 0, w: 1, h: 1 },
         ],
       },
@@ -153,6 +155,14 @@ app.whenReady().then(async () => {
   const names = (k: string) => (fr[k] ?? []).map(([n]) => n.split(':').pop());
   check(names('smoke/img').join(',') === 'fc,fk' && fr['smoke/img']?.[1]?.[1] === false, '소스 필터 (색 보정 + 꺼진 크로마키)');
   check(names('audio/mic').join(',') === 'ns,ng,cp', '마이크 필터 (잡음 제거·노이즈 게이트·컴프레서)');
+
+  // 다듬기: 회전·뒤집기·자르기·가운데 기준 위치 (자르기는 원본 크기를 알아야 해서 1초 뒤 다시 맞춘다)
+  await sleep(1500);
+  const it = await engine.itemReport('smoke', 'img2');
+  log('다듬기', it);
+  check(!!it && it.rotation === 90 && it.scale.x < 0 && it.scale.y > 0, '회전 90° + 좌우 뒤집기');
+  check(!!it && it.alignment === 0 && Math.abs(it.position.x - Math.round(0.52 * 1920)) <= 1 && Math.abs(it.position.y - Math.round(0.58 * 1080)) <= 1, '상자 가운데 기준 위치');
+  check(!!it && it.size.w > 0 && it.crop.left === Math.round(0.3 * it.size.w) && it.crop.right === 0, `왼쪽 30% 자르기 (${it?.crop.left}px / 원본 ${it?.size.w}px)`);
 
   // 미리보기 창 붙이기 (예외만 확인)
   const win = new BrowserWindow({ width: 1280, height: 800, show: true, backgroundColor: '#0e0f12' });

@@ -17,6 +17,7 @@ import { DockPanel, DockRail, NoticeCard } from './studio/Dock';
 import { DeleteSourceConfirm, SourceContextMenu } from './studio/editor/SourceMenu';
 import { Onboarding } from './studio/Onboarding';
 import { FiltersWindow } from './studio/FiltersWindow';
+import { TransformWindow } from './studio/TransformWindow';
 import { useShortcuts } from './studio/shortcuts';
 import { stopStream } from './studio/agent';
 import { SBtn } from './studio/parts';
@@ -32,6 +33,7 @@ export default function App() {
   const addSource = useStore(studioStore, (s) => s.addSource);
   const sourceEditor = useStore(studioStore, (s) => s.sourceEditor);
   const filterEditor = useStore(studioStore, (s) => s.filterEditor);
+  const transformEditor = useStore(studioStore, (s) => s.transformEditor);
   const goLive = useStore(studioStore, (s) => s.goLiveOpen);
   const liveState = useStore(studioStore, (s) => s.live.state);
   const recording = useStore(studioStore, (s) => !!s.recording);
@@ -68,6 +70,7 @@ export default function App() {
       {onboarding && <Onboarding />}
       {addSource && <AddSourceWindow tab={addSource.tab} pick={addSource.pick} />}
       {sourceEditor && <SourceEditor id={sourceEditor} />}
+      {transformEditor && <TransformWindow id={transformEditor} />}
       {filterEditor && <FiltersWindow key={`${filterEditor.target}:${filterEditor.id}`} target={filterEditor} />}
       {widgetEditor && <WidgetEditor key={widgetEditor} kind={widgetEditor} />}
       {goLive && <GoLiveWindow />}

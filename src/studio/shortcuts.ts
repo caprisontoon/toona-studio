@@ -4,7 +4,7 @@ import { useEffect } from 'react';
 import { api } from '../state/app';
 import { toggleDock } from './Dock';
 import { askDeleteSource } from './editor/SourceMenu';
-import { duplicateSource, micChannel, nudgeSource, openSettings, selectScene, studioStore, transition, updateChannel } from './store';
+import { duplicateSource, micChannel, nudgeSource, openSettings, openTransform, selectScene, studioStore, transition, updateChannel } from './store';
 
 export const SHORTCUTS: { keys: string; label: string }[] = [
   { keys: '1 ~ 9', label: '장면 바꾸기 (장면 목록 순서)' },
@@ -12,6 +12,7 @@ export const SHORTCUTS: { keys: string; label: string }[] = [
   { keys: 'M', label: '마이크 음소거 / 해제' },
   { keys: '방향키', label: '선택한 소스 1px 옮기기 (Shift: 10px)' },
   { keys: 'Ctrl + D', label: '선택한 소스 복제' },
+  { keys: 'Ctrl + E', label: '선택한 소스 변형 편집 (위치·회전·뒤집기·자르기)' },
   { keys: 'F2', label: '선택한 소스 이름 바꾸기' },
   { keys: 'Delete', label: '선택한 소스 삭제 (확인 후)' },
   { keys: 'Esc', label: '소스 선택 풀기 · 창 닫기' },
@@ -53,6 +54,10 @@ export function useShortcuts() {
       if (ctrl && key === 'd' && editor && sel) {
         e.preventDefault();
         return void duplicateSource(sel);
+      }
+      if (ctrl && key === 'e' && editor && sel) {
+        e.preventDefault();
+        return void openTransform(sel);
       }
       if (ctrl) return;
       if (/^[1-9]$/.test(e.key) && editor) {

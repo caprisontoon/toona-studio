@@ -34,11 +34,19 @@ describe('소스 → OBS 입력', () => {
     expect(planInput(src('browser', { options: { url: 'https://toon.at', width: 800, height: 600 } }), base).settings).toMatchObject({ url: 'https://toon.at', width: 800, height: 600 });
   });
 
-  it('위치·크기: exact는 위치만, fit은 비율 유지 상자(ScaleInner)', () => {
+  it('위치·크기: 상자 가운데 기준, exact는 위치만, fit은 비율 유지 상자(ScaleInner)', () => {
     const s = src('webcam');
-    expect(planTransform(s, planInput(s, base))).toEqual({ position: { x: 192, y: 216 }, boundsType: 2, bounds: { x: 960, y: 270 } });
+    const id = { alignment: 0, scale: { x: 1, y: 1 }, rotation: 0 };
+    expect(planTransform(s, planInput(s, base))).toEqual({ ...id, position: { x: 672, y: 351 }, boundsType: 2, bounds: { x: 960, y: 270 } });
     const t = src('text');
-    expect(planTransform(t, planInput(t, base))).toEqual({ position: { x: 192, y: 216 }, boundsType: 0, bounds: { x: 0, y: 0 } });
+    expect(planTransform(t, planInput(t, base))).toEqual({ ...id, position: { x: 672, y: 351 }, boundsType: 0, bounds: { x: 0, y: 0 } });
+  });
+  it('회전·뒤집기: 각도는 0~359, 뒤집기는 배율 부호', () => {
+    const s = src('image', { xf: { rotation: -90, flipH: true } });
+    const tr = planTransform(s, planInput(s, base));
+    expect(tr.rotation).toBe(270);
+    expect(tr.scale).toEqual({ x: -1, y: 1 });
+    expect(tr.position).toEqual({ x: 672, y: 351 });
   });
 
   it('OBS 이름은 id로 만들어 겹치지 않는다', () => {

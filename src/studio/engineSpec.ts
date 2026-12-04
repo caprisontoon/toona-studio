@@ -2,6 +2,7 @@
 // 화면(렌더러)과 메인 프로세스(electron/obsEngine.ts)가 같이 쓴다. 순수 함수만 두어 리눅스에서도 시험한다.
 import type { AudioChannel, MediaKind, SourceKind, StreamSettings } from './store';
 import type { SourceFilter } from './filters';
+import { normRotation, type SourceTransform } from './transform';
 
 /** OBS 캔버스(기준 화면) 크기. 우리 좌표(0~1)를 이 크기에 곱한다. 송출 크기는 따로 줄인다 */
 export const CANVAS = { width: 1920, height: 1080 } as const;
@@ -43,6 +44,8 @@ export interface EngineSource {
   h: number;
   options?: Record<string, string | number | boolean>;
   filters?: SourceFilter[];
+  /** 회전·뒤집기·자르기 */
+  xf?: SourceTransform;
 }
 
 export interface EngineScene {
@@ -162,11 +165,18 @@ export function planInput(src: EngineSource, overlayBase: string): InputPlan {
 }
 
 /** 칸 위치·크기 → OBS 장면 항목 변환 (위치는 왼쪽 위 기준, fit이면 bounds 안에 비율 유지) */
+/**
+ * 소스 상자 → OBS 장면 항목 위치.
+ * 기준점은 상자 가운데(alignment 0)라서 회전·뒤집기를 해도 상자가 제자리에 있다.
+ * 뒤집기는 크기 배율의 부호로 (칸에 맞추기를 써도 OBS가 부호는 지킨다).
+ */
 export function planTransform(src: EngineSource, plan: InputPlan) {
-  const position = { x: Math.round(src.x * CANVAS.width), y: Math.round(src.y * CANVAS.height) };
-  if (plan.fit === 'exact') return { position, boundsType: 0, bounds: { x: 0, y: 0 } };
+  const position = { x: Math.round((src.x + src.w / 2) * CANVAS.width), y: Math.round((src.y + src.h / 2) * CANVAS.height) };
+  const scale = { x: src.xf?.flipH ? -1 : 1, y: src.xf?.flipV ? -1 : 1 };
+  const rotation = normRotation(src.xf?.rotation ?? 0);
+  if (plan.fit === 'exact') return { position, alignment: 0, boundsType: 0, bounds: { x: 0, y: 0 }, scale, rotation };
   // boundsType 2 = ScaleInner (비율 유지, 칸 안에 맞춤)
-  return { position, boundsType: 2, bounds: { x: Math.max(2, Math.round(src.w * CANVAS.width)), y: Math.max(2, Math.round(src.h * CANVAS.height)) } };
+  return { position, alignment: 0, boundsType: 2, bounds: { x: Math.max(2, Math.round(src.w * CANVAS.width)), y: Math.max(2, Math.round(src.h * CANVAS.height)) }, scale, rotation };
 }
 
 // ------------------------------------------------------------------ 인코더

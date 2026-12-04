@@ -15,8 +15,8 @@ import { useData } from '../../lib/hooks';
 import { dataSource } from '../../lib/dataSource';
 import { openSourceMenu } from './SourceMenu';
 import { SBtn } from '../parts';
-import { SourceView } from '../SourceView';
-import { cssFilterOf } from '../filters';
+import { XfSourceView } from '../XfSourceView';
+import { selectionStyle } from '../transform';
 import { activeScene, isWidget, openSettings, programScene, setHighlight, studioStore, transition, updateSource, verticalRect, type Rect, type Scene, type StudioSource } from '../store';
 
 type Orientation = 'horizontal' | 'vertical';
@@ -154,16 +154,16 @@ function Canvas({ scene, orientation, editable, chip }: { scene: Scene; orientat
             onPointerDown={(e) => e.button === 0 && startDrag(e, src, 'move')}
             onContextMenu={(e) => editable && openSourceMenu(e, src, orientation)}
             className={`absolute ${editable && !src.locked ? 'cursor-move' : ''} ${highlight?.sourceIds.includes(src.id) ? 'outline-2 outline-dashed outline-offset-[3px] outline-brand-bi' : ''}`}
-            style={{ left: `${r.x * 100}%`, top: `${r.y * 100}%`, width: `${r.w * 100}%`, height: `${r.h * 100}%`, filter: cssFilterOf(src.filters) }}
+            style={{ left: `${r.x * 100}%`, top: `${r.y * 100}%`, width: `${r.w * 100}%`, height: `${r.h * 100}%` }}
           >
-            <SourceView src={src} />
+            <XfSourceView src={src} />
           </div>
         );
       })}
 
       {/* 선택 표시: 맨 위에 따로 그려 다른 소스에 가리지 않게 */}
       {sel && selRect && editable && (
-        <div className="absolute pointer-events-none border-2 border-brand-bi" style={{ left: `${selRect.x * 100}%`, top: `${selRect.y * 100}%`, width: `${selRect.w * 100}%`, height: `${selRect.h * 100}%` }}>
+        <div className="absolute pointer-events-none border-2 border-brand-bi" style={{ left: `${selRect.x * 100}%`, top: `${selRect.y * 100}%`, width: `${selRect.w * 100}%`, height: `${selRect.h * 100}%`, ...selectionStyle(sel.xf) }}>
           <span className="absolute -top-[22px] -left-0.5 h-5 px-2 rounded-t-[4px] bg-brand-bi text-black text-[11px] font-bold leading-5 whitespace-nowrap">
             {sel.name} · {Math.round(selRect.w * W)}×{Math.round(selRect.h * H)}
           </span>

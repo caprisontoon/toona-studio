@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { FILTER_META, obsFilterSettings, type SourceFilter } from '../src/studio/filters';
+import { clampCrop, cropPixels, hasCrop, type Crop } from '../src/studio/transform';
 import {
   CANVAS,
   DEVICE_INPUT,
@@ -46,6 +47,8 @@ interface OsnSource {
   remove(): void;
 }
 interface OsnInput extends OsnSource {
+  readonly width: number;
+  readonly height: number;
   volume: number;
   monitoringType: number;
 }
@@ -55,6 +58,8 @@ interface OsnSceneItem {
   visible: boolean;
   position: { x: number; y: number };
   scale: { x: number; y: number };
+  rotation: number;
+  crop: { left: number; top: number; right: number; bottom: number };
   alignment: number;
   bounds: { x: number; y: number };
   boundsType: number;
@@ -113,6 +118,9 @@ interface Tracked {
   type: string;
   transformKey: string;
   visible: boolean;
+  /** 자르기: 원하는 비율 (없으면 null) · 마지막으로 적용한 값(원본 크기 포함) */
+  crop: Crop | null;
+  cropKey: string;
 }
 
 export class ObsEngine {
@@ -187,7 +195,11 @@ export class ObsEngine {
       this.setupAudio();
       const encoders: string[] = osn.VideoEncoderFactory.types();
       this.setStatus({ state: 'ready', version: String(osn.NodeObs.OBS_API_getVersion?.() ?? ''), encoders });
-      this.statsTimer = setInterval(() => this.sendStats(), 1000);
+      this.statsTimer = setInterval(() => {
+        this.sendStats();
+        // 원본 크기가 늦게 정해지거나 바뀌면(창 크기 변경 등) 자르기를 다시 맞춘다
+        for (const entry of this.scenes.values()) for (const t of entry.items.values()) if (t.crop) this.applyCrop(t);
+      }, 1000);
       if (this.lastSnapshot) this.sync(this.lastSnapshot);
     } catch (e) {
       this.setStatus({ state: 'error', message: e instanceof Error ? e.message : String(e) });
@@ -322,9 +334,8 @@ export class ObsEngine {
         if (plan.type === 'browser_source') input.monitoringType = 2;
         // 캔버스가 하나라 지정하지 않는다 (지정하려면 transform도 함께 줘야 함)
         const item = entry.scene.add(input);
-        item.alignment = 5; // 왼쪽 위
         item.boundsAlignment = 0;
-        t = { input, item, settingsKey, type: plan.type, transformKey: '', visible: true, filters: newFilterSet() };
+        t = { input, item, settingsKey, type: plan.type, transformKey: '', visible: true, filters: newFilterSet(), crop: null, cropKey: '' };
         entry.items.set(src.id, t);
         entry.order = '';
       } else if (t.settingsKey !== settingsKey) {
@@ -334,12 +345,17 @@ export class ObsEngine {
       const tr = planTransform(src, plan);
       const transformKey = JSON.stringify(tr);
       if (t.transformKey !== transformKey) {
-        t.item.position = tr.position;
+        // 기준점(가운데) → 크기 방식 → 상자 → 배율(뒤집기 부호) → 회전 → 위치 순서로
+        t.item.alignment = tr.alignment;
         t.item.boundsType = tr.boundsType;
         if (tr.boundsType) t.item.bounds = tr.bounds;
-        else t.item.scale = { x: 1, y: 1 };
+        t.item.scale = tr.scale;
+        t.item.rotation = tr.rotation;
+        t.item.position = tr.position;
         t.transformKey = transformKey;
       }
+      t.crop = hasCrop(src.xf?.crop) ? clampCrop(src.xf?.crop) : null;
+      this.applyCrop(t);
       if (t.visible !== src.visible) {
         t.item.visible = src.visible;
         t.visible = src.visible;
@@ -359,6 +375,23 @@ export class ObsEngine {
     if (order !== entry.order) {
       for (const src of [...sources].reverse()) entry.items.get(src.id)?.item.moveTop();
       entry.order = order;
+    }
+  }
+
+  /**
+   * 자르기: 비율 × 원본 크기(픽셀). 원본 크기를 아직 모르면(캡처가 막 시작됨) 1초마다 다시 해 본다.
+   */
+  private applyCrop(t: Tracked) {
+    const w = t.input.width;
+    const h = t.input.height;
+    const key = t.crop ? `${JSON.stringify(t.crop)}|${w}x${h}` : '';
+    if (key === t.cropKey) return;
+    if (t.crop && (!w || !h)) return; // 크기를 알 때까지 기다림
+    try {
+      t.item.crop = t.crop ? cropPixels(t.crop, w, h) : { left: 0, top: 0, right: 0, bottom: 0 };
+      t.cropKey = key;
+    } catch (e) {
+      console.warn('[engine] 자르기 실패', e);
     }
   }
 
@@ -725,6 +758,14 @@ export class ObsEngine {
     for (const [sceneId, entry] of this.scenes) for (const [id, t] of entry.items) read(`${sceneId}/${id}`, t.input);
     for (const [id, a] of this.audio) read(`audio/${id}`, a.input);
     return out;
+  }
+
+  /** 시험용: OBS 장면 항목의 실제 위치·회전·배율·자르기 */
+  itemReport(sceneId: string, sourceId: string) {
+    const t = this.scenes.get(sceneId)?.items.get(sourceId);
+    if (!t) return null;
+    const it = t.item;
+    return { position: it.position, rotation: it.rotation, scale: it.scale, crop: it.crop, alignment: it.alignment, size: { w: t.input.width, h: t.input.height } };
   }
 
   /** 방송 화면 캡처 파일 (자동 시험·진단용). 만든 파일 경로 */

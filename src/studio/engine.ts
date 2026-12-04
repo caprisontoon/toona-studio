@@ -75,7 +75,7 @@ export function buildSnapshot(s: StudioState): EngineSnapshot {
       // 세로 화면 전용 소스는 가로 송출에서 뺀다 (세로 송출은 다음 단계)
       sources: sc.sources
         .filter((x) => x.display !== 'vertical')
-        .map((x) => ({ id: x.id, kind: x.kind, visible: x.visible, x: x.x, y: x.y, w: x.w, h: x.h, options: x.options, filters: x.filters })),
+        .map((x) => ({ id: x.id, kind: x.kind, visible: x.visible, x: x.x, y: x.y, w: x.w, h: x.h, options: x.options, filters: x.filters, xf: x.xf })),
     })),
     programSceneId: s.studioMode ? s.programSceneId : s.activeSceneId,
     editSceneId: s.activeSceneId,

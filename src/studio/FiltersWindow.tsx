@@ -4,10 +4,10 @@ import { ArrowDown, ArrowUp, Eye, EyeOff, Plus, SlidersHorizontal, Trash2 } from
 import { useState } from 'react';
 import { useStore } from '../state/store';
 import { SBtn, inputCls, RangeField } from './parts';
-import { SourceView } from './SourceView';
+import { XfSourceView } from './XfSourceView';
 import { ChildWindow } from './Window';
 import { engineStore, hasEngine } from './engine';
-import { AUDIO_FILTERS, FILTER_META, VIDEO_FILTERS, cssFilterOf, filterName, hexToObsColor, obsColorToHex, obsFilterSettings, type FilterField, type FilterType, type FilterValue, type SourceFilter } from './filters';
+import { AUDIO_FILTERS, FILTER_META, VIDEO_FILTERS, filterName, hexToObsColor, obsColorToHex, obsFilterSettings, type FilterField, type FilterType, type FilterValue, type SourceFilter } from './filters';
 import { addFilter, findSource, moveFilter, removeFilter, studioStore, targetFilters, updateFilter, type FilterTarget } from './store';
 
 export function FiltersWindow({ target }: { target: FilterTarget }) {
@@ -110,9 +110,7 @@ export function FiltersWindow({ target }: { target: FilterTarget }) {
           {src && (
             <div className="h-[220px] shrink-0 bg-surface-sunken flex flex-col items-center justify-center gap-1.5 border-b border-line">
               <div className="relative h-[180px] aspect-video rounded-[4px] overflow-hidden bg-[repeating-conic-gradient(#2a2d33_0_25%,#1c1e22_0_50%)] bg-[length:16px_16px]" style={{ containerType: 'size' }}>
-                <div className="absolute inset-0" style={{ filter: cssFilterOf(filters) }}>
-                  <SourceView src={src} />
-                </div>
+                <XfSourceView src={src} />
               </div>
               <span className="text-micro text-text-tertiary">
                 {realPreview ? '크로마키 같은 필터는 편집기의 실제 화면에서 바로 확인할 수 있어요.' : hasEngine ? '색 보정만 여기서 비슷하게 보여요. 크로마키 등은 실제 화면(설정 › 비디오 › 미리보기)에서 보여요.' : '색 보정만 비슷하게 보여요. 크로마키 등은 설치형 프로그램의 실제 화면에서 보여요.'}
