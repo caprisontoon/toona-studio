@@ -5,7 +5,8 @@ import { createStore } from '../state/store';
 import { makeFilter, type FilterType, type SourceFilter } from './filters';
 import { cleanTransform, type SourceTransform } from './transform';
 import { normalizeTransition, type TransitionSettings } from './transitions';
-import { normalizeRecord, type MonitorMode, type RecordOptions } from './engineSpec';
+import { nestedSceneId, normalizeRecord, sceneReaches, type MonitorMode, type RecordOptions } from './engineSpec';
+export { nestedSceneId, sceneReaches };
 
 /**
  * 투네이션 위젯 (위젯 메뉴·소스 추가의 [위젯] 탭). 투네이션 크리에이터 페이지의 위젯 구성과 같다.
@@ -34,7 +35,7 @@ export type WidgetKind =
   | 'toonWallpaper'
   | 'toonCrew';
 /** 일반 소스 (화면·장치·파일) */
-export type MediaKind = 'game' | 'display' | 'window' | 'webcam' | 'image' | 'media' | 'color' | 'text' | 'browser';
+export type MediaKind = 'game' | 'display' | 'window' | 'webcam' | 'image' | 'media' | 'color' | 'text' | 'browser' | 'scene';
 export type SourceKind = MediaKind | WidgetKind;
 
 export interface Rect {
@@ -63,6 +64,15 @@ export interface StudioSource extends Rect {
   filters?: SourceFilter[];
   /** 회전·뒤집기·자르기 (없으면 그대로) */
   xf?: SourceTransform;
+  /** 소스 그룹 (Scene.groups의 id). 같은 그룹 소스는 목록에서 붙어 있다 */
+  group?: string;
+}
+
+/** 소스 그룹: 소스 목록에서 묶어 접고, 한꺼번에 숨기기·잠그기·옮기기 */
+export interface SourceGroup {
+  id: string;
+  name: string;
+  collapsed?: boolean;
 }
 
 export interface Scene {
@@ -70,6 +80,7 @@ export interface Scene {
   name: string;
   /** 0번이 맨 위 레이어 */
   sources: StudioSource[];
+  groups?: SourceGroup[];
 }
 
 /** 장면 컬렉션: 장면 묶음 하나 (예: 게임 방송용, 토크 방송용). 믹서·위젯 설정은 모든 컬렉션이 같이 쓴다 */
@@ -215,6 +226,8 @@ export interface StudioState {
   /** 스튜디오 모드: 지금 방송에 나가는 장면 */
   programSceneId: string;
   selectedSourceId: string | null;
+  /** 소스 목록에서 고른 그룹 (미리보기에 그룹 전체 테두리) */
+  selectedGroupId: string | null;
   /** 가로/세로 모드에서 선택한 화면 */
   selectedDisplay: 'horizontal' | 'vertical';
   dualOutput: boolean;
@@ -292,6 +305,7 @@ export const KIND_META: Record<SourceKind, KindMeta> = {
   color: { label: '단색', desc: '색으로 채운 판', defaultRect: [0.3, 0.3, 0.4, 0.4] },
   text: { label: '텍스트', desc: '텍스트', defaultRect: [0.03, 0.88, 0.4, 0.08] },
   browser: { label: '브라우저 소스', desc: '웹페이지', defaultRect: [0.25, 0.25, 0.5, 0.5] },
+  scene: { label: '장면', desc: '다른 장면을 통째로 넣기', defaultRect: [0.6, 0.6, 0.36, 0.36] },
   toonAlert: { label: '통합 알림창', desc: '후원·플랫폼 알림', widget: true, defaultRect: [0.3, 0.05, 0.4, 0.3] },
   toonChat: { label: '채팅창', desc: '실시간 채팅', widget: true, defaultRect: [0.02, 0.3, 0.24, 0.55] },
   toonQr: { label: '후원 QR코드', desc: '후원 페이지 QR', widget: true, defaultRect: [0.84, 0.6, 0.14, 0.33] },
@@ -313,7 +327,7 @@ export const KIND_META: Record<SourceKind, KindMeta> = {
 };
 
 export const WIDGET_KINDS: WidgetKind[] = ['toonAlert', 'toonChat', 'toonQr', 'toonGoal', 'toonTotal', 'toonRecent', 'toonEvent', 'toonMini', 'toonRank', 'toonWishlist', 'toonVote', 'toonQuest', 'toonDrawing', 'toonLuckybox', 'toonPlay', 'toonGacha', 'toonWallpaper', 'toonCrew'];
-export const MEDIA_KINDS: MediaKind[] = ['game', 'display', 'window', 'webcam', 'image', 'media', 'color', 'text', 'browser'];
+export const MEDIA_KINDS: MediaKind[] = ['game', 'display', 'window', 'webcam', 'image', 'media', 'color', 'text', 'browser', 'scene'];
 export const isWidget = (k: SourceKind): k is WidgetKind => !!KIND_META[k].widget;
 
 export const DEFAULT_WIDGET_SETTINGS: Record<WidgetKind, WidgetOptions> = {
@@ -394,6 +408,11 @@ export function makeSource(kind: SourceKind, rect?: Partial<Rect>): StudioSource
   const opts = isWidget(kind) ? undefined : DEFAULT_OPTIONS[kind];
   return { id: sid(), kind, name: KIND_META[kind].label, visible: true, locked: false, display: 'both', x, y, w, h, ...rect, options: opts ? { ...opts } : undefined };
 }
+
+// ------------------------------------------------------------------ 장면 안에 장면
+
+/** host 장면 안에 target 장면을 넣어도 되는지 (자기 자신·서로 돌고 도는 넣기는 안 됨) */
+export const canNestScene = (scenes: Scene[], host: string, target: string) => host !== target && scenes.some((x) => x.id === target) && !sceneReaches(scenes, target, host);
 
 // ------------------------------------------------------------------ 처음 장면
 
@@ -506,6 +525,7 @@ export const studioStore = createStore<StudioState>({
   activeSceneId: firstScene,
   programSceneId: firstScene,
   selectedSourceId: null,
+  selectedGroupId: null,
   selectedDisplay: 'horizontal',
   dualOutput: saved.dualOutput ?? false,
   studioMode: false,
@@ -602,6 +622,11 @@ export function updateSource(id: string, patch: Partial<StudioSource>) {
   updateScene(scene.id, (sc) => ({ ...sc, sources: sc.sources.map((x) => (x.id === id ? { ...x, ...patch } : x)) }));
 }
 
+/** 여러 소스를 한 번에 바꾸기 (그룹 옮기기·크기 조절) */
+export function updateSources(patches: Record<string, Partial<StudioSource>>) {
+  updateScene(activeScene().id, (sc) => ({ ...sc, sources: sc.sources.map((x) => (patches[x.id] ? { ...x, ...patches[x.id] } : x)) }));
+}
+
 export function findSource(id: string | null, s = studioStore.get()) {
   if (!id) return undefined;
   return activeScene(s).sources.find((x) => x.id === id);
@@ -610,13 +635,21 @@ export function findSource(id: string | null, s = studioStore.get()) {
 /** 소스를 지금 장면 맨 위에 추가하고 선택한다 */
 export function addSource(kind: SourceKind) {
   const src = makeSource(kind);
+  // 장면 소스: 넣을 수 있는 첫 장면을 미리 고른다 (자기 자신·서로 넣기는 안 됨)
+  if (kind === 'scene') {
+    const s = studioStore.get();
+    const host = activeScene(s).id;
+    const target = s.scenes.find((x) => canNestScene(s.scenes, host, x.id));
+    src.options = { scene: target?.id ?? '' };
+    if (target) src.name = target.name;
+  }
   updateScene(activeScene().id, (sc) => ({ ...sc, sources: [src, ...sc.sources] }));
   studioStore.set({ selectedSourceId: src.id });
   return src;
 }
 
 export function removeSource(id: string) {
-  updateScene(activeScene().id, (sc) => ({ ...sc, sources: sc.sources.filter((x) => x.id !== id) }));
+  updateScene(activeScene().id, (sc) => normalizeGroups({ ...sc, sources: sc.sources.filter((x) => x.id !== id) }));
   if (studioStore.get().selectedSourceId === id) studioStore.set({ selectedSourceId: null });
 }
 
@@ -638,6 +671,15 @@ export function moveSourceTo(id: string, where: 'top' | 'bottom') {
     const src = sc.sources.find((x) => x.id === id);
     if (!src) return sc;
     const rest = sc.sources.filter((x) => x.id !== id);
+    // 그룹 안의 소스는 그룹 안에서 맨 위·맨 아래로
+    if (src.group) {
+      const start = rest.findIndex((x) => x.group === src.group);
+      if (start >= 0) {
+        const end = start + rest.filter((x) => x.group === src.group).length;
+        const at = where === 'top' ? start : end;
+        return { ...sc, sources: [...rest.slice(0, at), src, ...rest.slice(at)] };
+      }
+    }
     return { ...sc, sources: where === 'top' ? [src, ...rest] : [...rest, src] };
   });
 }
@@ -723,13 +765,97 @@ export function moveSource(id: string, dir: -1 | 1) {
   updateScene(activeScene().id, (sc) => {
     const i = sc.sources.findIndex((x) => x.id === id);
     if (i < 0 || i + dir < 0 || i + dir >= sc.sources.length) return sc;
-    return { ...sc, sources: move(sc.sources, i, i + dir) };
+    return normalizeGroups({ ...sc, sources: move(sc.sources, i, i + dir) });
   });
 }
 
 /** 끌어서 순서 바꾸기: from 자리의 소스를 to 자리(놓인 줄 앞)로 */
 export function reorderSource(from: number, to: number) {
-  updateScene(activeScene().id, (sc) => ({ ...sc, sources: move(sc.sources, from, to > from ? to - 1 : to) }));
+  updateScene(activeScene().id, (sc) => {
+    const k = to > from ? to - 1 : to;
+    const sources = move(sc.sources, from, k);
+    // 그룹: 같은 그룹 사이에 놓으면 그 그룹에 들어가고, 그룹 밖으로 끌어내면 그룹에서 빠진다
+    const at = Math.max(0, Math.min(sources.length - 1, k));
+    const me = sources[at];
+    const up = sources[at - 1]?.group;
+    const down = sources[at + 1]?.group;
+    let group = me.group;
+    if (up && up === down) group = up;
+    else if (me.group && up !== me.group && down !== me.group) group = undefined;
+    sources[at] = { ...me, group };
+    return normalizeGroups({ ...sc, sources });
+  });
+}
+
+// ------------------------------------------------------------------ 소스 그룹
+
+/** 그룹 정리: 같은 그룹 소스를 첫 소스 자리에 붙이고, 빈 그룹·없는 그룹 표시는 지운다 */
+export function normalizeGroups(sc: Scene): Scene {
+  const ids = new Set((sc.groups ?? []).map((g) => g.id));
+  const src = sc.sources.map((x) => (x.group && !ids.has(x.group) ? { ...x, group: undefined } : x));
+  const out: StudioSource[] = [];
+  const placed = new Set<string>();
+  for (const x of src) {
+    if (!x.group) out.push(x);
+    else if (!placed.has(x.group)) {
+      placed.add(x.group);
+      out.push(...src.filter((y) => y.group === x.group));
+    }
+  }
+  const groups = (sc.groups ?? []).filter((g) => placed.has(g.id));
+  return { ...sc, sources: out, ...(groups.length || sc.groups ? { groups } : {}) };
+}
+
+/** 소스를 그룹에 넣기 (groupId 'new'면 새 그룹을 만든다). 만든·넣은 그룹 id */
+export function groupSource(sourceId: string, groupId: string | 'new') {
+  const sc = activeScene();
+  let id = groupId;
+  let groups = sc.groups ?? [];
+  if (groupId === 'new') {
+    id = sid('grp');
+    let n = groups.length + 1;
+    while (groups.some((g) => g.name === `그룹 ${n}`)) n++;
+    groups = [...groups, { id, name: `그룹 ${n}` }];
+  }
+  updateScene(sc.id, (x) => normalizeGroups({ ...x, groups, sources: x.sources.map((y) => (y.id === sourceId ? { ...y, group: id } : y)) }));
+  return id;
+}
+
+export function ungroupSource(sourceId: string) {
+  updateScene(activeScene().id, (x) => normalizeGroups({ ...x, sources: x.sources.map((y) => (y.id === sourceId ? { ...y, group: undefined } : y)) }));
+}
+
+/** 그룹 풀기: 소스는 그대로 두고 묶음만 없앤다 */
+export function removeGroup(groupId: string) {
+  updateScene(activeScene().id, (x) => normalizeGroups({ ...x, groups: (x.groups ?? []).filter((g) => g.id !== groupId), sources: x.sources.map((y) => (y.group === groupId ? { ...y, group: undefined } : y)) }));
+  if (studioStore.get().selectedGroupId === groupId) studioStore.set({ selectedGroupId: null });
+}
+
+export function updateGroup(groupId: string, patch: Partial<Omit<SourceGroup, 'id'>>) {
+  updateScene(activeScene().id, (x) => ({ ...x, groups: (x.groups ?? []).map((g) => (g.id === groupId ? { ...g, ...patch } : g)) }));
+}
+
+/** 그룹 소스 모두에 같은 값 (숨기기·잠그기) */
+export function updateGroupSources(groupId: string, patch: Partial<Pick<StudioSource, 'visible' | 'locked'>>) {
+  updateScene(activeScene().id, (x) => ({ ...x, sources: x.sources.map((y) => (y.group === groupId ? { ...y, ...patch } : y)) }));
+}
+
+/** 그룹째 맨 위로 / 맨 아래로 */
+export function moveGroupTo(groupId: string, where: 'top' | 'bottom') {
+  updateScene(activeScene().id, (x) => {
+    const inG = x.sources.filter((y) => y.group === groupId);
+    const rest = x.sources.filter((y) => y.group !== groupId);
+    return { ...x, sources: where === 'top' ? [...inG, ...rest] : [...rest, ...inG] };
+  });
+}
+
+/** 그룹 소스들을 감싸는 상자 (가로 화면 기준, 보이는 소스만) */
+export function groupBounds(sources: StudioSource[], groupId: string, rectOf: (s: StudioSource) => Rect = (s) => s): Rect | null {
+  const list = sources.filter((x) => x.group === groupId && x.visible).map(rectOf);
+  if (!list.length) return null;
+  const x = Math.min(...list.map((r) => r.x));
+  const y = Math.min(...list.map((r) => r.y));
+  return { x, y, w: Math.max(...list.map((r) => r.x + r.w)) - x, h: Math.max(...list.map((r) => r.y + r.h)) - y };
 }
 
 export function reorderScene(from: number, to: number) {
@@ -759,7 +885,7 @@ export function duplicateScene(id: string) {
   const i = s.scenes.findIndex((x) => x.id === id);
   if (i < 0) return;
   const src = s.scenes[i];
-  const copy: Scene = { id: sid('scene'), name: `${src.name} 복사본`, sources: cloneSources(src.sources) };
+  const copy: Scene = { id: sid('scene'), name: `${src.name} 복사본`, sources: cloneSources(src.sources), ...(src.groups ? { groups: src.groups.map((g) => ({ ...g })) } : {}) };
   const scenes = [...s.scenes];
   scenes.splice(i + 1, 0, copy);
   studioStore.set({ scenes });
@@ -768,7 +894,8 @@ export function duplicateScene(id: string) {
 export function deleteScene(id: string) {
   const s = studioStore.get();
   if (s.scenes.length <= 1) return;
-  const scenes = s.scenes.filter((x) => x.id !== id);
+  // 지운 장면을 넣어 둔 장면 소스도 같이 뺀다
+  const scenes = s.scenes.filter((x) => x.id !== id).map((sc) => (sc.sources.some((x) => nestedSceneId(x) === id) ? { ...sc, sources: sc.sources.filter((x) => nestedSceneId(x) !== id) } : sc));
   studioStore.set({
     scenes,
     ...(s.activeSceneId === id ? { activeSceneId: scenes[0].id, selectedSourceId: null } : {}),
@@ -998,12 +1125,15 @@ export function duplicateCollection(id: string): SceneCollection | null {
   if (!src) return null;
   const d = id === s.collectionId ? { scenes: s.scenes, activeSceneId: s.activeSceneId } : s.collectionData[id];
   if (!d) return null;
-  let active = '';
-  const scenes = d.scenes.map((sc) => {
-    const copy = { id: sid('scene'), name: sc.name, sources: cloneSources(sc.sources) };
-    if (sc.id === d.activeSceneId) active = copy.id;
-    return copy;
-  });
+  // 장면 id가 새로 생기므로 장면 소스가 가리키는 장면도 새 id로 바꾼다
+  const ids = new Map(d.scenes.map((sc) => [sc.id, sid('scene')] as const));
+  const scenes = d.scenes.map((sc): Scene => ({
+    id: ids.get(sc.id)!,
+    name: sc.name,
+    sources: cloneSources(sc.sources).map((x) => (nestedSceneId(x) ? { ...x, options: { ...x.options, scene: ids.get(nestedSceneId(x)) ?? '' } } : x)),
+    ...(sc.groups ? { groups: sc.groups.map((g) => ({ ...g })) } : {}),
+  }));
+  const active = ids.get(d.activeSceneId) ?? '';
   return createCollection(`${src.name} 복사본`, { scenes, activeSceneId: active });
 }
 

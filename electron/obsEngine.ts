@@ -28,6 +28,7 @@ import {
   mixerMask,
   recordMask,
   syncOffset,
+  sceneReaches,
   planInput,
   planTransform,
   type DeviceKind,
@@ -80,6 +81,8 @@ interface OsnSceneItem {
 }
 interface OsnScene extends OsnSource {
   add(input: OsnInput, transform?: unknown, video?: unknown): OsnSceneItem;
+  /** 장면을 다른 장면에 넣을 때 쓰는 입력 */
+  readonly source: OsnInput;
 }
 interface OsnVideo {
   video: Record<string, number>;
@@ -139,6 +142,8 @@ interface Tracked {
   fader: any;
   /** 위젯 소리 모니터링·싱크·트랙 (위젯 화면만) */
   adv: string;
+  /** 장면 안에 장면: 다른 장면을 그대로 넣은 항목 (입력을 지우지 않는다) */
+  ref?: boolean;
 }
 
 interface AudioEntry {
@@ -468,15 +473,12 @@ export class ObsEngine {
     const osn = this.osn;
     try {
       const seen = new Set<string>();
+      // 장면을 먼저 모두 만들어 둔다 (장면 안에 넣은 장면이 뒤에 있어도 찾을 수 있게)
       for (const sc of snap.scenes) {
         seen.add(sc.id);
-        let entry = this.scenes.get(sc.id);
-        if (!entry) {
-          entry = { scene: osn.SceneFactory.create(obsSceneName(sc.id)), items: new Map(), order: '' };
-          this.scenes.set(sc.id, entry);
-        }
-        this.syncScene(entry, sc.sources, snap.selectedSourceId);
+        if (!this.scenes.has(sc.id)) this.scenes.set(sc.id, { scene: osn.SceneFactory.create(obsSceneName(sc.id)), items: new Map(), order: '' });
       }
+      for (const sc of snap.scenes) this.syncScene(this.scenes.get(sc.id)!, sc.sources, snap.selectedSourceId, sc.id, snap.scenes);
       this.applyTransition(snap);
       // 방송 장면 바꾸기 (고른 전환 효과로)
       if (snap.programSceneId !== this.programSceneId) {
@@ -491,6 +493,8 @@ export class ObsEngine {
       for (const [id, entry] of this.scenes) {
         if (seen.has(id)) continue;
         for (const t of entry.items.values()) this.dropItem(t);
+        // 이 장면을 보던 프로젝터 화면은 닫는다 (창은 검게 남는다)
+        for (const [name, d] of this.displays) if (name.startsWith('proj-') && d.scene === id) this.hideDisplay(name);
         entry.scene.release();
         this.scenes.delete(id);
       }
@@ -503,13 +507,16 @@ export class ObsEngine {
     }
   }
 
-  private syncScene(entry: { scene: OsnScene; items: Map<string, Tracked>; order: string }, sources: EngineSource[], selected: string | null) {
+  private syncScene(entry: { scene: OsnScene; items: Map<string, Tracked>; order: string }, sources: EngineSource[], selected: string | null, sceneId: string, all: EngineSnapshot['scenes']) {
     const osn = this.osn;
     const seen = new Set<string>();
     // 아래(마지막)부터 추가해야 OBS 순서가 맞는다
     for (const src of [...sources].reverse()) {
-      seen.add(src.id);
       const plan = planInput(src, this.overlayBase);
+      // 장면 안에 장면: 없는 장면·돌고 도는 넣기는 건너뛴다 (있던 항목은 아래에서 정리)
+      const nested = plan.type.startsWith('scene:') ? plan.type.slice(6) : null;
+      if (nested !== null && (!nested || !this.scenes.has(nested) || sceneReaches(all, nested, sceneId))) continue;
+      seen.add(src.id);
       const settingsKey = JSON.stringify(plan.settings);
       let t = entry.items.get(src.id);
       if (t && t.type !== plan.type) {
@@ -517,7 +524,14 @@ export class ObsEngine {
         entry.items.delete(src.id);
         t = undefined;
       }
-      if (!t) {
+      if (!t && nested) {
+        const input = this.scenes.get(nested)!.scene.source;
+        const item = entry.scene.add(input);
+        item.boundsAlignment = 0;
+        t = { input, item, settingsKey, type: plan.type, transformKey: '', visible: true, filters: newFilterSet(), crop: null, cropKey: '', overlay: false, volume: 1, fader: null, adv: '', ref: true };
+        entry.items.set(src.id, t);
+        entry.order = '';
+      } else if (!t) {
         const input: OsnInput = osn.InputFactory.create(plan.type, obsInputName(src.id), plan.settings);
         // 위젯 소리(TTS·영상 후원)는 방송에 섞고 스트리머도 듣게 한다
         if (plan.type === 'browser_source') input.monitoringType = 2;
@@ -534,7 +548,7 @@ export class ObsEngine {
         t = { input, item, settingsKey, type: plan.type, transformKey: '', visible: true, filters: newFilterSet(), crop: null, cropKey: '', overlay: plan.type === 'browser_source' && plan.fit === 'exact', volume: 1, fader: null, adv: '' };
         entry.items.set(src.id, t);
         entry.order = '';
-      } else if (t.settingsKey !== settingsKey) {
+      } else if (t.settingsKey !== settingsKey && !t.ref) {
         t.input.update(plan.settings);
         t.settingsKey = settingsKey;
       }
@@ -558,7 +572,8 @@ export class ObsEngine {
       }
       const sel = src.id === selected;
       if (t.item.selected !== sel) t.item.selected = sel;
-      this.syncFilters(t.input, t.filters, src.filters, src.id);
+      // 장면에 건 필터는 그 장면을 쓰는 모든 곳에 걸리므로 장면 소스에는 필터를 쓰지 않는다
+      if (!t.ref) this.syncFilters(t.input, t.filters, src.filters, src.id);
     }
     for (const [id, t] of entry.items) {
       if (seen.has(id)) continue;
@@ -662,6 +677,7 @@ export class ObsEngine {
         t.fader = null;
       }
       t.item.remove();
+      if (t.ref) return; // 넣어 둔 장면 자체는 지우지 않는다
       t.input.remove();
       t.input.release();
     } catch {
@@ -1113,26 +1129,31 @@ export class ObsEngine {
 
   // ---------------------------------------------------------------- 미리보기 (OBS 화면을 창 위에 겹친다)
 
-  /** name: 'main'(방송 화면) | 'edit'(스튜디오 모드의 편집 장면) */
-  showDisplay(handle: Buffer, name: 'main' | 'edit', rect: DisplayRect, dark: boolean) {
+  /**
+   * name: 'main'(방송 화면) | 'edit'(스튜디오 모드의 편집 장면) | 'proj-N'(프로젝터 창: scene이 있으면 그 장면, 없으면 방송 화면)
+   */
+  showDisplay(handle: Buffer, name: string, rect: DisplayRect, dark: boolean, scene?: string) {
     if (!this.ready()) return;
     const n = this.osn.NodeObs;
+    const projector = name.startsWith('proj-');
     try {
       if (!this.displays.has(name)) {
-        if (name === 'edit' && this.lastSnapshot) {
-          const scene = obsSceneName(this.lastSnapshot.editSceneId);
-          n.OBS_content_createSourcePreviewDisplay(handle, scene, name, false, this.video);
-          this.displays.set(name, { scene: this.lastSnapshot.editSceneId, handle, rect, dark });
+        const sceneId = name === 'edit' ? this.lastSnapshot?.editSceneId : projector ? scene : undefined;
+        if (sceneId && this.scenes.has(sceneId)) {
+          n.OBS_content_createSourcePreviewDisplay(handle, obsSceneName(sceneId), name, false, this.video);
+          this.displays.set(name, { scene: sceneId, handle, rect, dark });
         } else {
           n.OBS_content_createDisplay(handle, name, 0, false, this.video);
           this.displays.set(name, { handle, rect, dark });
         }
-        n.OBS_content_setShouldDrawUI(name, true);
+        // 프로젝터에는 선택 테두리 같은 편집 표시를 그리지 않는다
+        n.OBS_content_setShouldDrawUI(name, !projector);
         n.OBS_content_setPaddingSize(name, 0);
       }
       const d = this.displays.get(name);
       if (d) Object.assign(d, { rect, dark });
-      n.OBS_content_setPaddingColor(name, dark ? 14 : 241, dark ? 15 : 243, dark ? 18 : 246);
+      if (projector) n.OBS_content_setPaddingColor(name, 0, 0, 0);
+      else n.OBS_content_setPaddingColor(name, dark ? 14 : 241, dark ? 15 : 243, dark ? 18 : 246);
       n.OBS_content_setDayTheme?.(!dark);
       n.OBS_content_resizeDisplay(name, Math.max(1, Math.round(rect.width)), Math.max(1, Math.round(rect.height)));
       n.OBS_content_moveDisplay(name, Math.max(0, Math.round(rect.x)), Math.max(0, Math.round(rect.y)));

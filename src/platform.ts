@@ -32,6 +32,11 @@ export interface DesktopBridge {
     isMaximized(): Promise<boolean>;
     onMaximized(cb: (on: boolean) => void): () => void;
   };
+  /** 프로젝터: 방송 화면이나 장면을 다른 모니터(전체 화면)·창에 크게 */
+  projector: {
+    monitors(): Promise<{ index: number; label: string }[]>;
+    open(t: { sceneId?: string; label: string; monitor?: number }): Promise<boolean>;
+  };
   app: {
     info(): Promise<AppInfo>;
     /** 방송 상태를 메인 프로세스에 알린다 (방송 중 창 닫기 확인) */

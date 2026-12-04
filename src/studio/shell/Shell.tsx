@@ -1,7 +1,7 @@
 // 창 틀 (스트림랩스 데스크톱 1.22 배치):
 // 제목줄(심볼 · 프로그램 이름 · 버전 · 창 버튼) / 위쪽 메뉴(편집기 · 레이아웃 · 위젯 | 가로/세로 · 스튜디오 모드 · 설정 · 계정) /
 // 아래 상태 줄(성능 · 알림 문구 | 테스트 위젯 · 가상 카메라 · 리플레이 · 녹화 · 라이브 하기)
-import { Bell, Circle, Copy, Gauge, History, Save, Webcam, LayoutGrid, MonitorSmartphone, Minus, Puzzle, Settings, Square, Video, X, Columns2, UserRound, FlaskConical } from 'lucide-react';
+import { Bell, Circle, Copy, Gauge, History, MonitorUp, Save, Webcam, LayoutGrid, MonitorSmartphone, Minus, Puzzle, Settings, Square, Video, X, Columns2, UserRound, FlaskConical } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import symbol64 from '../../assets/brand/toonation-symbol-64.png';
 import { APP_VERSION } from '../../state/data';
@@ -12,8 +12,9 @@ import { useStore } from '../../state/store';
 import { DROPPED_WARN, stopStream } from '../agent';
 import { hasEngine, saveReplay, toggleRecording, toggleReplay, toggleVirtualCam } from '../engine';
 import { SBtn } from '../parts';
-import { openSettings, setStudioMode, studioStore, type Page } from '../store';
+import { activeScene, openSettings, setStudioMode, studioStore, type Page } from '../store';
 import { fireTest, TESTS } from '../testWidgets';
+import { ProjectorItems, useMonitors } from '../Projector';
 
 export function TitleBar() {
   const [max, setMax] = useState(false);
@@ -71,6 +72,7 @@ export function TopNav() {
       <span className="flex-1" />
       <NavToggle label="가로/세로 모드" icon={<MonitorSmartphone size={16} />} on={dual} onChange={(v) => studioStore.set({ dualOutput: v, page: 'editor' })} />
       <NavToggle label="스튜디오 모드" icon={<Columns2 size={16} />} on={studio} onChange={(v) => { setStudioMode(v); studioStore.set({ page: 'editor' }); }} />
+      <ProjectorButton />
       <span className="w-px h-5 mx-2 bg-line" />
       <button aria-label="설정" title="설정" onClick={() => openSettings('general')} className="w-8 h-8 rounded-control flex items-center justify-center text-text-secondary hover:text-text hover:bg-surface-raised">
         <Settings size={17} />
@@ -87,6 +89,30 @@ export function TopNav() {
         <span className="text-caption font-semibold max-w-[120px] truncate">{user ? user.nickname : '로그인'}</span>
       </button>
     </nav>
+  );
+}
+
+/** 위쪽 메뉴 [프로젝터]: 방송 화면 / 편집 중인 장면을 창·모니터에 */
+function ProjectorButton() {
+  const [open, setOpen] = useState(false);
+  const btn = useRef<HTMLButtonElement>(null);
+  const monitors = useMonitors(open);
+  const scene = useStore(studioStore, (s) => activeScene(s));
+  const close = () => setOpen(false);
+  return (
+    <>
+      <button ref={btn} aria-label="프로젝터" title="프로젝터: 방송 화면이나 장면을 다른 모니터·창에 크게 보기" onClick={() => setOpen((v) => !v)} className="h-8 px-2 rounded-control flex items-center gap-1.5 text-caption font-semibold text-text-secondary hover:text-text hover:bg-surface-raised">
+        <MonitorUp size={16} /> 프로젝터
+      </button>
+      <Popover anchor={btn.current} open={open} onClose={close} align="right" className="w-72 py-1">
+        <div className="px-3 pt-1 pb-1 text-micro font-bold text-text-tertiary">방송 화면</div>
+        <ProjectorItems label="방송 화면" monitors={monitors} onPick={close} />
+        <div className="my-1 border-t border-line" />
+        <div className="px-3 pt-1 pb-1 text-micro font-bold text-text-tertiary truncate">편집 중인 장면 · {scene.name}</div>
+        <ProjectorItems label={scene.name} sceneId={scene.id} monitors={monitors} onPick={close} />
+        {!desktop && <p className="px-3 pt-1.5 pb-1 text-micro text-text-tertiary">웹 화면에서는 프로젝터를 띄우지 않아요. 설치형 프로그램에서 방송 엔진 화면을 보여 줘요.</p>}
+      </Popover>
+    </>
   );
 }
 

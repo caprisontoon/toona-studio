@@ -48,6 +48,7 @@ export const MEDIA_GROUPS: { id: string; title: string; kinds: MediaKind[] }[] =
   { id: 'capture', title: '화면 캡처', kinds: ['game', 'display', 'window'] },
   { id: 'av', title: '카메라', kinds: ['webcam'] },
   { id: 'media', title: '미디어·글자', kinds: ['image', 'media', 'color', 'text', 'browser'] },
+  { id: 'scene', title: '장면', kinds: ['scene'] },
 ];
 
 export const MEDIA_INFO: Record<MediaKind, string> = {
@@ -60,6 +61,7 @@ export const MEDIA_INFO: Record<MediaKind, string> = {
   color: '한 가지 색으로 채운 판이에요. 배경이나 가림막으로 써요.',
   text: '방송 공지·자막 같은 글자를 넣어요.',
   browser: '웹페이지 주소를 넣어 화면에 보여 줘요.',
+  scene: '다른 장면을 통째로 넣어요. 웹캠·위젯 묶음을 장면 하나로 만들어 여러 장면에서 같이 쓸 때 좋아요. 넣은 장면을 고치면 모든 곳에 같이 반영돼요.',
 };
 
 // ------------------------------------------------------------------ 위젯 설정 항목

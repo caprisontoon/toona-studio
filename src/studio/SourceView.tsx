@@ -1,8 +1,8 @@
 // 소스 모양 그리기 (미리보기·위젯 설정 창·위젯 갤러리가 같이 쓴다).
 // 캡처 소스는 아직 실제 화면이 아니라 모양만 그린다 (OBS 엔진 단계에서 실제 화면으로 바뀐다).
 // 투네이션 위젯은 로그인한 계정의 데이터(후원·채팅·크루·투표)로 움직이고, 모양은 위젯 설정(계정 단위)을 따른다.
-import { AppWindow, Box, Brush, Film, Gamepad2, Globe, Image as ImageIcon, Video } from 'lucide-react';
-import { Component, useEffect, useState, type ReactNode } from 'react';
+import { AppWindow, Box, Brush, Clapperboard, Film, Gamepad2, Globe, Image as ImageIcon, Video } from 'lucide-react';
+import { Component, createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { logError } from '../components/AppErrorBoundary';
 import symbol64 from '../assets/brand/toonation-symbol-64.png';
 import { useData } from '../lib/hooks';
@@ -10,6 +10,7 @@ import { KIND_LABEL } from '../lib/donation';
 import type { DonationKind } from '../types';
 import { useStore } from '../state/store';
 import { studioStore, type StudioSource, type WidgetKind, type WidgetOptions } from './store';
+import { XfSourceView } from './XfSourceView';
 
 /** 크기에 맞춰 커지는 글자: 화면 높이 기준 (container query 단위). 화면 = containerType: size 인 상자 */
 export const cq = (px: number) => `min(${(px / 1080) * 100}cqh, ${(px / 1080) * 100}cqw)`;
@@ -68,6 +69,8 @@ export function SourceView({ src }: { src: StudioSource }) {
           <span style={{ fontSize: cq(20) }} className="font-semibold truncate max-w-[90%]">{String(o.url ?? '')}</span>
         </div>
       );
+    case 'scene':
+      return <NestedScene sceneId={typeof o.scene === 'string' ? o.scene : ''} />;
     case 'text':
       return (
         <div style={{ fontSize: cq(Number(o.fontSize ?? 44)), color: String(o.color ?? '#ffffff') }} className="w-full h-full flex items-center justify-center font-black [text-shadow:0_2px_6px_rgba(0,0,0,.8)] text-center leading-tight">
@@ -77,6 +80,33 @@ export function SourceView({ src }: { src: StudioSource }) {
     default:
       return <WidgetView kind={src.kind} />;
   }
+}
+
+/** 장면 안에 장면: 넣은 장면의 소스를 이 상자 크기로 줄여 그린다 (몇 겹까지만) */
+const NestDepth = createContext(0);
+function NestedScene({ sceneId }: { sceneId: string }) {
+  const depth = useContext(NestDepth);
+  const scene = useStore(studioStore, (s) => s.scenes.find((x) => x.id === sceneId));
+  if (!scene || depth >= 3)
+    return (
+      <div className="w-full h-full bg-[#1a1f2b]/80 border border-dashed border-white/25 flex flex-col items-center justify-center gap-[3%] text-white/40">
+        <Clapperboard style={{ width: cq(70), height: cq(70) }} strokeWidth={1.5} />
+        <span style={{ fontSize: cq(22) }} className="font-semibold">{scene ? scene.name : '장면을 골라 주세요'}</span>
+      </div>
+    );
+  return (
+    <NestDepth.Provider value={depth + 1}>
+      <div className="relative w-full h-full overflow-hidden" style={{ containerType: 'size' }}>
+        {[...scene.sources].reverse().map((c) =>
+          c.visible && c.display !== 'vertical' ? (
+            <div key={c.id} className="absolute" style={{ left: `${c.x * 100}%`, top: `${c.y * 100}%`, width: `${c.w * 100}%`, height: `${c.h * 100}%` }}>
+              <XfSourceView src={c} />
+            </div>
+          ) : null,
+        )}
+      </div>
+    </NestDepth.Provider>
+  );
 }
 
 /** 위젯 하나 그리기 (계정 단위 설정을 읽는다) */

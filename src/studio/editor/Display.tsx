@@ -18,7 +18,7 @@ import { SBtn } from '../parts';
 import { XfSourceView } from '../XfSourceView';
 import { selectionStyle } from '../transform';
 import { transitionLabel } from '../transitions';
-import { activeScene, isWidget, openSettings, programScene, setHighlight, studioStore, transition, updateSource, verticalRect, type Rect, type Scene, type StudioSource } from '../store';
+import { activeScene, groupBounds, isWidget, openSettings, programScene, setHighlight, studioStore, transition, updateSource, updateSources, verticalRect, type Rect, type Scene, type StudioSource } from '../store';
 
 type Orientation = 'horizontal' | 'vertical';
 
@@ -107,6 +107,8 @@ const shows = (src: StudioSource, o: Orientation) => src.visible && (src.display
 
 function Canvas({ scene, orientation, editable, chip }: { scene: Scene; orientation: Orientation; editable: boolean; chip?: string }) {
   const selected = useStore(studioStore, (s) => (s.selectedDisplay === orientation || !s.dualOutput ? s.selectedSourceId : null));
+  // 소스 목록에서 그룹을 고르면 그룹 전체 상자 (소스를 고르면 풀린다)
+  const groupSel = useStore(studioStore, (s) => (!s.selectedSourceId && s.selectedGroupId && (s.selectedDisplay === orientation || !s.dualOutput) ? s.selectedGroupId : null));
   const highlight = useStore(studioStore, (s) => (s.highlight?.sceneId === scene.id ? s.highlight : null));
   const isLive = useStore(studioStore, (s) => s.live.state === 'live');
   const isProgram = useStore(studioStore, (s) => programScene(s).id === scene.id);
@@ -139,13 +141,46 @@ function Canvas({ scene, orientation, editable, chip }: { scene: Scene; orientat
     window.addEventListener('pointerup', up);
   };
 
+  /** 그룹 옮기기·크기 조절: 그룹 상자 기준으로 잠기지 않은 소스를 같이 움직인다 */
+  const startGroupDrag = (e: React.PointerEvent, box0: Rect, mode: 'move' | 'resize') => {
+    e.stopPropagation();
+    if (!editable || !ref.current || !groupSel) return;
+    const box = ref.current.getBoundingClientRect();
+    const sx = e.clientX;
+    const sy = e.clientY;
+    const members = scene.sources.filter((x) => x.group === groupSel && !x.locked).map((x) => ({ id: x.id, r: rectOf(x, orientation) }));
+    const move = (ev: PointerEvent) => {
+      const dx = (ev.clientX - sx) / box.width;
+      const dy = (ev.clientY - sy) / box.height;
+      const kx = mode === 'resize' ? Math.max(0.05, (box0.w + dx) / box0.w) : 1;
+      const ky = mode === 'resize' ? Math.max(0.05, (box0.h + dy) / box0.h) : 1;
+      const patches: Record<string, Partial<StudioSource>> = {};
+      for (const m of members) {
+        const r: Rect =
+          mode === 'move'
+            ? { ...m.r, x: clamp(m.r.x + dx, -0.5 - box0.w, 1.5), y: clamp(m.r.y + dy, -0.5 - box0.h, 1.5) }
+            : { x: box0.x + (m.r.x - box0.x) * kx, y: box0.y + (m.r.y - box0.y) * ky, w: m.r.w * kx, h: m.r.h * ky };
+        patches[m.id] = orientation === 'vertical' ? { v: r } : r;
+      }
+      updateSources(patches);
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
+  const group = groupSel ? scene.groups?.find((g) => g.id === groupSel) : undefined;
+  const gbox = group ? groupBounds(scene.sources.filter((x) => shows(x, orientation)), group.id, (x) => rectOf(x, orientation)) : null;
+
   const sel = scene.sources.find((x) => x.id === selected && shows(x, orientation));
   const selRect = sel && rectOf(sel, orientation);
   return (
     <div
       ref={ref}
       data-testid={`display-${orientation}${editable ? '' : '-program'}`}
-      onPointerDown={() => editable && studioStore.set({ selectedSourceId: null })}
+      onPointerDown={() => editable && studioStore.set({ selectedSourceId: null, selectedGroupId: null })}
       onDoubleClick={() => sel && editable && studioStore.set(isWidget(sel.kind) ? { widgetEditor: sel.kind } : { sourceEditor: sel.id })}
       className="absolute inset-0 bg-black overflow-hidden select-none"
       style={{ containerType: 'size' }}
@@ -180,6 +215,21 @@ function Canvas({ scene, orientation, editable, chip }: { scene: Scene; orientat
               <span aria-label="크기 조절" onPointerDown={(e) => startDrag(e, sel, 'resize')} className="pointer-events-auto absolute -right-[6px] -bottom-[6px] w-2.5 h-2.5 bg-white border border-brand-bi cursor-nwse-resize" />
             </>
           )}
+        </div>
+      )}
+
+      {/* 그룹 선택: 그룹 전체를 감싸는 점선 상자. 끌면 그룹째 옮기고 오른쪽 아래로 크기 조절 */}
+      {group && gbox && editable && (
+        <div
+          data-testid="group-box"
+          onPointerDown={(e) => e.button === 0 && startGroupDrag(e, gbox, 'move')}
+          className="absolute border-2 border-dashed border-brand-bi cursor-move"
+          style={{ left: `${gbox.x * 100}%`, top: `${gbox.y * 100}%`, width: `${gbox.w * 100}%`, height: `${gbox.h * 100}%` }}
+        >
+          <span className="absolute -top-[22px] -left-0.5 h-5 px-2 rounded-t-[4px] bg-brand-bi text-black text-[11px] font-bold leading-5 whitespace-nowrap">
+            그룹 · {group.name}
+          </span>
+          <span aria-label="그룹 크기 조절" onPointerDown={(e) => startGroupDrag(e, gbox, 'resize')} className="absolute -right-[6px] -bottom-[6px] w-2.5 h-2.5 bg-white border border-brand-bi cursor-nwse-resize" />
         </div>
       )}
 

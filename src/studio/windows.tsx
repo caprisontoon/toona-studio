@@ -11,7 +11,7 @@ import { SearchBox, Showcase } from './widgets/Showcase';
 import { startStream, stopStream } from './agent';
 import { hasEngine, useDevices, useEngineNotice } from './engine';
 import { desktop } from '../platform';
-import { KIND_META, activeScene, addSource, bitrateRange, findSource, isWidget, openFilters, openSettings, resLabel, streamReady, studioStore, updateSource, type SourceKind, type StreamSettings } from './store';
+import { KIND_META, activeScene, addSource, bitrateRange, canNestScene, findSource, isWidget, openFilters, openSettings, resLabel, streamReady, studioStore, updateSource, type SourceKind, type StreamSettings } from './store';
 
 // ------------------------------------------------------------------ 소스 추가
 
@@ -89,15 +89,17 @@ export function SourceEditor({ id }: { id: string }) {
     <ChildWindow testId="source-editor" title={`${src.name} 속성`} onClose={close} width={760} height={600} footer={
         <>
           <span className="flex-1 text-caption text-text-tertiary">바꾼 값은 바로 적용돼요.</span>
-          <SBtn
-            variant="secondary"
-            onClick={() => {
-              close();
-              openFilters({ target: 'source', id: src.id });
-            }}
-          >
-            필터{src.filters?.length ? ` (${src.filters.length})` : ''}…
-          </SBtn>
+          {src.kind !== 'scene' && (
+            <SBtn
+              variant="secondary"
+              onClick={() => {
+                close();
+                openFilters({ target: 'source', id: src.id });
+              }}
+            >
+              필터{src.filters?.length ? ` (${src.filters.length})` : ''}…
+            </SBtn>
+          )}
           <SBtn variant="primary" onClick={close}>
             닫기
           </SBtn>
@@ -184,6 +186,7 @@ export function SourceEditor({ id }: { id: string }) {
               <p className="text-micro text-text-tertiary">파일의 소리는 방송에 같이 나가요. 소리 크기는 파일 자체 크기를 따라요.</p>
             </div>
           )}
+          {src.kind === 'scene' && <NestedScenePicker id={src.id} value={typeof o.scene === 'string' ? o.scene : ''} name={src.name} onChange={(scene, name) => updateSource(src.id, { options: { ...o, scene }, name })} />}
           {src.kind === 'color' && (
             <label className="flex items-center gap-3">
               <span className="text-caption text-text-secondary">색</span>
@@ -376,5 +379,39 @@ function Check({ label, desc, on, onChange }: { label: string; desc?: string; on
       </span>
       <Toggle on={on} onChange={onChange} label={label} />
     </div>
+  );
+}
+
+/** 장면 소스: 넣을 장면 고르기 (자기 장면·서로 넣는 장면은 고를 수 없음) */
+function NestedScenePicker({ id, value, name, onChange }: { id: string; value: string; name: string; onChange: (scene: string, name: string) => void }) {
+  const scenes = useStore(studioStore, (s) => s.scenes);
+  const host = scenes.find((sc) => sc.sources.some((x) => x.id === id))?.id ?? '';
+  const prev = scenes.find((x) => x.id === value)?.name;
+  return (
+    <label className="block">
+      <span className="block text-caption text-text-secondary mb-1">넣을 장면</span>
+      <select
+        aria-label="넣을 장면"
+        value={value}
+        onChange={(e) => {
+          const next = scenes.find((x) => x.id === e.target.value);
+          // 이름을 따로 바꾸지 않았으면 장면 이름을 따라간다
+          onChange(e.target.value, next && (!prev || name === prev || name === '장면') ? next.name : name);
+        }}
+        className={inputCls}
+      >
+        {!value && <option value="">장면을 골라 주세요</option>}
+        {scenes.map((sc) => {
+          const ok = canNestScene(scenes, host, sc.id);
+          return (
+            <option key={sc.id} value={sc.id} disabled={!ok && sc.id !== value}>
+              {sc.name}
+              {sc.id === host ? ' (지금 장면)' : !ok ? ' (이 장면을 이미 넣고 있음)' : ''}
+            </option>
+          );
+        })}
+      </select>
+      <span className="block mt-1 text-micro text-text-tertiary">넣은 장면을 고치면 이 장면에도 바로 반영돼요. 장면끼리 서로 넣을 수는 없어요.</span>
+    </label>
   );
 }

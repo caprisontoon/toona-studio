@@ -18,6 +18,10 @@ contextBridge.exposeInMainWorld('toona', {
     isMaximized: () => ipcRenderer.invoke('window:isMaximized'),
     onMaximized: (cb: (on: boolean) => void) => on('window:maximized', cb),
   },
+  projector: {
+    monitors: () => ipcRenderer.invoke('projector:monitors'),
+    open: (t: unknown) => ipcRenderer.invoke('projector:open', t),
+  },
   app: {
     info: () => ipcRenderer.invoke('app:info'),
     setLive: (live: boolean) => ipcRenderer.send('app:setLive', live),

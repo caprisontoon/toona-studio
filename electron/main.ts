@@ -13,6 +13,7 @@ import { EngineClient } from './engineClient';
 import { OverlayServer } from './overlay';
 import { StreamKeyStore } from './streamKey';
 import { appLog, initAppLog, logDir } from './appLog';
+import { Projectors, listMonitors, type ProjectorTarget } from './projector';
 import type { DeviceKind, DisplayRect, EngineSnapshot, RecordOptions, StreamStart, VideoConfig } from '../src/studio/engineSpec';
 
 const DEV_URL = process.env.VITE_DEV_SERVER_URL;
@@ -147,6 +148,7 @@ function createMain() {
   main.on('responsive', () => appLog('info', '화면이 다시 응답함'));
   main.on('closed', () => {
     main = null;
+    projectors?.closeAll();
     app.quit();
   });
 }
@@ -293,6 +295,17 @@ ipcMain.on('engine:display', (e, name: 'main' | 'edit', rect: DisplayRect | null
   if (!win) return;
   if (rect && rect.width > 0 && rect.height > 0) engine.showDisplay(win, name, rect, dark);
   else engine.hideDisplay(name);
+});
+// 프로젝터 (다른 모니터·창에 방송 화면이나 장면 크게 보기)
+let projectors: Projectors | null = null;
+ipcMain.handle('projector:monitors', () => listMonitors());
+ipcMain.handle('projector:open', (_e, t: ProjectorTarget) => {
+  projectors ??= new Projectors(engine);
+  const label = typeof t?.label === 'string' ? t.label.slice(0, 60) : '방송 화면';
+  const sceneId = typeof t?.sceneId === 'string' ? t.sceneId : undefined;
+  const monitor = Number.isInteger(t?.monitor) ? t.monitor : undefined;
+  projectors.open({ label, sceneId, monitor });
+  return true;
 });
 ipcMain.handle('engine:pickImage', async () => {
   const r = await dialog.showOpenDialog(main!, { title: '이미지 고르기', properties: ['openFile'], filters: [{ name: '이미지', extensions: ['png', 'jpg', 'jpeg', 'gif', 'bmp', 'webp'] }] });

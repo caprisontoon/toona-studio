@@ -1,9 +1,9 @@
 // 소스 오른쪽 클릭 메뉴 (소스 목록·미리보기 화면에서 연다)와 소스 삭제 확인.
-import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical, ArrowDownToLine, ArrowUpToLine, ChevronDown, ChevronRight, ChevronUp, Copy, Crop, Crosshair, Eye, EyeOff, FlipHorizontal2, FlipVertical2, LayoutGrid, Lock, LockOpen, Maximize, Move, Pencil, RotateCcw, RotateCw, Settings2, SlidersHorizontal, Trash2, Undo2 } from 'lucide-react';
+import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical, ArrowDownToLine, ArrowUpToLine, ChevronDown, ChevronRight, ChevronUp, Copy, Crop, FolderInput, FolderMinus, FolderPlus, Crosshair, Eye, EyeOff, FlipHorizontal2, FlipVertical2, LayoutGrid, Lock, LockOpen, Maximize, Move, Pencil, RotateCcw, RotateCw, Settings2, SlidersHorizontal, Trash2, Undo2 } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useStore } from '../../state/store';
 import { Confirm } from '../../components/ui';
-import { alignSource, duplicateSource, findSource, fitSource, flipSource, isWidget, moveSource, moveSourceTo, openFilters, openTransform, removeSource, resetTransform, rotateSource, studioStore, updateSource, type StudioSource } from '../store';
+import { alignSource, duplicateSource, findSource, fitSource, flipSource, groupSource, isWidget, ungroupSource, moveSource, moveSourceTo, openFilters, openTransform, removeSource, resetTransform, rotateSource, studioStore, updateSource, type StudioSource } from '../store';
 import { isIdentity } from '../transform';
 import { openSourceSettings } from './Panels';
 
@@ -21,6 +21,7 @@ export function SourceContextMenu() {
   const src = useStore(studioStore, (s) => (s.contextMenu ? findSource(s.contextMenu.sourceId, s) : undefined));
   const index = useStore(studioStore, (s) => (s.contextMenu ? (s.scenes.find((x) => x.id === s.activeSceneId)?.sources.findIndex((x) => x.id === s.contextMenu!.sourceId) ?? -1) : -1));
   const count = useStore(studioStore, (s) => s.scenes.find((x) => x.id === s.activeSceneId)?.sources.length ?? 0);
+  const groups = useStore(studioStore, (s) => s.scenes.find((x) => x.id === s.activeSceneId)?.groups);
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   const close = () => studioStore.set({ contextMenu: null });
@@ -63,9 +64,11 @@ export function SourceContextMenu() {
       <Item icon={<Settings2 size={14} />} onClick={run(() => openSourceSettings(src))} hint="두 번 클릭">
         {isWidget(src.kind) ? '위젯 설정' : '속성'}
       </Item>
-      <Item icon={<SlidersHorizontal size={14} />} onClick={run(() => openFilters({ target: 'source', id: src.id }))}>
-        필터{src.filters?.length ? ` (${src.filters.length})` : ''}
-      </Item>
+      {src.kind !== 'scene' && (
+        <Item icon={<SlidersHorizontal size={14} />} onClick={run(() => openFilters({ target: 'source', id: src.id }))}>
+          필터{src.filters?.length ? ` (${src.filters.length})` : ''}
+        </Item>
+      )}
       <Item icon={<Pencil size={14} />} onClick={run(() => studioStore.set({ renamingSourceId: src.id }))} hint="F2">
         이름 바꾸기
       </Item>
@@ -85,6 +88,26 @@ export function SourceContextMenu() {
       <Item icon={<ArrowDownToLine size={14} />} disabled={index >= count - 1} onClick={run(() => moveSourceTo(src.id, 'bottom'))}>
         맨 아래로
       </Item>
+      <Sub icon={<FolderInput size={14} />} label="그룹">
+        <Item icon={<FolderPlus size={14} />} onClick={run(() => groupSource(src.id, 'new'))}>
+          새 그룹 만들어 넣기
+        </Item>
+        {(groups ?? [])
+          .filter((g) => g.id !== src.group)
+          .map((g) => (
+            <Item key={g.id} icon={<FolderInput size={14} />} onClick={run(() => groupSource(src.id, g.id))}>
+              「{g.name}」에 넣기
+            </Item>
+          ))}
+        {src.group && (
+          <>
+            <Sep />
+            <Item icon={<FolderMinus size={14} />} onClick={run(() => ungroupSource(src.id))}>
+              그룹에서 빼기
+            </Item>
+          </>
+        )}
+      </Sub>
       <Sep />
       <Sub icon={<Move size={14} />} label="변형" disabled={src.locked}>
         <Item icon={<Crop size={14} />} onClick={run(() => openTransform(src.id))} hint="Ctrl+E">

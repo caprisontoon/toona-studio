@@ -264,6 +264,21 @@ app.whenReady().then(async () => {
   check(!(await engine.audioReport()).in2, '오디오 채널 지우기');
   engine.sync(snap);
 
+  // 장면 안에 장면: inner 장면(단색)을 smoke 장면에 넣는다. inner에 smoke를 다시 넣는 건(돌고 도는 넣기) 건너뛰어야 한다
+  const inner: EngineSnapshot['scenes'][number] = { id: 'inner', sources: [{ id: 'ic', kind: 'color' as const, visible: true, x: 0, y: 0, w: 1, h: 1, options: { color: '#22aa55' } }, { id: 'loop', kind: 'scene' as const, visible: true, x: 0, y: 0, w: 0.3, h: 0.3, options: { scene: 'smoke' } }] };
+  const nestSnap: EngineSnapshot = { ...snap, scenes: [{ ...snap.scenes[0], sources: [{ id: 'nest', kind: 'scene' as const, visible: true, x: 0.6, y: 0.6, w: 0.35, h: 0.35, options: { scene: 'inner' } }, ...snap.scenes[0].sources] }, inner] };
+  engine.sync(nestSnap);
+  await sleep(800);
+  const nest = await engine.itemReport('smoke', 'nest');
+  const loop = await engine.itemReport('inner', 'loop');
+  check(!!nest && nest.type === 'scene:inner' && nest.size.w === 1920, `장면 안에 장면 ${JSON.stringify(nest)}`);
+  check(!loop, '돌고 도는 장면 넣기는 건너뜀');
+  const nestShot = await engine.screenshot(out);
+  check(!!nestShot, `장면 안에 장면 캡처 ${nestShot}`);
+  engine.sync(snap);
+  await sleep(800);
+  check(!(await engine.itemReport('smoke', 'nest')) && !(await engine.itemReport('inner', 'ic')), '장면 소스·넣은 장면 정리');
+
   // 장면 컬렉션 바꾸기: 장면이 통째로 바뀐다 → 방송 장면을 먼저 바꾸고 예전 장면은 정리
   engine.sync({ ...snap, scenes: [{ id: 'col2', sources: [{ id: 'c2', kind: 'color', visible: true, x: 0, y: 0, w: 0.5, h: 0.5, options: { color: '#3366ff' } }] }], programSceneId: 'col2', editSceneId: 'col2', selectedSourceId: null });
   await sleep(800);
@@ -339,8 +354,14 @@ app.whenReady().then(async () => {
   engine.showDisplay(win, 'main', { x: 0, y: 0, width: 1280, height: 720 }, false);
   engine.hideDisplay('main');
   engine.showDisplay(win, 'main', { x: 0, y: 0, width: 1280, height: 720 }, true);
+  // 프로젝터 화면 (장면 하나 / 방송 화면): 만들고 지워도 엔진이 멈추지 않아야 한다
+  engine.showDisplay(win, 'proj-1', { x: 0, y: 0, width: 640, height: 360 }, true, 'smoke');
+  engine.showDisplay(win, 'proj-2', { x: 0, y: 0, width: 640, height: 360 }, true);
+  await sleep(500);
+  engine.hideDisplay('proj-1');
+  engine.hideDisplay('proj-2');
   const back = await engine.listDevices('display');
-  check(back.items.length > 0, '미리보기 숨기기·보이기 뒤에도 엔진 응답');
+  check(back.items.length > 0, '미리보기 숨기기·보이기·프로젝터 뒤에도 엔진 응답');
 
   const t1 = Date.now();
   await engine.shutdown();

@@ -23,7 +23,7 @@ export class EngineClient {
   private overlayBase = '';
   private video: VideoConfig | null = null;
   private lastSnap: EngineSnapshot | null = null;
-  private displays = new Map<'main' | 'edit', { win: BrowserWindow; rect: DisplayRect; dark: boolean }>();
+  private displays = new Map<string, { win: BrowserWindow; rect: DisplayRect; dark: boolean; scene?: string }>();
   /** 최근에 엔진이 멈춘 시각들 (다시 켜기 횟수 제한) */
   private crashes: number[] = [];
 
@@ -95,7 +95,7 @@ export class EngineClient {
     appLog('info', '[엔진] 방송 엔진을 다시 켭니다');
     this.start(this.overlayBase, this.video);
     if (this.lastSnap) this.send('sync', [this.lastSnap]);
-    for (const [name, d] of this.displays) if (!d.win.isDestroyed()) this.showDisplay(d.win, name, d.rect, d.dark);
+    for (const [name, d] of this.displays) if (!d.win.isDestroyed()) this.showDisplay(d.win, name, d.rect, d.dark, d.scene);
   }
 
   /** 화면을 다시 불러온 뒤: 엔진 상태·송출·녹화 상태를 다시 알려 준다 (방송은 화면과 따로 계속된다) */
@@ -204,12 +204,13 @@ export class EngineClient {
     }
   }
 
-  showDisplay(win: BrowserWindow, name: 'main' | 'edit', rect: DisplayRect, dark: boolean) {
-    this.displays.set(name, { win, rect, dark });
-    this.send('showDisplay', [win.getNativeWindowHandle(), name, rect, dark]);
+  /** name: main(방송 화면) · edit(스튜디오 모드 편집 장면) · proj-N(프로젝터, scene이 없으면 방송 화면) */
+  showDisplay(win: BrowserWindow, name: string, rect: DisplayRect, dark: boolean, scene?: string) {
+    this.displays.set(name, { win, rect, dark, scene });
+    this.send('showDisplay', [win.getNativeWindowHandle(), name, rect, dark, scene]);
   }
 
-  hideDisplay(name: 'main' | 'edit') {
+  hideDisplay(name: string) {
     this.displays.delete(name);
     this.send('hideDisplay', [name]);
   }

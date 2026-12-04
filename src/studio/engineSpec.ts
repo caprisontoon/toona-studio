@@ -234,6 +234,9 @@ export function planInput(src: EngineSource, overlayBase: string): InputPlan {
       };
     case 'color':
       return { type: 'color_source_v3', settings: { color: hexToObsColor(typeof o.color === 'string' ? o.color : '#1f2937'), width: w, height: h }, fit: 'exact' };
+    case 'scene':
+      // 장면 안에 장면: 입력을 새로 만들지 않고 그 장면을 그대로 넣는다 (엔진이 type으로 알아본다)
+      return { type: `scene:${typeof o.scene === 'string' ? o.scene : ''}`, settings: {}, fit: 'fit' };
     case 'browser':
       return { type: 'browser_source', settings: { url: String(o.url ?? 'about:blank'), width: Number(o.width ?? w), height: Number(o.height ?? h), reroute_audio: true }, fit: 'fit' };
     default:
@@ -316,4 +319,24 @@ export function outputErrorText(code: number, error: string): string {
     default:
       return error ? `송출 오류: ${error}` : `송출 오류 (코드 ${code})`;
   }
+}
+
+// ------------------------------------------------------------------ 장면 안에 장면
+
+type NestSource = { kind: string; options?: Record<string, string | number | boolean> };
+type NestScene = { id: string; sources: NestSource[] };
+
+/** 장면 소스가 보여 주는 장면 id (장면 소스가 아니면 '') */
+export const nestedSceneId = (src: NestSource) => (src.kind === 'scene' && typeof src.options?.scene === 'string' ? src.options.scene : '');
+
+/** from 장면이 (안에 넣은 장면을 따라가며) to 장면을 보여 주는지 */
+export function sceneReaches(scenes: NestScene[], from: string, to: string, seen = new Set<string>()): boolean {
+  if (from === to) return true;
+  if (seen.has(from)) return false;
+  seen.add(from);
+  const sc = scenes.find((x) => x.id === from);
+  return !!sc?.sources.some((x) => {
+    const id = nestedSceneId(x);
+    return !!id && sceneReaches(scenes, id, to, seen);
+  });
 }
