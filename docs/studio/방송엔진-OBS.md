@@ -10,13 +10,17 @@
 ## 구조
 
 ```
-화면(렌더러)                                   메인 프로세스                          OBS 엔진 (obs64.exe, 별도 프로세스)
-src/studio/engine.ts ──engine:sync(장면 모습)──▶ electron/obsEngine.ts ──IPC(OSN)──▶ 장면·입력·출력
-  장면·소스·믹서가 바뀌면 30ms 모아 보냄          지금 OBS 상태와 비교해 바뀐 것만 고침
-src/studio/agent.ts ──engine:startStream──────▶ 송출(RTMP) / 녹화(MP4)
-                     ◀──engine:event──────────── 상태·송출·녹화·성능(1초)·소리 미터(10Hz)
-위젯 데이터 ──engine:overlay──▶ electron/overlay.ts (127.0.0.1 위젯 화면 서버) ◀── OBS 브라우저 소스
+화면(렌더러)            메인 프로세스                엔진 프로세스(utilityProcess)        OBS (obs64.exe)
+src/studio/engine.ts ─▶ electron/engineClient.ts ─▶ electron/engineHost.ts           ◀─IPC(OSN)─▶ 장면·입력·출력
+ 장면 모습(30ms 모아)     메시지 전달·응답 기다림       electron/obsEngine.ts
+src/studio/agent.ts  ─▶  송출·녹화 시작/멈춤           바뀐 것만 OBS에 고침
+                     ◀── 상태·송출·녹화·성능(1초)·소리 미터(10Hz) ◀──
+위젯 데이터 ─▶ electron/overlay.ts (127.0.0.1 위젯 화면 서버, 메인 프로세스) ◀── OBS 브라우저 소스
 ```
+
+- **엔진은 별도 프로세스**(Electron `utilityProcess`)에서 돈다. OSN 호출은 동기라서, 창을 가진 메인 프로세스에서 부르면
+  미리보기 창을 닫을 때 OBS와 창이 서로 기다리다 앱이 멈춘다(윈도우 서버 시험에서 확인). 별도 프로세스면 창은 멈추지 않는다.
+- 엔진 프로세스가 죽으면 상태를 오류로 바꾸고 송출·녹화를 꺼진 상태로 알린다. 앱을 끌 때는 정리를 최대 4초 기다리고 넘으면 끊는다.
 
 - 우리 쪽 상태(`studioStore`)가 기준이다. 엔진에는 "지금 모습"(`EngineSnapshot`)을 통째로 보내고, 엔진이 차이만 OBS에 반영한다.
   OBS 안 이름은 `toona-scene:<장면 id>`, `toona-src:<소스 id>`.
@@ -61,12 +65,12 @@ src/studio/agent.ts ──engine:startStream──────▶ 송출(RTMP) /
 
 - `npm run fetch:osn` (`scripts/fetch-osn.mjs`): 스트림랩스가 공개 배포하는 OSN 윈도우 빌드를 `vendor/obs-studio-node`에 받는다(저장소에는 넣지 않음).
 - electron-builder가 이 폴더를 설치 파일의 `resources/obs-studio-node`로 넣는다(`package.json` › `build.extraResources`). release 워크플로가 `dist:win` 전에 받는다.
-- 엔진 폴더 찾는 순서(`ObsEngine.findDir`): 환경 변수 `TOONA_OSN_DIR` → 설치본 `resources/obs-studio-node` → 개발 실행 `vendor/obs-studio-node`.
+- 엔진 폴더 찾는 순서(메인 프로세스가 후보를 넘김): 환경 변수 `TOONA_OSN_DIR` → 설치본 `resources/obs-studio-node` → 개발 실행 `vendor/obs-studio-node`.
 - 엔진을 못 켜면(윈도우가 아님, 파일 없음, 초기화 실패) 설정 › 출력·프로그램 정보에 이유가 보이고, [라이브 하기]·녹화는 오류 알림을 띄운다(흉내 내지 않음).
 
 ## 자동 시험 (engine-test 워크플로)
 
-윈도우 서버(GitHub Actions `windows-latest`)에서 `scripts/engine-smoke.ts`를 Electron으로 실행한다.
+윈도우 서버(GitHub Actions `windows-latest`)에서 `scripts/engine-smoke.ts`를 Electron으로 실행한다. 실제 앱과 같이 엔진 프로세스를 띄워 메시지로 부린다.
 
 1. 위젯 화면 서버와 엔진 켜기 (`ready` 상태와 인코더 목록 확인)
 2. 장면 구성: 텍스트 · 후원 목표 위젯 · 이미지 · 화면 캡처, 두 번째 장면, 믹서
@@ -74,8 +78,9 @@ src/studio/agent.ts ──engine:startStream──────▶ 송출(RTMP) /
 4. 장치 목록(모니터·웹캠·창·마이크·스피커)
 5. 녹화 5초 → MP4 파일 크기 확인
 6. 없는 서버로 송출 → 오류 문구로 끝나는지 확인
+7. 미리보기 숨기기·보이기 반복 뒤에도 엔진이 응답하는지, 엔진 끄기가 4초 안에 끝나는지
 
-결과(log.txt, PNG, recording.mp4)는 실행 결과의 `engine-smoke` 아티팩트로 남는다. GPU가 없는 서버라 하드웨어 인코더는 시험하지 못한다.
+결과(log.txt, PNG, 녹화 MP4)는 실행 결과의 `engine-smoke` 아티팩트로 남고, 방송 화면 캡처는 실행 기록에도 작은 JPEG(base64, `IMG-BEGIN` ~ `IMG-END`)로 찍힌다. GPU가 없는 서버라 하드웨어 인코더는 시험하지 못한다.
 
 ## 아직 안 되는 것
 

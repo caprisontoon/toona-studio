@@ -90,6 +90,7 @@ app.whenReady().then(async () => {
     sources: {
       t1: { kind: 'text', w: 0.7, h: 0.14, options: { text: '투네이션 스튜디오 엔진 시험', fontSize: 72, color: '#ffffff' } },
       g1: { kind: 'toonGoal', w: 0.4, h: 0.1 },
+      t2: { kind: 'text', w: 0.4, h: 0.2, options: { text: '두 번째 장면', fontSize: 64, color: '#ffffff' } },
     },
   };
   overlay.publish(overlayState);
@@ -131,7 +132,7 @@ app.whenReady().then(async () => {
 
   // 장면 고치기: 위치 바꾸기·숨기기·순서·삭제
   engine.sync({ ...snap, scenes: [{ ...snap.scenes[0], sources: [snap.scenes[0].sources[2], { ...snap.scenes[0].sources[0], x: 0.2, y: 0.3 }, { ...snap.scenes[0].sources[1], visible: false }] }, snap.scenes[1]], programSceneId: 'second' });
-  await sleep(1500);
+  await sleep(3000);
   const shot2 = await engine.screenshot(out);
   check(!!shot2, `장면 바꾼 뒤 캡처 ${shot2}`);
   dumpImage(shot2, 'shot2');
