@@ -14,6 +14,8 @@ import { SBtn, Seg, Tag, inputCls } from '../parts';
 import { ChildWindow } from '../Window';
 import { SHORTCUTS } from '../shortcuts';
 import { LAYOUTS, bitrateRange, studioStore, updateChannel, type SettingsTab, type StreamSettings } from '../store';
+import { engineStore, hasEngine, setPreviewMode, useDevices, useEngineNotice } from '../engine';
+import { ENCODER_LABEL, pickEncoder } from '../engineSpec';
 
 const TABS: { id: SettingsTab; label: string }[] = [
   { id: 'general', label: '일반' },
@@ -159,7 +161,7 @@ function Toonation() {
             <span className={`w-2.5 h-2.5 shrink-0 rounded-pill ${status.dot}`} />
             <span className="text-body font-bold text-text break-all">{loggedIn ? user!.nickname : '투네이션 계정에 로그인하세요'}</span>
           </div>
-          <p className="mt-1 text-caption text-text-secondary break-all">{loggedIn ? `${user!.loginMethod} · ${status.text}` : '로그인하면 내 위젯이 자동으로 연결되고 후원 알림·대기 중인 후원이 보여요.'}</p>
+          <p className="mt-1 text-caption text-text-secondary break-all">{loggedIn ? `${user!.loginMethod} · ${status.text}` : '로그인하면 내 위젯이 자동으로 연결되고 위젯에 내 후원이 보여요.'}</p>
         </div>
         {loggedIn ? (
           <SBtn variant="secondary" onClick={() => setLogout(true)}>
@@ -193,7 +195,7 @@ function MockSection() {
   return (
     <div className="rounded-card border border-warning-line bg-warning-tint px-4 py-3 space-y-2">
       <p className="text-body font-semibold text-text">지금은 예시 데이터로 보고 있어요</p>
-      <p className="text-caption text-text-secondary">후원·대기 중인 후원·위젯 내용이 실제 계정이 아닌 예시예요.{canUseServer ? ' 투네이션 서버(기본: 개발 서버 dev.toon.at)로 바꾸면 내 계정으로 로그인해요.' : ' 설치형 프로그램에서 투네이션 서버로 로그인할 수 있어요.'}</p>
+      <p className="text-caption text-text-secondary">후원·위젯 내용이 실제 계정이 아닌 예시예요.{canUseServer ? ' 투네이션 서버(기본: 개발 서버 dev.toon.at)로 바꾸면 내 계정으로 로그인해요.' : ' 설치형 프로그램에서 투네이션 서버로 로그인할 수 있어요.'}</p>
       {canUseServer && (
         <SBtn size="sm" variant="primary" onClick={() => switchDataSource('server')}>
           투네이션 서버로 전환
@@ -276,7 +278,7 @@ function ServerSection({ loggedIn }: { loggedIn: boolean }) {
       </div>
       {msg && <p className={`text-caption break-all ${msg.tone === 'error' ? 'text-danger' : 'text-text-secondary'}`}>{msg.text}</p>}
       <ul className="text-caption text-text-tertiary space-y-1 list-disc pl-4">
-        <li>로그인하면 후원 알림(미니 피드)·대기 중인 후원·알림 일시정지가 실제 계정으로 동작해요.</li>
+        <li>로그인하면 위젯의 후원 알림이 실제 계정으로 동작해요.</li>
         <li>위젯 설정은 아직 이 PC에 저장해요. 위젯 설정 서버 API가 열리면 계정에 저장해요.</li>
         <li>화면이 이상하면 [연동 기록 저장]으로 만든 파일을 전달해 주세요. 알림창 해시·토큰은 가려서 저장돼요.</li>
       </ul>
@@ -318,6 +320,7 @@ function ControllerConnect() {
 // ------------------------------------------------------------------ 송출
 
 function Stream() {
+  const engineNotice = useEngineNotice();
   const s = useStore(studioStore, (x) => x.stream);
   const live = useStore(studioStore, (x) => x.live.state !== 'off');
   return (
@@ -341,7 +344,7 @@ function Stream() {
           </button>
         )}
       </div>
-      <Note>지금 [라이브 하기]는 흉내만 내요. 실제 송출은 다음 단계에서 OBS 엔진을 붙이면 동작해요.</Note>
+      {engineNotice && <Note>{engineNotice}</Note>}
     </div>
   );
 }
@@ -350,10 +353,13 @@ function Stream() {
 
 function Output() {
   const s = useStore(studioStore, (x) => x.stream);
+  const status = useStore(engineStore, (e) => e.status);
   const [lo, hi] = bitrateRange(s);
+  const chosen = status.state === 'ready' ? ENCODER_LABEL[pickEncoder(s.encoder, status.encoders)] ?? pickEncoder(s.encoder, status.encoders) : null;
   return (
     <div>
-      <Row label="인코더" desc="자동: 이 PC에서 되는 하드웨어 인코더를 골라요 (인텔 QuickSync → NVIDIA → AMD → 소프트웨어).">
+      <EngineRow />
+      <Row label="인코더" desc={`자동: 이 PC에서 되는 하드웨어 인코더를 골라요 (인텔 QuickSync → NVIDIA → AMD → 소프트웨어).${chosen ? ` 이 PC에서 쓸 인코더: ${chosen}` : ''}`}>
         <select aria-label="인코더" value={s.encoder} onChange={(e) => setStream({ encoder: e.target.value as StreamSettings['encoder'] })} className={`${inputCls} w-56`}>
           <option value="auto">자동 (추천)</option>
           <option value="qsv">인텔 QuickSync</option>
@@ -369,8 +375,8 @@ function Output() {
         </span>
       </Row>
       {(s.bitrate < lo || s.bitrate > hi) && <p className="pt-2 text-caption text-warning-text">권장 범위를 벗어났어요. 화질이 떨어지거나 끊길 수 있어요.</p>}
-      <Row label="녹화 파일 위치" desc="녹화는 지금 목업이라 파일을 만들지 않아요.">
-        <span className="text-caption text-text-secondary font-num">동영상\투네이션 스튜디오</span>
+      <Row label="녹화 파일 위치" desc={hasEngine ? '상태 줄의 빨간 녹화 버튼으로 녹화해요. 끝나면 파일이 있는 폴더를 열어 드려요.' : '웹 화면에서는 녹화 파일을 만들지 않아요.'}>
+        <span className="text-caption text-text-secondary font-num">내 동영상\투네이션 스튜디오 (MP4)</span>
       </Row>
     </div>
   );
@@ -392,7 +398,31 @@ function Video() {
       <Row label="초당 프레임 (FPS)">
         <Seg label="초당 프레임" value={s.fps} options={[[30, '30'], [60, '60']]} onChange={(fps) => setStream({ fps })} />
       </Row>
+      <PreviewRow />
+      <Note>해상도·FPS는 방송·녹화 중이 아닐 때 바로 적용돼요. 방송 중에 바꾸면 방송을 끝낸 뒤 적용돼요.</Note>
     </div>
+  );
+}
+
+/** 미리보기: 실제 화면(OBS) / 편집 화면 */
+function PreviewRow() {
+  const preview = useStore(engineStore, (e) => e.preview);
+  if (!hasEngine) return null;
+  return (
+    <Row label="편집기 미리보기" desc="실제 화면: 방송 엔진이 그린 화면(캡처·카메라 포함)을 보여 줘요. 편집 화면: 가볍게 소스 자리만 보여 줘요 (컴퓨터가 느릴 때).">
+      <Seg label="편집기 미리보기" value={preview} options={[['engine', '실제 화면'], ['editor', '편집 화면']]} onChange={setPreviewMode} />
+    </Row>
+  );
+}
+
+/** 방송 엔진 상태 한 줄 */
+function EngineRow() {
+  const status = useStore(engineStore, (e) => e.status);
+  const text = status.state === 'ready' ? `준비됨${status.version ? ` · OBS ${status.version}` : ''}` : status.state === 'starting' ? '켜는 중…' : status.state === 'error' ? `오류: ${status.message}` : status.reason;
+  return (
+    <Row label="방송 엔진" desc="OBS 엔진으로 화면을 합치고 압축해 방송 서버로 보내요.">
+      <span className={`text-caption font-semibold ${status.state === 'ready' ? 'text-success' : status.state === 'error' ? 'text-danger-text' : 'text-text-secondary'}`}>{text}</span>
+    </Row>
   );
 }
 
@@ -407,20 +437,42 @@ const DEVICES: Record<string, string[]> = {
 
 function Audio() {
   const mixer = useStore(studioStore, (x) => x.mixer);
+  const inputs = useDevices('audio_in');
+  const outputs = useDevices('audio_out');
+  const real = inputs !== null;
   return (
     <div>
-      {mixer.map((c) => (
-        <Row key={c.id} label={c.name} desc={c.kind === 'mic' ? '마이크 장치' : c.kind === 'desktop' ? '들리는 소리 장치' : undefined}>
-          <select aria-label={`${c.name} 장치`} value={c.device} onChange={(e) => updateChannel(c.id, { device: e.target.value })} className={`${inputCls} w-64`}>
-            {Array.from(new Set([c.device, ...(DEVICES[c.kind] ?? [])])).map((d) => (
-              <option key={d} value={d}>
-                {d}
-              </option>
-            ))}
-          </select>
-        </Row>
-      ))}
-      <Note>장치 목록은 예시예요. OBS 엔진을 붙이면 이 PC의 실제 장치가 보여요.</Note>
+      {mixer.map((c) => {
+        const list = c.kind === 'mic' ? inputs : c.kind === 'desktop' ? outputs : null;
+        return (
+          <Row key={c.id} label={c.name} desc={c.kind === 'mic' ? '마이크 장치' : c.kind === 'desktop' ? '들리는 소리 장치' : undefined}>
+            {list ? (
+              <select
+                aria-label={`${c.name} 장치`}
+                value={c.deviceId ?? 'default'}
+                onChange={(e) => updateChannel(c.id, { deviceId: e.target.value, device: e.target.value === 'default' ? '기본 장치' : (list.find((x) => x.value === e.target.value)?.label ?? e.target.value) })}
+                className={`${inputCls} w-64`}
+              >
+                <option value="default">기본 장치</option>
+                {list.map((d) => (
+                  <option key={d.value} value={d.value}>
+                    {d.label}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <select aria-label={`${c.name} 장치`} value={c.device} onChange={(e) => updateChannel(c.id, { device: e.target.value })} className={`${inputCls} w-64`}>
+                {Array.from(new Set([c.device, ...(DEVICES[c.kind] ?? [])])).map((d) => (
+                  <option key={d} value={d}>
+                    {d}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Row>
+        );
+      })}
+      <Note>{real ? '이 PC의 실제 장치예요. 기본 장치는 윈도우 소리 설정을 따라가요.' : '방송 엔진이 켜지면 이 PC의 실제 장치가 보여요. 지금 목록은 예시예요.'}</Note>
     </div>
   );
 }
@@ -520,6 +572,10 @@ function About() {
             <dd className="font-num">{info.electron} (Chromium {info.chrome})</dd>
           </>
         )}
+        <dt className="text-text-secondary">방송 엔진</dt>
+        <dd>
+          <EngineText />
+        </dd>
         <dt className="text-text-secondary">라이선스</dt>
         <dd>GPL-2.0 이상 (OBS 엔진 라이선스를 따라요)</dd>
         <dt className="text-text-secondary">소스 코드</dt>
@@ -540,10 +596,17 @@ function About() {
         <ul className="text-caption text-text-tertiary space-y-1 list-disc pl-4">
           <li>Electron · Chromium (MIT, BSD) · React (MIT) · Tailwind CSS (MIT) · lucide 아이콘 (ISC)</li>
           <li>제주고딕 글꼴 (SIL Open Font License 1.1)</li>
-          <li>OBS Studio · obs-studio-node (GPL-2.0) — 송출 엔진 단계에서 들어가요</li>
+          <li>OBS Studio (libobs) · obs-studio-node 0.27.41 (GPL-2.0) — 방송 엔진. 소스: github.com/obsproject/obs-studio, github.com/stream-labs/obs-studio-node</li>
           <li>화면 배치는 OBS 기반 방송 프로그램들의 일반적인 구성을 참고했고, 다른 회사의 로고·이름·아이콘은 쓰지 않았어요.</li>
         </ul>
       </div>
     </div>
   );
+}
+
+function EngineText() {
+  const status = useStore(engineStore, (e) => e.status);
+  if (status.state === 'ready') return <span className="font-num">OBS {status.version || ''} · 준비됨</span>;
+  if (status.state === 'starting') return <span>켜는 중…</span>;
+  return <span className="text-text-secondary">{status.state === 'error' ? `오류: ${status.message}` : status.reason}</span>;
 }

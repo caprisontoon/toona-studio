@@ -1,0 +1,37 @@
+// 방송 엔진 전용 프로세스 (Electron utilityProcess). 메인 프로세스(engineClient.ts)가 띄운다.
+// 메인 프로세스와 메시지로만 주고받는다:
+//   받기  { type: 'init', paths } → { id?, method, args }
+//   보내기 { type: 'event', event } (엔진 알림) · { type: 'reply', id, result | error }
+// OSN 호출이 오래 걸리거나 멈춰도 창(메인 프로세스)은 멈추지 않는다.
+import type {} from 'electron';
+import { ObsEngine, type EnginePaths } from './obsEngine';
+import type { EngineEvent } from '../src/studio/engineSpec';
+
+type Msg = { type: 'init'; paths: EnginePaths } | { type: 'call'; id?: number; method: string; args: unknown[] };
+
+const port = process.parentPort;
+let engine: ObsEngine | null = null;
+const post = (m: unknown) => port.postMessage(m);
+
+/** 메인 프로세스가 부를 수 있는 것만 */
+const METHODS = new Set(['start', 'sync', 'setVideo', 'startStream', 'stopStream', 'startRecording', 'stopRecording', 'listDevices', 'showDisplay', 'hideDisplay', 'screenshot', 'shutdown', 'getStatus']);
+
+port.on('message', async (e: { data: Msg }) => {
+  const m = e.data;
+  if (m.type === 'init') {
+    engine = new ObsEngine((event: EngineEvent) => post({ type: 'event', event }), m.paths);
+    return;
+  }
+  if (m.type !== 'call' || !engine || !METHODS.has(m.method)) return;
+  try {
+    const args = [...m.args];
+    // 창 핸들은 메시지로 오면서 Uint8Array가 된다 → OSN이 받는 Buffer로
+    if (m.method === 'showDisplay' && args[0] instanceof Uint8Array) args[0] = Buffer.from(args[0]);
+    const fn = (engine as unknown as Record<string, (...a: unknown[]) => unknown>)[m.method];
+    const result = await fn.apply(engine, args);
+    if (m.id !== undefined) post({ type: 'reply', id: m.id, result });
+    if (m.method === 'shutdown') setTimeout(() => process.exit(0), 50);
+  } catch (err) {
+    if (m.id !== undefined) post({ type: 'reply', id: m.id, error: err instanceof Error ? err.message : String(err) });
+  }
+});

@@ -1,6 +1,6 @@
 // 투네이션 스튜디오 상태: 장면·소스·믹서·송출 설정·편집기 배치·위젯 설정·AI 에이전트 대화.
 // 화면 배치는 스트림랩스 데스크톱(1.22)을 따르고, 내용은 리모컨 안 방송 스튜디오(2.3~2.8)에서 옮겼다.
-// 실제 캡처·인코딩·송출은 다음 단계(OBS 엔진)에서 붙인다. 지금 [라이브 하기]는 흉내만 낸다.
+// 실제 캡처·인코딩·송출은 방송 엔진(OBS)이 이 상태를 받아 한다 (src/studio/engine.ts, electron/obsEngine.ts).
 import { createStore } from '../state/store';
 
 /** 투네이션 위젯 (위젯 메뉴·소스 추가의 [위젯] 탭) */
@@ -90,7 +90,10 @@ export interface AgentMessage {
 export interface AudioChannel {
   id: string;
   name: string;
+  /** 장치 이름 (화면에 보이는 값) */
   device: string;
+  /** 방송 엔진의 장치 id (없으면 기본 장치) */
+  deviceId?: string;
   kind: 'mic' | 'desktop' | 'game' | 'alert';
   volume: number;
   muted: boolean;
@@ -112,7 +115,7 @@ export interface AgentNotice {
 }
 
 /** 편집기 요소 (레이아웃 편집기에서 칸에 배치) */
-export type ElementId = 'display' | 'minifeed' | 'scenes' | 'sources' | 'mixer';
+export type ElementId = 'display' | 'scenes' | 'sources' | 'mixer';
 export type LayoutId = 'default' | 'classic' | 'sidebar' | 'pyramid';
 export interface EditorLayout {
   id: LayoutId;
@@ -122,7 +125,7 @@ export interface EditorLayout {
 
 export type Page = 'editor' | 'layout' | 'widgets';
 export type SettingsTab = 'general' | 'toonation' | 'stream' | 'output' | 'video' | 'audio' | 'hotkeys' | 'appearance' | 'update' | 'about';
-export type DockTab = 'agent' | 'pending';
+export type DockTab = 'agent';
 
 export type WidgetOptions = Record<string, string | number | boolean>;
 
@@ -141,8 +144,6 @@ export interface StudioState {
   layout: EditorLayout;
   /** 편집기 아래 줄(장면·소스·믹서) 높이 px */
   bottomHeight: number;
-  /** 미니 피드 접힘 */
-  feedCollapsed: boolean;
   /** 위젯 설정 (계정 단위: 같은 위젯 소스는 모두 같은 설정, 스트림랩스와 같다) */
   widgetSettings: Record<WidgetKind, WidgetOptions>;
   live: LiveState;
@@ -167,7 +168,7 @@ export interface StudioState {
   confirmDeleteId: string | null;
   /** 첫 실행 안내 (로그인 → 장면 → 스트림 키) */
   onboarding: boolean;
-  /** 오른쪽 도크 (AI 에이전트 · 대기 중인 후원) */
+  /** 오른쪽 도크 (AI 에이전트) */
   dock: { open: boolean; tab: DockTab };
   agent: AgentMessage[];
   agentBusy: boolean;
@@ -253,18 +254,18 @@ const waiting: Scene = { id: 'scene-wait', name: '방송 대기 화면', sources
 waiting.sources[0].options = { ...waiting.sources[0].options, text: '잠시 후 방송이 시작됩니다' };
 
 export const LAYOUTS: Record<LayoutId, { name: string; desc: string; slots: number; defaults: ElementId[] }> = {
-  default: { name: '기본', desc: '미리보기 · 미니 피드 · 아래 3칸', slots: 5, defaults: ['display', 'minifeed', 'scenes', 'sources', 'mixer'] },
-  classic: { name: '클래식', desc: '미리보기 · 아래 4칸', slots: 5, defaults: ['display', 'minifeed', 'scenes', 'sources', 'mixer'] },
-  sidebar: { name: '오른쪽 열', desc: '큰 미리보기 · 오른쪽 세로 3칸', slots: 5, defaults: ['display', 'minifeed', 'scenes', 'sources', 'mixer'] },
-  pyramid: { name: '피라미드', desc: '미리보기 · 2칸 · 2칸', slots: 5, defaults: ['display', 'scenes', 'sources', 'mixer', 'minifeed'] },
+  default: { name: '기본', desc: '미리보기 · 아래 3칸', slots: 4, defaults: ['display', 'scenes', 'sources', 'mixer'] },
+  classic: { name: '왼쪽 열', desc: '왼쪽 세로 3칸 · 큰 미리보기', slots: 4, defaults: ['display', 'scenes', 'sources', 'mixer'] },
+  sidebar: { name: '오른쪽 열', desc: '큰 미리보기 · 오른쪽 세로 3칸', slots: 4, defaults: ['display', 'scenes', 'sources', 'mixer'] },
+  pyramid: { name: '피라미드', desc: '미리보기 · 넓은 1칸 · 2칸', slots: 4, defaults: ['display', 'sources', 'scenes', 'mixer'] },
 };
 
 /**
  * 장면·소스·오디오·송출 설정·배치·위젯 설정을 이 PC(localStorage)에 남긴다.
- * 스트림 키는 남기지 않는다 (OBS 엔진 단계에서 OS 보안 저장소에 넣는다).
+ * 스트림 키는 남기지 않는다 (나중에 OS 보안 저장소에 넣는다).
  */
 const SAVE_KEY = 'toona.studio';
-type Saved = Pick<StudioState, 'scenes' | 'activeSceneId' | 'mixer' | 'stream' | 'layout' | 'bottomHeight' | 'widgetSettings' | 'dualOutput' | 'feedCollapsed'>;
+type Saved = Pick<StudioState, 'scenes' | 'activeSceneId' | 'mixer' | 'stream' | 'layout' | 'bottomHeight' | 'widgetSettings' | 'dualOutput'>;
 function loadSaved(): Partial<Saved> {
   try {
     const raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(SAVE_KEY);
@@ -275,6 +276,12 @@ function loadSaved(): Partial<Saved> {
   }
 }
 const saved = loadSaved();
+
+/** 저장된 배치가 지금 칸 수·요소와 맞는지 (0.1.x의 미니 피드 칸이 남아 있으면 기본 배치로) */
+function validLayout(l: EditorLayout | undefined): l is EditorLayout {
+  const ok: (ElementId | null)[] = ['display', 'scenes', 'sources', 'mixer', null];
+  return !!l && l.id in LAYOUTS && l.slots.length === LAYOUTS[l.id].slots && l.slots.every((x) => ok.includes(x));
+}
 
 /** 첫 실행 안내를 본 적 있는지 */
 export const ONBOARDED_KEY = 'toona.studio.onboarded';
@@ -304,9 +311,8 @@ export const studioStore = createStore<StudioState>({
   selectedDisplay: 'horizontal',
   dualOutput: saved.dualOutput ?? false,
   studioMode: false,
-  layout: saved.layout && saved.layout.id in LAYOUTS ? saved.layout : { id: 'default', slots: [...LAYOUTS.default.defaults] },
+  layout: validLayout(saved.layout) ? saved.layout : { id: 'default', slots: [...LAYOUTS.default.defaults] },
   bottomHeight: saved.bottomHeight ?? 240,
-  feedCollapsed: saved.feedCollapsed ?? false,
   widgetSettings: Object.fromEntries(Object.entries(DEFAULT_WIDGET_SETTINGS).map(([k, v]) => [k, { ...v, ...saved.widgetSettings?.[k as WidgetKind] }])) as Record<WidgetKind, WidgetOptions>,
   live: { state: 'off' },
   recording: null,
@@ -357,7 +363,7 @@ export const studioStore = createStore<StudioState>({
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 let lastSaved: Saved | null = null;
-const SAVED_KEYS: (keyof Saved)[] = ['scenes', 'activeSceneId', 'mixer', 'stream', 'layout', 'bottomHeight', 'widgetSettings', 'dualOutput', 'feedCollapsed'];
+const SAVED_KEYS: (keyof Saved)[] = ['scenes', 'activeSceneId', 'mixer', 'stream', 'layout', 'bottomHeight', 'widgetSettings', 'dualOutput'];
 studioStore.subscribe(() => {
   const s = studioStore.get();
   if (lastSaved && SAVED_KEYS.every((k) => lastSaved![k] === s[k])) return;
@@ -601,4 +607,3 @@ export function setHighlight(h: Omit<AgentHighlight, 'until'> | null) {
 }
 
 export const openSettings = (tab: SettingsTab = 'general') => studioStore.set({ settingsTab: tab });
-export const openDock = (tab: DockTab) => studioStore.set({ dock: { open: true, tab } });

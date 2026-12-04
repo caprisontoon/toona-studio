@@ -1,0 +1,260 @@
+// 화면 ↔ 방송 엔진(OBS) 연결.
+// - 장면·소스·믹서가 바뀌면 모습(EngineSnapshot)을 엔진에 보낸다. 엔진은 바뀐 것만 OBS에 고친다.
+// - 송출 해상도·fps를 엔진에 알린다. 위젯 데이터(후원·채팅·위젯 설정)는 위젯 화면(브라우저 소스)에 보낸다.
+// - 엔진이 알리는 상태·송출·녹화·성능·소리 크기를 화면 상태에 넣는다.
+// 웹(개발용)에는 엔진이 없어 송출·녹화를 흉내만 낸다 (agent.ts).
+import { api } from '../state/app';
+import { createStore } from '../state/store';
+import { dataStore } from '../state/stores';
+import { desktop } from '../platform';
+import { useEffect, useState } from 'react';
+import { useStore } from '../state/store';
+import { parseResolution, type DeviceKind, type DeviceList, type EngineEvent, type EngineSnapshot, type EngineStatus, type OverlayState } from './engineSpec';
+import { isWidget, sid, studioStore, type StudioState } from './store';
+
+export interface EngineUi {
+  status: EngineStatus;
+  /** 오디오 미터: 채널 id → 0~1 (엔진이 있을 때만) */
+  levels: Record<string, number>;
+  /** 미리보기: engine = OBS 화면(실제 캡처), editor = 편집 화면(가벼움) */
+  preview: 'engine' | 'editor';
+}
+
+const PREVIEW_KEY = 'toona.studio.preview';
+function readPreview(): EngineUi['preview'] {
+  try {
+    return localStorage.getItem(PREVIEW_KEY) === 'editor' ? 'editor' : 'engine';
+  } catch {
+    return 'engine';
+  }
+}
+
+export const engineStore = createStore<EngineUi>({
+  status: desktop?.engine ? { state: 'starting' } : { state: 'unavailable', reason: '웹 화면에는 방송 엔진이 없어요. 설치형 프로그램에서 송출할 수 있어요.' },
+  levels: {},
+  preview: readPreview(),
+});
+
+export const hasEngine = !!desktop?.engine;
+export const engineReady = () => engineStore.get().status.state === 'ready';
+
+export function setPreviewMode(preview: EngineUi['preview']) {
+  engineStore.set({ preview });
+  try {
+    localStorage.setItem(PREVIEW_KEY, preview);
+  } catch {
+    /* noop */
+  }
+}
+
+/** 엔진이 준비되지 않았을 때 보여 줄 이유 */
+export function engineProblem(): string | null {
+  const s = engineStore.get().status;
+  if (s.state === 'ready') return null;
+  if (s.state === 'starting') return '방송 엔진을 켜는 중이에요. 잠시 뒤 다시 눌러 주세요.';
+  if (s.state === 'error') return `방송 엔진 오류: ${s.message}`;
+  return s.reason;
+}
+
+/** 송출 화면에 띄울 안내: 웹이면 흉내라는 안내, 설치형인데 엔진이 준비 안 됐으면 그 이유, 준비됐으면 null */
+export function useEngineNotice(): string | null {
+  const status = useStore(engineStore, (e) => e.status);
+  if (!hasEngine) return '웹 화면에서는 [라이브 하기]·녹화를 흉내만 내요. 실제 송출은 설치형 프로그램에서 돼요.';
+  if (status.state === 'ready') return null;
+  if (status.state === 'starting') return '방송 엔진을 켜는 중이에요.';
+  if (status.state === 'error') return `방송 엔진 오류: ${status.message}`;
+  return status.reason;
+}
+
+// ------------------------------------------------------------------ 모습 만들기
+
+export function buildSnapshot(s: StudioState): EngineSnapshot {
+  return {
+    scenes: s.scenes.map((sc) => ({
+      id: sc.id,
+      // 세로 화면 전용 소스는 가로 송출에서 뺀다 (세로 송출은 다음 단계)
+      sources: sc.sources
+        .filter((x) => x.display !== 'vertical')
+        .map((x) => ({ id: x.id, kind: x.kind, visible: x.visible, x: x.x, y: x.y, w: x.w, h: x.h, options: x.options })),
+    })),
+    programSceneId: s.studioMode ? s.programSceneId : s.activeSceneId,
+    editSceneId: s.activeSceneId,
+    selectedSourceId: s.selectedSourceId,
+    mixer: s.mixer.map((c) => ({ id: c.id, kind: c.kind, volume: c.volume, muted: c.muted, deviceId: c.deviceId })),
+  };
+}
+
+function buildOverlay(s: StudioState): OverlayState {
+  const d = dataStore.get();
+  const sources: OverlayState['sources'] = {};
+  for (const sc of s.scenes) for (const x of sc.sources) if (isWidget(x.kind) || x.kind === 'text') sources[x.id] = { kind: x.kind, w: x.w, h: x.h, options: x.options };
+  return {
+    data: { donations: d.donations.slice(0, 50), chat: d.chat.slice(-60), crew: d.crew, vote: d.vote },
+    widgetSettings: s.widgetSettings,
+    sources,
+  };
+}
+
+// ------------------------------------------------------------------ 연결
+
+let started = false;
+/** 끊긴 프레임 기록 (최근 1분 사이 늘어난 수로 경고) */
+let droppedHistory: { t: number; dropped: number }[] = [];
+let lastDropNotice = 0;
+
+export function initEngine() {
+  const e = desktop?.engine;
+  if (!e || started) return;
+  started = true;
+  void e.status().then((status) => engineStore.set({ status }));
+  e.onEvent(onEvent);
+
+  // 장면·소스·믹서 → 엔진 (짧게 모아서)
+  let snapTimer: ReturnType<typeof setTimeout> | undefined;
+  let lastSnapKey = '';
+  const pushSnapshot = () => {
+    clearTimeout(snapTimer);
+    snapTimer = setTimeout(() => {
+      const snap = buildSnapshot(studioStore.get());
+      const key = JSON.stringify(snap);
+      if (key === lastSnapKey) return;
+      lastSnapKey = key;
+      e.sync(snap);
+    }, 30);
+  };
+
+  // 송출 해상도·fps → 엔진
+  let lastVideo = '';
+  const pushVideo = () => {
+    const st = studioStore.get().stream;
+    const v = { ...parseResolution(st.resolution), fps: st.fps };
+    const key = JSON.stringify(v);
+    if (key === lastVideo) return;
+    lastVideo = key;
+    e.setVideo(v);
+  };
+
+  // 위젯 데이터 → 위젯 화면 (초당 최대 5번)
+  let overlayTimer: ReturnType<typeof setTimeout> | undefined;
+  let lastOverlay = '';
+  const pushOverlay = () => {
+    if (overlayTimer) return;
+    overlayTimer = setTimeout(() => {
+      overlayTimer = undefined;
+      const st = buildOverlay(studioStore.get());
+      const key = JSON.stringify(st);
+      if (key === lastOverlay) return;
+      lastOverlay = key;
+      e.publishOverlay(st);
+    }, 200);
+  };
+
+  studioStore.subscribe(() => {
+    pushSnapshot();
+    pushVideo();
+    pushOverlay();
+  });
+  dataStore.subscribe(pushOverlay);
+  // 엔진이 다시 준비되면 처음부터 다시 보낸다
+  engineStore.subscribe(() => {
+    if (engineStore.get().status.state === 'ready' && !lastSnapKey) pushSnapshot();
+  });
+  pushVideo();
+  pushSnapshot();
+  pushOverlay();
+}
+
+function onEvent(ev: EngineEvent) {
+  switch (ev.type) {
+    case 'status':
+      engineStore.set({ status: ev.status });
+      if (ev.status.state === 'error') api.toast(`방송 엔진 오류: ${ev.status.message}`, 'error', 6000);
+      break;
+    case 'stream': {
+      const live = studioStore.get().live;
+      if (ev.state === 'starting') studioStore.set({ live: { state: 'starting' } });
+      else if (ev.state === 'live') {
+        if (live.state !== 'live') {
+          studioStore.set({ live: { state: 'live', since: Date.now() } });
+          droppedHistory = [];
+          api.toast('방송을 시작했어요');
+        } else api.toast('방송 서버에 다시 연결했어요');
+      } else if (ev.state === 'reconnecting') api.toast('방송 서버와 연결이 끊겨 다시 연결하는 중이에요…', 'error', 5000);
+      else if (ev.state === 'stopping') studioStore.set({ live: { state: 'stopping' } });
+      else {
+        studioStore.set({ live: { state: 'off' }, stats: { fps: 0, kbps: 0, cpu: 0, dropped: 0 }, notice: null });
+        if (ev.error) api.toast(ev.error, 'error', 8000);
+      }
+      break;
+    }
+    case 'recording':
+      if (ev.state === 'live') studioStore.set({ recording: { since: Date.now() } });
+      else if (ev.state === 'off') {
+        studioStore.set({ recording: null });
+        if (ev.error) api.toast(ev.error, 'error', 6000);
+        else if (ev.file) {
+          api.toast(`녹화 파일을 저장했어요: ${ev.file.split(/[\\/]/).pop()}`, 'info', 5000);
+          desktop?.engine.showFile(ev.file);
+        }
+      }
+      break;
+    case 'stats': {
+      const s = studioStore.get();
+      studioStore.set({ stats: { fps: ev.stats.fps, kbps: ev.stats.kbps, cpu: ev.stats.cpu, dropped: ev.stats.dropped } });
+      if (s.live.state === 'live') watchDropped(ev.stats.dropped);
+      break;
+    }
+    case 'levels':
+      engineStore.set({ levels: ev.levels });
+      break;
+  }
+}
+
+/** 최근 1분 사이 끊긴 프레임이 50개 넘게 늘면 에이전트가 먼저 알린다 (5분에 한 번까지) */
+function watchDropped(dropped: number) {
+  const now = Date.now();
+  droppedHistory.push({ t: now, dropped });
+  droppedHistory = droppedHistory.filter((h) => now - h.t <= 60_000);
+  const delta = dropped - droppedHistory[0].dropped;
+  if (delta < 50 || now - lastDropNotice < 5 * 60_000) return;
+  lastDropNotice = now;
+  const bitrate = studioStore.get().stream.bitrate;
+  studioStore.set({
+    notice: { id: sid('n'), title: '끊긴 프레임이 늘고 있어요', text: `최근 1분 동안 ${delta.toLocaleString()}프레임이 끊겼어요. 비트레이트를 ${Math.max(1500, Math.round((bitrate * 0.75) / 500) * 500).toLocaleString()}kbps로 낮추는 계획을 만들어 둘까요?` },
+  });
+}
+
+// ------------------------------------------------------------------ 녹화
+
+export function toggleRecording() {
+  const s = studioStore.get();
+  if (desktop?.engine) {
+    if (s.recording) return desktop.engine.stopRecording();
+    const problem = engineProblem();
+    if (problem) return api.toast(problem, 'error', 5000);
+    void desktop.engine.startRecording(s.stream.encoder).then((r) => {
+      if (!r.ok) api.toast(r.error, 'error', 6000);
+    });
+    return;
+  }
+  // 웹(개발용): 흉내
+  studioStore.set({ recording: s.recording ? null : { since: Date.now() } });
+  api.toast(s.recording ? '녹화를 멈췄어요 (웹 화면: 파일은 만들지 않아요)' : '녹화를 시작했어요 (웹 화면: 파일은 만들지 않아요)');
+}
+
+// ------------------------------------------------------------------ 장치 목록
+
+/** 이 PC의 실제 장치 목록 (엔진이 준비됐을 때만, 아니면 null) */
+export function useDevices(kind: DeviceKind | null): DeviceList['items'] | null {
+  const ready = useStore(engineStore, (e) => e.status.state === 'ready');
+  const [items, setItems] = useState<DeviceList['items'] | null>(null);
+  useEffect(() => {
+    if (!ready || !kind || !desktop?.engine) return setItems(null);
+    let alive = true;
+    void desktop.engine.devices(kind).then((r) => alive && setItems(r.items));
+    return () => {
+      alive = false;
+    };
+  }, [ready, kind]);
+  return items;
+}

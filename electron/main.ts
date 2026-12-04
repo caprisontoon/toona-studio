@@ -1,14 +1,17 @@
 // 투네이션 스튜디오(Electron) 메인 프로세스.
 // 창 하나(편집기)를 띄우고, 설치형 전용 기능을 맡는다:
 // 창 버튼·위치 기억, 투네이션 서버 로그인·실시간 연결(리모컨에서 가져옴), 자동 업데이트, 방송 중 닫기 확인.
-// 송출 엔진(OBS, obs-studio-node)은 다음 단계에서 이 프로세스에 붙인다 (docs/studio/투나스튜디오-인수인계.md §2-1).
-import { BrowserWindow, app, ipcMain, screen, session, shell, type IpcMainEvent, type Rectangle } from 'electron';
+// 방송 엔진(OBS, obs-studio-node)은 엔진 전용 프로세스에서 돌고 여기서 부린다 (electron/engineClient.ts, docs/studio/방송엔진-OBS.md).
+import { BrowserWindow, app, dialog, ipcMain, screen, session, shell, type IpcMainEvent, type Rectangle } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ToonationFeed } from './toonation';
 import { ToonaServer } from './toonaServer';
 import { ChatHub } from './chat';
 import { setupUpdater } from './updater';
+import { EngineClient } from './engineClient';
+import { OverlayServer } from './overlay';
+import type { DeviceKind, DisplayRect, EngineSnapshot, StreamStart, VideoConfig } from '../src/studio/engineSpec';
 
 const DEV_URL = process.env.VITE_DEV_SERVER_URL;
 /** 처음 1440×860, 최소 1200×720 (스트림랩스 데스크톱과 비슷한 편집기 크기) */
@@ -189,6 +192,57 @@ ipcMain.on('app:openExternal', (_e, url: string) => {
 });
 ipcMain.on('app:quit', () => app.quit());
 
+// ---------------------------------------------------------------- 방송 엔진 (OBS)
+
+const overlay = new OverlayServer(path.join(__dirname, '../dist'));
+const engine = new EngineClient(
+  (ev) => main?.webContents.send('engine:event', ev),
+  () => ({
+    osnDirs: [process.env.TOONA_OSN_DIR ?? '', app.isPackaged ? path.join(process.resourcesPath, 'obs-studio-node') : '', path.join(app.getAppPath(), 'vendor', 'obs-studio-node')],
+    dataDir: path.join(app.getPath('userData'), 'obs'),
+    videosDir: path.join(app.getPath('videos'), '투네이션 스튜디오'),
+    appVersion: app.getVersion(),
+  }),
+  path.join(__dirname, 'engine-host.cjs'),
+);
+let videoConfig: VideoConfig = { width: 1280, height: 720, fps: 30 };
+
+async function startEngine() {
+  try {
+    await overlay.start();
+  } catch (e) {
+    console.warn('[overlay] 서버를 열지 못했어요', e);
+  }
+  engine.start(overlay.base(DEV_URL), videoConfig);
+}
+
+ipcMain.handle('engine:status', () => engine.getStatus());
+ipcMain.on('engine:sync', (_e, snap: EngineSnapshot) => engine.sync(snap));
+ipcMain.on('engine:video', (_e, v: VideoConfig) => {
+  videoConfig = v;
+  engine.setVideo(v);
+});
+ipcMain.on('engine:overlay', (_e, state: unknown) => overlay.publish(state));
+// 스트림 키는 이 호출로만 들어오고, 메모리에서 OBS로 넘긴 뒤 저장·기록하지 않는다
+ipcMain.handle('engine:startStream', (_e, opts: StreamStart) => engine.startStream(opts));
+ipcMain.on('engine:stopStream', () => engine.stopStream());
+ipcMain.handle('engine:startRecording', (_e, encoder: StreamStart['encoder']) => engine.startRecording(encoder));
+ipcMain.on('engine:stopRecording', () => engine.stopRecording());
+ipcMain.handle('engine:devices', (_e, kind: DeviceKind) => engine.listDevices(kind));
+ipcMain.on('engine:display', (e, name: 'main' | 'edit', rect: DisplayRect | null, dark: boolean) => {
+  const win = senderWindow(e);
+  if (!win) return;
+  if (rect && rect.width > 0 && rect.height > 0) engine.showDisplay(win, name, rect, dark);
+  else engine.hideDisplay(name);
+});
+ipcMain.handle('engine:pickImage', async () => {
+  const r = await dialog.showOpenDialog(main!, { title: '이미지 고르기', properties: ['openFile'], filters: [{ name: '이미지', extensions: ['png', 'jpg', 'jpeg', 'gif', 'bmp', 'webp'] }] });
+  return r.canceled ? null : (r.filePaths[0] ?? null);
+});
+ipcMain.on('engine:showFile', (_e, file: string) => {
+  if (typeof file === 'string' && file && fs.existsSync(file)) shell.showItemInFolder(file);
+});
+
 // ---------------------------------------------------------------- 앱 수명주기
 
 if (!app.requestSingleInstanceLock()) {
@@ -204,6 +258,19 @@ if (!app.requestSingleInstanceLock()) {
     state = readState();
     createMain();
     setupUpdater();
+    // 창이 먼저 뜨고 나서 엔진을 켠다 (엔진 시작에 1~2초 걸린다)
+    main?.once('ready-to-show', () => setTimeout(() => void startEngine(), 300));
   });
   app.on('window-all-closed', () => app.quit());
+  // 끌 때 엔진 정리를 기다린다 (최대 4초, 넘으면 엔진 프로세스를 끊는다)
+  let engineClosed = false;
+  app.on('will-quit', (e) => {
+    overlay.stop();
+    if (engineClosed) return;
+    e.preventDefault();
+    void engine.shutdown().finally(() => {
+      engineClosed = true;
+      app.quit();
+    });
+  });
 }

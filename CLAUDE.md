@@ -18,4 +18,5 @@
 - 창은 하나다 (리모컨처럼 leader/follower 창 없음). 설정·위젯 설정·소스 추가·라이브 하기는 `ChildWindow`(`src/studio/Window.tsx`)로 띄우는 안쪽 창.
 - 위쪽 메뉴 페이지는 `studioStore.page`(`editor` | `layout` | `widgets`), 안쪽 창은 `settingsTab` · `widgetEditor` · `addSource` · `sourceEditor` · `goLiveOpen`.
 - 위젯 설정은 계정 단위(`widgetSettings[kind]`): 같은 종류 위젯 소스는 모두 같은 설정. 지금은 이 PC에 저장, 서버 API가 열리면 계정에 저장.
-- 송출은 목업(`src/studio/agent.ts`의 `startStream`/`stopStream`). OBS 엔진 단계에서 바꾼다.
+- 방송 엔진은 obs-studio-node 0.27.41(Electron 43.7.6용, `electron/obsEngine.ts`). 엔진은 utilityProcess(`engineHost.ts`)에서 돌고 메인은 `engineClient.ts`로 부른다 (OSN을 메인 프로세스에서 직접 부르면 미리보기 닫을 때 멈춤). 화면은 장면 모습을 통째로 보내고 엔진이 차이만 OBS에 반영한다. 위젯·텍스트는 `electron/overlay.ts` 위젯 화면을 브라우저 소스로. 웹(vite)에는 엔진이 없어 송출·녹화는 흉내. Electron 버전을 올리면 OSN도 같이 올린다. 자세히: `docs/studio/방송엔진-OBS.md`
+- 엔진 확인은 윈도우 CI `engine-test` 워크플로(방송 화면 PNG·녹화 MP4를 아티팩트로 남김).

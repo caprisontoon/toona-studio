@@ -2,7 +2,7 @@
   "name": "toona-studio",
   "productName": "ToonationStudio",
   "private": true,
-  "version": "0.1.1",
+  "version": "0.2.1",
   "description": "투네이션 스튜디오 — 투네이션 방송 프로그램 (장면·소스·믹서·투네이션 위젯·송출)",
   "author": "Toonation",
   "license": "GPL-2.0-or-later",
@@ -16,8 +16,10 @@
     "build:desktop": "npm run build && npm run build:electron",
     "dist:win": "npm run build:desktop && electron-builder --win nsis --publish never",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p electron/tsconfig.json",
-    "test": "vitest run"
+    "typecheck": "tsc --noEmit && tsc --noEmit -p electron/tsconfig.json && tsc --noEmit -p scripts/tsconfig.smoke.json",
+    "test": "vitest run",
+    "fetch:osn": "node scripts/fetch-osn.mjs",
+    "test:engine": "electron dist-electron/engine-smoke.cjs"
   },
   "dependencies": {
     "@fontsource/ibm-plex-mono": "^5.3.0",
@@ -64,6 +66,7 @@
     "files": [
       "dist/**",
       "dist-electron/**",
+      "!dist-electron/engine-smoke.cjs*",
       "package.json"
     ],
     "win": {
@@ -75,6 +78,12 @@
       "allowToChangeInstallationDirectory": true,
       "shortcutName": "투네이션 스튜디오",
       "uninstallDisplayName": "투네이션 스튜디오"
-    }
+    },
+    "extraResources": [
+      {
+        "from": "vendor/obs-studio-node",
+        "to": "obs-studio-node"
+      }
+    ]
   }
 }

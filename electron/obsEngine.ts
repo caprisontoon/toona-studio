@@ -1,0 +1,704 @@
+// 방송 엔진: OBS(libobs)를 obs-studio-node(OSN, 스트림랩스 공개 모듈, GPL-2.0)로 붙인다.
+// - 이 클래스는 엔진 전용 프로세스(electron/engineHost.ts, Electron utilityProcess)에서 돈다. 메인 프로세스는 engineClient.ts로 부른다.
+//   OSN 호출은 동기라, 창을 가진 메인 프로세스에서 부르면 미리보기 창을 닫을 때 서로 기다리다 멈춘다 (윈도우 창 메시지).
+// - OBS 자체는 또 다른 프로세스(obs64.exe)로 돌고 OSN이 IPC로 부린다.
+// - 화면이 보내는 장면·소스 모습(EngineSnapshot)을 지금 OBS 상태와 비교해 바뀐 것만 고친다.
+// - 송출(RTMP, 스트림 키) · 녹화 · 성능 수치 · 오디오 미터 · 미리보기(OBS 화면을 창 안에 겹쳐 그림).
+// - 윈도우 전용. 엔진 파일이 없거나 다른 OS면 'unavailable'로 알리고 아무것도 하지 않는다.
+// 엔진 파일 위치: 설치본 resources/obs-studio-node, 개발 vendor/obs-studio-node, 또는 TOONA_OSN_DIR.
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import {
+  CANVAS,
+  DEVICE_INPUT,
+  GAME_ANY,
+  dbToLevel,
+  obsInputName,
+  obsSceneName,
+  outputErrorText,
+  pickEncoder,
+  planInput,
+  planTransform,
+  type DeviceKind,
+  type DeviceList,
+  type DisplayRect,
+  type EngineEvent,
+  type EngineSnapshot,
+  type EngineSource,
+  type EngineStatus,
+  type OutputState,
+  type StreamStart,
+  type VideoConfig,
+} from '../src/studio/engineSpec';
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+// OSN 타입은 모듈과 함께 오지만 이 저장소에서는 빌드 때만 받으므로, 쓰는 부분만 느슨하게 적는다.
+type Settings = Record<string, unknown>;
+interface OsnSource {
+  name: string;
+  muted: boolean;
+  update(s: Settings): void;
+  readonly settings: Settings;
+  readonly properties: { get(name: string): { details?: { items?: { name: string; value: string | number }[] } } | null };
+  release(): void;
+  remove(): void;
+}
+interface OsnInput extends OsnSource {
+  volume: number;
+  monitoringType: number;
+}
+interface OsnSceneItem {
+  readonly id: number;
+  selected: boolean;
+  visible: boolean;
+  position: { x: number; y: number };
+  scale: { x: number; y: number };
+  alignment: number;
+  bounds: { x: number; y: number };
+  boundsType: number;
+  boundsAlignment: number;
+  moveTop(): void;
+  remove(): void;
+}
+interface OsnScene extends OsnSource {
+  add(input: OsnInput, transform?: unknown, video?: unknown): OsnSceneItem;
+}
+interface OsnVideo {
+  video: Record<string, number>;
+  destroy(): void;
+}
+interface OsnOutput {
+  signalHandler: (s: { type: string; signal: string; code: number; error: string }) => void;
+  start(): void;
+  stop(force?: boolean): void;
+  [k: string]: any;
+}
+type Osn = any;
+
+const SERVICE_NAME = 'toona-service';
+
+/** 엔진이 쓰는 경로 (엔진은 별도 프로세스라 electron app을 못 써서 메인 프로세스가 알려 준다) */
+export interface EnginePaths {
+  /** 엔진 파일 폴더 후보 (앞에서부터) */
+  osnDirs: string[];
+  /** OBS 설정·기록 폴더 */
+  dataDir: string;
+  /** 녹화 파일 폴더 */
+  videosDir: string;
+  appVersion: string;
+}
+
+interface Tracked {
+  input: OsnInput;
+  item: OsnSceneItem;
+  /** 마지막으로 적용한 입력 설정 (바뀐 경우만 update) */
+  settingsKey: string;
+  type: string;
+  transformKey: string;
+  visible: boolean;
+}
+
+export class ObsEngine {
+  private osn: Osn = null;
+  private status: EngineStatus = { state: 'starting' };
+  private video: OsnVideo | null = null;
+  private videoConfig: VideoConfig = { width: 1280, height: 720, fps: 30 };
+  private transition: OsnSource | null = null;
+  private scenes = new Map<string, { scene: OsnScene; items: Map<string, Tracked>; order: string }>();
+  private audio = new Map<string, { input: OsnInput; fader: any; volmeter: any; deviceId: string }>();
+  private programSceneId = '';
+  private overlayBase = '';
+  private stream: OsnOutput | null = null;
+  private recording: OsnOutput | null = null;
+  private streamState: OutputState = 'off';
+  private recordingState: OutputState = 'off';
+  private statsTimer: NodeJS.Timeout | undefined;
+  private levels: Record<string, number> = {};
+  private levelsTimer: NodeJS.Timeout | undefined;
+  private displays = new Map<string, { scene?: string; handle: Buffer; rect: DisplayRect; dark: boolean }>();
+  private lastSnapshot: EngineSnapshot | null = null;
+
+  constructor(
+    private readonly emit: (ev: EngineEvent) => void,
+    private readonly paths: EnginePaths,
+  ) {}
+
+  getStatus() {
+    return this.status;
+  }
+
+  private setStatus(s: EngineStatus) {
+    this.status = s;
+    this.emit({ type: 'status', status: s });
+  }
+
+  /** 엔진 파일 폴더 찾기 (후보는 메인 프로세스가 준다: TOONA_OSN_DIR → 설치본 resources → 개발 vendor) */
+  private findDir(): string | null {
+    return this.paths.osnDirs.find((d) => d && fs.existsSync(path.join(d, 'obs_studio_client.node'))) ?? null;
+  }
+
+  /** 엔진 켜기. 실패해도 앱은 계속 쓰고, 상태로 이유를 알린다 */
+  start(overlayBase: string, video: VideoConfig) {
+    this.overlayBase = overlayBase;
+    this.videoConfig = video;
+    if (process.platform !== 'win32') return this.setStatus({ state: 'unavailable', reason: '방송 엔진은 윈도우에서만 돌아가요.' });
+    const dir = this.findDir();
+    if (!dir) return this.setStatus({ state: 'unavailable', reason: '방송 엔진 파일이 없어요. 설치 파일을 다시 받아 설치해 주세요.' });
+    this.setStatus({ state: 'starting' });
+    try {
+      const req = createRequire(__filename);
+      const osn: Osn = req(dir);
+      this.osn = osn;
+      const code = osn.NodeObs.IPC.host(`toona-studio-${process.pid}-${Date.now()}`);
+      if (code !== 0) throw new Error(`엔진 프로세스를 띄우지 못했어요 (코드 ${code}).`);
+      osn.NodeObs.SetWorkingDirectory(dir);
+      const dataDir = this.paths.dataDir;
+      fs.mkdirSync(dataDir, { recursive: true });
+      const init = osn.NodeObs.OBS_API_initAPI({
+        language: 'ko-KR',
+        appDataPath: dataDir,
+        version: this.paths.appVersion,
+        // 빈 문자열이면 스트림랩스 오류 수집 서버로 보낸다 → 이 PC 밖으로 나가지 않게 막아 둔다
+        crashServerUrl: 'http://127.0.0.1:9/',
+      });
+      if (init !== 0) throw new Error(`엔진 초기화에 실패했어요 (코드 ${init}). 그래픽 드라이버를 업데이트해 보세요.`);
+      osn.AudioFactory.audioContext = { sampleRate: 48000, speakers: 2 };
+      this.video = osn.VideoFactory.create();
+      this.applyVideo();
+      this.transition = osn.TransitionFactory.create('fade_transition', 'toona-transition', {});
+      osn.Global.setOutputSource(0, this.transition);
+      this.setupAudio();
+      const encoders: string[] = osn.VideoEncoderFactory.types();
+      this.setStatus({ state: 'ready', version: String(osn.NodeObs.OBS_API_getVersion?.() ?? ''), encoders });
+      this.statsTimer = setInterval(() => this.sendStats(), 1000);
+      if (this.lastSnapshot) this.sync(this.lastSnapshot);
+    } catch (e) {
+      this.setStatus({ state: 'error', message: e instanceof Error ? e.message : String(e) });
+      this.safeDisconnect();
+    }
+  }
+
+  private ready() {
+    return this.status.state === 'ready' && !!this.osn;
+  }
+
+  // ---------------------------------------------------------------- 비디오·오디오
+
+  private applyVideo() {
+    if (!this.video) return;
+    const { width, height, fps } = this.videoConfig;
+    this.video.video = {
+      fpsNum: fps,
+      fpsDen: 1,
+      baseWidth: CANVAS.width,
+      baseHeight: CANVAS.height,
+      outputWidth: width,
+      outputHeight: height,
+      outputFormat: 2, // NV12
+      colorspace: 2, // 709
+      range: 1, // Partial
+      scaleType: 3, // Bilinear
+      fpsType: 2, // Fractional
+    };
+  }
+
+  /** 송출 해상도·fps 바꾸기 (방송·녹화 중에는 다음에 끝난 뒤 적용) */
+  setVideo(v: VideoConfig) {
+    this.videoConfig = v;
+    if (this.ready() && this.streamState === 'off' && this.recordingState === 'off') this.applyVideo();
+  }
+
+  private setupAudio() {
+    const osn = this.osn;
+    // 채널 1 = 데스크톱 소리, 3 = 마이크 (OBS 기본 배치)
+    const make = (id: string, type: string, channel: number) => {
+      const input: OsnInput = osn.InputFactory.create(type, `toona-audio:${id}`, { device_id: 'default' });
+      osn.Global.setOutputSource(channel, input);
+      const fader = osn.FaderFactory.create(1); // IEC
+      fader.attach(input);
+      const volmeter = osn.VolmeterFactory.create(1);
+      volmeter.attach(input);
+      this.audio.set(id, { input, fader, volmeter, deviceId: 'default' });
+    };
+    make('desktop', 'wasapi_output_capture', 1);
+    make('mic', 'wasapi_input_capture', 3);
+    osn.NodeObs.RegisterVolmeterCallback?.((objs: { sourceName: string; peak: number[] }[]) => {
+      for (const o of objs) {
+        const id = o.sourceName.replace(/^toona-audio:/, '');
+        this.levels[id] = dbToLevel(Math.max(...o.peak));
+      }
+    });
+    this.levelsTimer = setInterval(() => {
+      if (Object.keys(this.levels).length) this.emit({ type: 'levels', levels: { ...this.levels } });
+    }, 100);
+  }
+
+  // ---------------------------------------------------------------- 장면·소스 맞추기
+
+  sync(snap: EngineSnapshot) {
+    this.lastSnapshot = snap;
+    if (!this.ready()) return;
+    const osn = this.osn;
+    try {
+      const seen = new Set<string>();
+      for (const sc of snap.scenes) {
+        seen.add(sc.id);
+        let entry = this.scenes.get(sc.id);
+        if (!entry) {
+          entry = { scene: osn.SceneFactory.create(obsSceneName(sc.id)), items: new Map(), order: '' };
+          this.scenes.set(sc.id, entry);
+        }
+        this.syncScene(entry, sc.sources, snap.selectedSourceId);
+      }
+      for (const [id, entry] of this.scenes) {
+        if (seen.has(id)) continue;
+        for (const t of entry.items.values()) this.dropItem(t);
+        entry.scene.release();
+        this.scenes.delete(id);
+      }
+      // 방송 장면 바꾸기 (전환 효과 0.3초)
+      if (snap.programSceneId !== this.programSceneId) {
+        const target = this.scenes.get(snap.programSceneId);
+        if (target && this.transition) {
+          if (this.programSceneId) (this.transition as any).start(300, target.scene);
+          else (this.transition as any).set(target.scene);
+          this.programSceneId = snap.programSceneId;
+        }
+      }
+      for (const ch of snap.mixer) {
+        const a = this.audio.get(ch.kind === 'mic' ? 'mic' : ch.kind === 'desktop' ? 'desktop' : ch.id);
+        if (!a) continue;
+        a.fader.deflection = Math.max(0, Math.min(1, ch.volume / 100));
+        a.input.muted = ch.muted;
+        const dev = ch.deviceId || 'default';
+        if (dev !== a.deviceId) {
+          a.input.update({ device_id: dev });
+          a.deviceId = dev;
+        }
+      }
+      // 스튜디오 모드 미리보기 칸이 보는 장면
+      const edit = this.displays.get('edit');
+      if (edit && edit.scene !== snap.editSceneId) this.reopenEditDisplay();
+    } catch (e) {
+      console.warn('[engine] sync 실패', e);
+    }
+  }
+
+  private syncScene(entry: { scene: OsnScene; items: Map<string, Tracked>; order: string }, sources: EngineSource[], selected: string | null) {
+    const osn = this.osn;
+    const seen = new Set<string>();
+    // 아래(마지막)부터 추가해야 OBS 순서가 맞는다
+    for (const src of [...sources].reverse()) {
+      seen.add(src.id);
+      const plan = planInput(src, this.overlayBase);
+      const settingsKey = JSON.stringify(plan.settings);
+      let t = entry.items.get(src.id);
+      if (t && t.type !== plan.type) {
+        this.dropItem(t);
+        entry.items.delete(src.id);
+        t = undefined;
+      }
+      if (!t) {
+        const input: OsnInput = osn.InputFactory.create(plan.type, obsInputName(src.id), plan.settings);
+        // 위젯 소리(TTS·영상 후원)는 방송에 섞고 스트리머도 듣게 한다
+        if (plan.type === 'browser_source') input.monitoringType = 2;
+        // 캔버스가 하나라 지정하지 않는다 (지정하려면 transform도 함께 줘야 함)
+        const item = entry.scene.add(input);
+        item.alignment = 5; // 왼쪽 위
+        item.boundsAlignment = 0;
+        t = { input, item, settingsKey, type: plan.type, transformKey: '', visible: true };
+        entry.items.set(src.id, t);
+        entry.order = '';
+      } else if (t.settingsKey !== settingsKey) {
+        t.input.update(plan.settings);
+        t.settingsKey = settingsKey;
+      }
+      const tr = planTransform(src, plan);
+      const transformKey = JSON.stringify(tr);
+      if (t.transformKey !== transformKey) {
+        t.item.position = tr.position;
+        t.item.boundsType = tr.boundsType;
+        if (tr.boundsType) t.item.bounds = tr.bounds;
+        else t.item.scale = { x: 1, y: 1 };
+        t.transformKey = transformKey;
+      }
+      if (t.visible !== src.visible) {
+        t.item.visible = src.visible;
+        t.visible = src.visible;
+      }
+      const sel = src.id === selected;
+      if (t.item.selected !== sel) t.item.selected = sel;
+    }
+    for (const [id, t] of entry.items) {
+      if (seen.has(id)) continue;
+      this.dropItem(t);
+      entry.items.delete(id);
+      entry.order = '';
+    }
+    // 순서가 바뀌었으면 아래부터 차례로 맨 위로 올려 다시 쌓는다
+    const order = sources.map((s) => s.id).join(',');
+    if (order !== entry.order) {
+      for (const src of [...sources].reverse()) entry.items.get(src.id)?.item.moveTop();
+      entry.order = order;
+    }
+  }
+
+  private dropItem(t: Tracked) {
+    try {
+      t.item.remove();
+      t.input.remove();
+      t.input.release();
+    } catch {
+      /* 이미 지워짐 */
+    }
+  }
+
+  // ---------------------------------------------------------------- 장치 목록
+
+  /** 소스 속성 창: 이 PC의 카메라·모니터·창 목록 (OBS 속성에서 읽는다) */
+  listDevices(kind: DeviceKind): DeviceList {
+    if (!this.ready()) return { items: [] };
+    const d = DEVICE_INPUT[kind];
+    if (!d) return { items: [] };
+    const probe: OsnInput = this.osn.InputFactory.create(d.type, `toona-probe:${kind}:${Date.now()}`, kind === 'game' ? { capture_mode: 'window' } : {});
+    try {
+      const items = probe.properties.get(d.key)?.details?.items ?? [];
+      const list = items.filter((x) => String(x.value) !== '' && (d.key !== 'device_id' || String(x.value) !== 'default')).map((x) => ({ value: String(x.value), label: x.name }));
+      return { items: kind === 'game' ? [{ value: GAME_ANY, label: '전체 화면 게임 자동' }, ...list] : list };
+    } finally {
+      probe.release();
+    }
+  }
+
+  // ---------------------------------------------------------------- 송출
+
+  startStream(opts: StreamStart): { ok: true } | { ok: false; error: string } {
+    if (!this.ready() || !this.video) return { ok: false, error: '방송 엔진이 준비되지 않았어요.' };
+    if (this.streamState !== 'off') return { ok: false, error: '이미 방송 중이에요.' };
+    const osn = this.osn;
+    try {
+      this.applyVideoIfIdle();
+      const stream: OsnOutput = osn.SimpleStreamingFactory.create();
+      const encoderId = pickEncoder(opts.encoder, this.status.state === 'ready' ? this.status.encoders : []);
+      stream.videoEncoder = osn.VideoEncoderFactory.create(encoderId, 'toona-stream-video', { rate_control: 'CBR', bitrate: opts.bitrate, keyint_sec: 2, bf: 0 });
+      const aac = osn.AudioEncoderFactory.create('ffmpeg_aac', 'toona-stream-audio');
+      aac.bitrate = 160;
+      stream.audioEncoder = aac;
+      stream.service = osn.ServiceFactory.create('rtmp_custom', SERVICE_NAME, { server: opts.server, key: opts.key, use_auth: false });
+      stream.enforceServiceBitrate = false;
+      stream.video = this.video;
+      stream.delay = osn.DelayFactory.create();
+      const reconnect = osn.ReconnectFactory.create();
+      reconnect.enabled = true;
+      reconnect.retryDelay = 5;
+      reconnect.maxRetries = 20;
+      stream.reconnect = reconnect;
+      const network = osn.NetworkFactory.create();
+      network.enableDynamicBitrate = true;
+      stream.network = network;
+      stream.signalHandler = (s) => this.onStreamSignal(s);
+      this.stream = stream;
+      this.setStream('starting');
+      stream.start();
+      return { ok: true };
+    } catch (e) {
+      this.releaseStream();
+      this.setStream('off', e instanceof Error ? e.message : String(e));
+      return { ok: false, error: e instanceof Error ? e.message : String(e) };
+    }
+  }
+
+  stopStream() {
+    if (!this.stream || this.streamState === 'off') return;
+    this.setStream('stopping');
+    try {
+      this.stream.stop();
+    } catch {
+      this.releaseStream();
+      this.setStream('off');
+    }
+  }
+
+  private onStreamSignal(s: { type: string; signal: string; code: number; error: string }) {
+    switch (s.signal) {
+      case 'start':
+      case 'activate':
+      case 'reconnect_success':
+        this.setStream('live');
+        break;
+      case 'reconnect':
+        this.setStream('reconnecting');
+        break;
+      case 'stop':
+        this.setStream('off', s.code ? outputErrorText(s.code, s.error) : undefined);
+        break;
+      case 'deactivate':
+        this.releaseStream();
+        if (this.streamState !== 'off') this.setStream('off');
+        this.applyVideoIfIdle();
+        break;
+    }
+  }
+
+  private setStream(state: OutputState, error?: string) {
+    this.streamState = state;
+    this.emit({ type: 'stream', state, error });
+  }
+
+  private releaseStream() {
+    const s = this.stream;
+    this.stream = null;
+    if (!s) return;
+    try {
+      const v = s.videoEncoder;
+      const a = s.audioEncoder;
+      const svc = s.service;
+      this.osn.SimpleStreamingFactory.destroy(s);
+      v?.release?.();
+      a?.release?.();
+      if (svc) this.osn.ServiceFactory.destroy(svc);
+    } catch {
+      /* 정리 실패는 무시 */
+    }
+  }
+
+  // ---------------------------------------------------------------- 녹화
+
+  startRecording(encoder: StreamStart['encoder']): { ok: true } | { ok: false; error: string } {
+    if (!this.ready() || !this.video) return { ok: false, error: '방송 엔진이 준비되지 않았어요.' };
+    if (this.recordingState !== 'off') return { ok: false, error: '이미 녹화 중이에요.' };
+    const osn = this.osn;
+    try {
+      this.applyVideoIfIdle();
+      const dir = this.paths.videosDir;
+      fs.mkdirSync(dir, { recursive: true });
+      const rec: OsnOutput = osn.SimpleRecordingFactory.create();
+      rec.path = dir;
+      rec.format = 'mp4';
+      rec.quality = 1; // HighQuality
+      rec.video = this.video;
+      rec.videoEncoder = osn.VideoEncoderFactory.create(pickEncoder(encoder, this.status.state === 'ready' ? this.status.encoders : []), 'toona-rec-video');
+      rec.audioEncoder = osn.AudioEncoderFactory.create('ffmpeg_aac', 'toona-rec-audio');
+      rec.lowCPU = false;
+      rec.overwrite = false;
+      rec.noSpace = false;
+      rec.signalHandler = (s) => this.onRecordingSignal(s);
+      this.recording = rec;
+      this.setRecording('starting');
+      rec.start();
+      return { ok: true };
+    } catch (e) {
+      this.releaseRecording();
+      this.setRecording('off', e instanceof Error ? e.message : String(e));
+      return { ok: false, error: e instanceof Error ? e.message : String(e) };
+    }
+  }
+
+  stopRecording() {
+    if (!this.recording || this.recordingState === 'off') return;
+    this.setRecording('stopping');
+    try {
+      this.recording.stop();
+    } catch {
+      this.releaseRecording();
+      this.setRecording('off');
+    }
+  }
+
+  private onRecordingSignal(s: { type: string; signal: string; code: number; error: string }) {
+    switch (s.signal) {
+      case 'start':
+        this.setRecording('live');
+        break;
+      case 'stop':
+        // 정상 종료면 파일을 다 쓴 뒤('wrote') 끝낸다
+        if (s.code) this.finishRecording(outputErrorText(s.code, s.error));
+        break;
+      case 'wrote':
+        this.finishRecording();
+        break;
+      case 'writing_error':
+        this.finishRecording('녹화 파일을 쓰지 못했어요.');
+        break;
+    }
+  }
+
+  private finishRecording(error?: string) {
+    let file: string | undefined;
+    try {
+      file = this.recording?.lastFile() || undefined;
+    } catch {
+      /* 파일 이름을 못 읽음 */
+    }
+    this.releaseRecording();
+    this.setRecording('off', error, error ? undefined : file);
+    this.applyVideoIfIdle();
+  }
+
+  private setRecording(state: OutputState, error?: string, file?: string) {
+    this.recordingState = state;
+    this.emit({ type: 'recording', state, error, file });
+  }
+
+  private releaseRecording() {
+    const r = this.recording;
+    this.recording = null;
+    if (!r) return;
+    try {
+      const v = r.videoEncoder;
+      const a = r.audioEncoder;
+      this.osn.SimpleRecordingFactory.destroy(r);
+      v?.release?.();
+      a?.release?.();
+    } catch {
+      /* 정리 실패는 무시 */
+    }
+  }
+
+  private applyVideoIfIdle() {
+    if (this.streamState === 'off' && this.recordingState === 'off' && !this.stream && !this.recording) this.applyVideo();
+  }
+
+  // ---------------------------------------------------------------- 성능 수치
+
+  private sendStats() {
+    if (!this.ready()) return;
+    try {
+      const g = this.osn.Global;
+      const s = this.stream;
+      this.emit({
+        type: 'stats',
+        stats: {
+          cpu: Math.round(Number(g.cpuPercentage) || 0),
+          fps: Math.round(Number(g.currentFrameRate) || 0),
+          kbps: s ? Math.round(Number(s.kbitsPerSec) || 0) : 0,
+          dropped: s ? Number(s.droppedFrames) || 0 : 0,
+          total: s ? Number(s.totalFrames) || 0 : 0,
+        },
+      });
+    } catch {
+      /* 수치를 못 읽으면 다음에 다시 */
+    }
+  }
+
+  // ---------------------------------------------------------------- 미리보기 (OBS 화면을 창 위에 겹친다)
+
+  /** name: 'main'(방송 화면) | 'edit'(스튜디오 모드의 편집 장면) */
+  showDisplay(handle: Buffer, name: 'main' | 'edit', rect: DisplayRect, dark: boolean) {
+    if (!this.ready()) return;
+    const n = this.osn.NodeObs;
+    try {
+      if (!this.displays.has(name)) {
+        if (name === 'edit' && this.lastSnapshot) {
+          const scene = obsSceneName(this.lastSnapshot.editSceneId);
+          n.OBS_content_createSourcePreviewDisplay(handle, scene, name, false, this.video);
+          this.displays.set(name, { scene: this.lastSnapshot.editSceneId, handle, rect, dark });
+        } else {
+          n.OBS_content_createDisplay(handle, name, 0, false, this.video);
+          this.displays.set(name, { handle, rect, dark });
+        }
+        n.OBS_content_setShouldDrawUI(name, true);
+        n.OBS_content_setPaddingSize(name, 0);
+      }
+      const d = this.displays.get(name);
+      if (d) Object.assign(d, { rect, dark });
+      n.OBS_content_setPaddingColor(name, dark ? 14 : 241, dark ? 15 : 243, dark ? 18 : 246);
+      n.OBS_content_setDayTheme?.(!dark);
+      n.OBS_content_resizeDisplay(name, Math.max(1, Math.round(rect.width)), Math.max(1, Math.round(rect.height)));
+      n.OBS_content_moveDisplay(name, Math.max(0, Math.round(rect.x)), Math.max(0, Math.round(rect.y)));
+    } catch (e) {
+      console.warn('[engine] 미리보기 실패', e);
+    }
+  }
+
+  hideDisplay(name: string) {
+    if (!this.displays.has(name)) return;
+    this.displays.delete(name);
+    try {
+      this.osn.NodeObs.OBS_content_destroyDisplay(name);
+    } catch {
+      /* 이미 없음 */
+    }
+  }
+
+  /** 편집 장면이 바뀌면 스튜디오 모드 왼쪽 미리보기를 같은 자리에 다시 연다 */
+  private reopenEditDisplay() {
+    const d = this.displays.get('edit');
+    if (!d) return;
+    this.hideDisplay('edit');
+    this.showDisplay(d.handle, 'edit', d.rect, d.dark);
+  }
+
+  /** 방송 화면 캡처 파일 (자동 시험·진단용). 만든 파일 경로 */
+  async screenshot(dir: string): Promise<string | null> {
+    if (!this.ready() || !this.video) return null;
+    try {
+      const r = await this.osn.NodeObs.OBS_content_takeScreenshot(this.video, dir, 'toona-%CCYY%MM%DD-%hh%mm%ss');
+      return r?.path ?? null;
+    } catch (e) {
+      console.warn('[engine] 화면 캡처 실패', e);
+      return null;
+    }
+  }
+
+  // ---------------------------------------------------------------- 끄기
+
+  isBusy() {
+    return this.streamState !== 'off' || this.recordingState !== 'off';
+  }
+
+  shutdown() {
+    clearInterval(this.statsTimer);
+    clearInterval(this.levelsTimer);
+    if (!this.osn) return;
+    // 단계마다 기록을 남겨 어디서 멈추는지 알 수 있게 한다 (OSN 호출은 동기라 멈추면 앱도 멈춘다)
+    const step = (name: string, fn: () => void) => {
+      console.log(`[engine] 끄기: ${name}`);
+      try {
+        fn();
+      } catch (e) {
+        console.warn(`[engine] 끄기 실패 (${name})`, e);
+      }
+    };
+    if (this.streamState !== 'off') step('송출 멈추기', () => this.stream?.stop(true));
+    if (this.recordingState !== 'off') step('녹화 멈추기', () => this.recording?.stop(true));
+    step('출력 정리', () => {
+      this.releaseStream();
+      this.releaseRecording();
+    });
+    step('미리보기 닫기', () => {
+      for (const name of [...this.displays.keys()]) this.hideDisplay(name);
+    });
+    step('소리 정리', () => {
+      for (const a of this.audio.values()) {
+        a.volmeter.detach();
+        a.volmeter.destroy();
+        a.fader.detach();
+        a.fader.destroy();
+        a.input.release();
+      }
+      this.audio.clear();
+    });
+    step('장면 정리', () => {
+      for (const entry of this.scenes.values()) {
+        for (const t of entry.items.values()) this.dropItem(t);
+        entry.scene.release();
+      }
+      this.scenes.clear();
+    });
+    step('화면 정리', () => this.video?.destroy());
+    step('알림 끊기', () => this.osn.NodeObs.OBS_service_removeCallback?.());
+    step('엔진 연결 끊기', () => this.safeDisconnect());
+    console.log('[engine] 끄기: 끝');
+  }
+
+  private safeDisconnect() {
+    try {
+      this.osn?.NodeObs?.IPC?.disconnect();
+    } catch {
+      /* 무시 */
+    }
+    this.osn = null;
+  }
+}

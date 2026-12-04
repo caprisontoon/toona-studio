@@ -1,4 +1,4 @@
-// [테스트 위젯] (스트림랩스 Test Widgets 자리): 이 PC의 미리보기·미니 피드에 테스트 후원을 넣는다.
+// [테스트 위젯] (스트림랩스 Test Widgets 자리): 이 PC의 미리보기에 테스트 후원을 넣는다.
 // 방송에 나가는 실제 알림창 테스트는 투네이션 서버의 테스트 알림 API를 확인한 뒤 연결한다.
 import { api } from '../state/app';
 import type { Donation, DonationKind } from '../types';

@@ -7,7 +7,6 @@ import { LAYOUTS, studioStore, type ElementId, type LayoutId } from './store';
 
 const ELEMENTS: { id: ElementId; label: string; desc: string }[] = [
   { id: 'display', label: '미리보기', desc: '방송 화면 (가로/세로 · 스튜디오 모드)' },
-  { id: 'minifeed', label: '미니 피드', desc: '최근 후원 알림' },
   { id: 'scenes', label: '장면', desc: '장면 목록' },
   { id: 'sources', label: '소스', desc: '지금 장면의 소스' },
   { id: 'mixer', label: '오디오 믹서', desc: '소리 크기 · 음소거' },
@@ -16,10 +15,10 @@ const label = (id: ElementId | null) => ELEMENTS.find((e) => e.id === id)?.label
 
 /** 배치 모양별 칸 위치 (CSS grid-area: 행 시작 / 열 시작 / 행 끝 / 열 끝), 6×6 격자 */
 const SHAPES: Record<LayoutId, string[]> = {
-  default: ['1/1/4/7', '4/1/5/7', '5/1/7/3', '5/3/7/5', '5/5/7/7'],
-  classic: ['1/1/5/7', '5/1/7/2', '5/2/7/4', '5/4/7/6', '5/6/7/7'],
-  sidebar: ['1/1/6/5', '6/1/7/5', '1/5/3/7', '3/5/5/7', '5/5/7/7'],
-  pyramid: ['1/1/4/7', '4/1/5/4', '4/4/5/7', '5/1/7/4', '5/4/7/7'],
+  default: ['1/1/5/7', '5/1/7/3', '5/3/7/5', '5/5/7/7'],
+  classic: ['1/3/7/7', '1/1/3/3', '3/1/5/3', '5/1/7/3'],
+  sidebar: ['1/1/7/5', '1/5/3/7', '3/5/5/7', '5/5/7/7'],
+  pyramid: ['1/1/5/7', '5/1/7/4', '5/4/6/7', '6/4/7/7'],
 };
 
 export function LayoutPage() {

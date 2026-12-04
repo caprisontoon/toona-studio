@@ -5,7 +5,7 @@
 
 - 화면 배치: 제목줄 / 위쪽 메뉴(**편집기 · 레이아웃 · 위젯** | **가로/세로 모드 · 스튜디오 모드 · 설정 · 계정**) / 편집기 / 아래 상태 줄
 - 디자인: 투네이션 디자인 토큰(`docs/design/toona-design-tokens.md`), 다크 기본 + 라이트
-- 실제 화면 캡처·인코딩·송출은 아직 없습니다. [라이브 하기]는 흉내만 냅니다 → 다음 단계에서 OBS 엔진(obs-studio-node)을 붙입니다.
+- 방송 엔진: OBS 엔진(obs-studio-node 0.27.41)으로 실제 캡처·송출(RTMP)·녹화(MP4). 웹 화면(개발용)은 흉내만 냅니다 → `docs/studio/방송엔진-OBS.md`
 
 ## 받기
 
@@ -16,19 +16,19 @@
 
 | 화면 | 내용 | 파일 |
 |---|---|---|
-| 편집기 | 미리보기(가로/세로·스튜디오 모드) · 미니 피드 · 장면 · 소스 · 믹서 | `src/studio/editor/*` |
+| 편집기 | 미리보기(가로/세로·스튜디오 모드) · 장면 · 소스 · 믹서 | `src/studio/editor/*` |
 | 레이아웃 | 배치 모양 4가지, 요소를 칸에 끌어다 놓기 | `src/studio/LayoutPage.tsx` |
 | 위젯 | 투네이션 위젯 갤러리(카드 + 자세히) · 위젯 설정 창 | `src/studio/widgets/*` |
 | 소스 추가 · 소스 속성 · 라이브 하기 | 안쪽 창 | `src/studio/windows.tsx` |
 | 설정 | 일반 · 투네이션 연동(로그인) · 송출 · 출력 · 비디오 · 오디오 · 모양 · 업데이트 · 프로그램 정보 | `src/studio/settings/SettingsWindow.tsx` |
-| 오른쪽 도크 | AI 에이전트(Ctrl+K) · 대기 중인 후원 | `src/studio/Dock.tsx`, `src/studio/AgentPanel.tsx` |
+| 오른쪽 도크 | AI 에이전트(Ctrl+K) | `src/studio/Dock.tsx`, `src/studio/AgentPanel.tsx` |
 | 창 틀 | 제목줄 · 위쪽 메뉴 · 상태 줄 | `src/studio/shell/Shell.tsx` |
 | 시작 안내 | 처음 켤 때: 투네이션 로그인 → 장면 고르기 → 스트림 키 | `src/studio/Onboarding.tsx` |
 | 소스 오른쪽 클릭 메뉴 · 삭제 확인 | 소스 목록·미리보기에서 | `src/studio/editor/SourceMenu.tsx` |
 | 단축키 | 목록은 설정 > 단축키 | `src/studio/shortcuts.ts` |
 
 - 상태: `src/studio/store.ts` (장면·소스·믹서·송출·배치·위젯 설정, 이 PC에 저장 / 스트림 키는 저장하지 않음)
-- 투네이션 데이터(로그인·후원·대기 중인 후원): 리모컨의 데이터 계층을 그대로 씀 (`src/api/*`, `src/state/*`, `electron/toonaServer.ts`)
+- 투네이션 데이터(로그인·후원): 리모컨의 데이터 계층을 그대로 씀 (`src/api/*`, `src/state/*`, `electron/toonaServer.ts`)
 - 설치형은 투네이션 서버(기본: 개발 서버 dev.toon.at)에 로그인하고, 설정 > 투네이션 연동에서 「예시 데이터로 체험」으로 바꿀 수 있습니다. 웹(개발용)은 예시 데이터로 뜹니다.
 
 ## 명령어
@@ -50,4 +50,4 @@ npm run dist:win       # Windows 설치 파일 (release/)
 
 ## 라이선스
 
-GPL-2.0 이상 (OBS 엔진을 붙일 예정이라 OBS 라이선스를 따릅니다).
+GPL-2.0 이상 (OBS Studio · obs-studio-node를 쓰므로 OBS 라이선스를 따릅니다).

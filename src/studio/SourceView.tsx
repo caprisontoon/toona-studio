@@ -33,7 +33,7 @@ export function SourceView({ src }: { src: StudioSource }) {
       return (
         <div className="relative w-full h-full bg-[linear-gradient(160deg,#1d2638,#151b28)] flex items-center justify-center text-white/20">
           {src.kind === 'window' && <AppWindow style={{ width: cq(100), height: cq(100) }} strokeWidth={1.5} />}
-          <Label>{src.kind === 'display' ? '화면 캡처 · 모니터 1' : '창 캡처 · Chrome'}</Label>
+          <Label>{src.kind === 'display' ? `화면 캡처${o.target ? ` · ${o.target}` : ''}` : `창 캡처${o.target ? ` · ${o.target}` : ''}`}</Label>
         </div>
       );
     case 'webcam':

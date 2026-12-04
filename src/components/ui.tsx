@@ -159,7 +159,7 @@ export function Popover({ anchor, open, onClose, align = 'left', side = 'bottom'
   }, [open, anchor, onClose]);
   if (!open || !pos) return null;
   return createPortal(
-    <div ref={panel} style={{ position: 'fixed', ...pos, maxHeight: `calc(100vh - ${(pos.top ?? pos.bottom ?? 0) + 8}px)`, maxWidth: 'calc(100vw - 16px)' }} className={`pop z-popover flex flex-col overflow-hidden rounded-card bg-surface border border-line shadow-float text-text ${className}`}>
+    <div ref={panel} data-floating style={{ position: 'fixed', ...pos, maxHeight: `calc(100vh - ${(pos.top ?? pos.bottom ?? 0) + 8}px)`, maxWidth: 'calc(100vw - 16px)' }} className={`pop z-popover flex flex-col overflow-hidden rounded-card bg-surface border border-line shadow-float text-text ${className}`}>
       {children}
     </div>,
     document.body,

@@ -2,6 +2,8 @@
 // 바꾸는 일은 모두 계획 카드를 거친다 (점검 [고치기] 포함, 송출 설정만 모달). 방송 시작처럼 위험한 일은 빨강 카드.
 // 다음 단계에서 이 자리를 실제 AI(도구 호출)로 바꾼다. 도구 목록 = 아래 실행 함수들 + 투네이션 서버 동작.
 import { api, dataStore } from '../state/app';
+import { desktop } from '../platform';
+import { engineProblem } from './engine';
 import {
   activeScene,
   addScene,
@@ -319,17 +321,39 @@ function planBitrate(kbps: number, text: string, recheck = false) {
 /** [계획 만들기]: 바로 바꾸지 않고 에이전트 탭에 계획 카드를 만든다 */
 export function noticeToPlan() {
   studioStore.set({ notice: null });
-  planBitrate(6000, '끊긴 프레임을 줄이려고 비트레이트를 낮추는 계획이에요. 화질은 조금 낮아지지만 끊김이 줄어요.');
+  const now = studioStore.get().stream.bitrate;
+  planBitrate(Math.max(1500, Math.round((now * 0.75) / 500) * 500), '끊긴 프레임을 줄이려고 비트레이트를 낮추는 계획이에요. 화질은 조금 낮아지지만 끊김이 줄어요.');
 }
 export const dismissNotice = () => studioStore.set({ notice: null });
 
-// ------------------------------------------------------------------ 송출 (목업: OBS 엔진을 붙이기 전까지 흉내)
+// ------------------------------------------------------------------ 송출
+// 설치형: 방송 엔진(OBS)으로 실제 송출한다 (engine.ts → electron/obsEngine.ts). 상태는 엔진 알림으로 바뀐다.
+// 웹(개발용): 엔진이 없어 흉내만 낸다.
 
 let statsTimer: ReturnType<typeof setInterval> | undefined;
 let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 
 export function startStream() {
-  if (!streamReady() || studioStore.get().live.state !== 'off') return false;
+  const st = studioStore.get();
+  if (!streamReady() || st.live.state !== 'off') return false;
+  if (desktop?.engine) {
+    const problem = engineProblem();
+    if (problem) {
+      api.toast(problem, 'error', 6000);
+      return false;
+    }
+    if (st.stream.method !== 'key') {
+      api.toast('계정 연결 송출은 다음 단계예요. 지금은 스트림 키로 방송해 주세요.', 'error', 5000);
+      return false;
+    }
+    studioStore.set({ live: { state: 'starting' } });
+    void desktop.engine.startStream({ server: st.stream.server, key: st.stream.key.trim(), encoder: st.stream.encoder, bitrate: st.stream.bitrate }).then((r) => {
+      if (r.ok) return;
+      studioStore.set({ live: { state: 'off' } });
+      api.toast(r.error, 'error', 8000);
+    });
+    return true;
+  }
   studioStore.set({ live: { state: 'starting' } });
   setTimeout(() => {
     studioStore.set({ live: { state: 'live', since: Date.now() } });
@@ -353,6 +377,11 @@ export function startStream() {
 }
 
 export function stopStream() {
+  if (desktop?.engine) {
+    studioStore.set({ live: { state: 'stopping' } });
+    desktop.engine.stopStream();
+    return;
+  }
   studioStore.set({ live: { state: 'stopping' } });
   clearTimeout(noticeTimer);
   setTimeout(() => {

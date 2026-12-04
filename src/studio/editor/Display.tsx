@@ -3,8 +3,12 @@
 // - 가로/세로 모드: 가로 화면 + 세로(9:16) 화면 나란히. 소스마다 보일 화면을 고른다
 // - 스튜디오 모드: 편집 화면(왼쪽) · [전환] · 방송 화면(오른쪽)
 // 소스를 누르면 선택(테두리 + 손잡이 + 이름표), 끌면 이동, 오른쪽 아래 손잡이로 크기 조절. 방송 화면은 고칠 수 없다.
+// 방송 엔진이 켜져 있으면 가로 화면 위에 OBS가 그린 실제 화면(캡처·카메라 포함)을 겹친다 (EngineSurface).
+// OBS 화면은 클릭이 통과하므로 끌기·오른쪽 클릭은 아래 편집 화면이 그대로 받는다.
 import { ArrowRight, Info, Plus, Sparkles, SquareArrowOutUpRight } from 'lucide-react';
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
+import { desktop } from '../../platform';
+import { engineStore } from '../engine';
 import { useStore } from '../../state/store';
 import { focusAgent } from '../agent';
 import { useData } from '../../lib/hooks';
@@ -183,8 +187,58 @@ function Canvas({ scene, orientation, editable, chip }: { scene: Scene; orientat
         </span>
       )}
       {scene.sources.length === 0 && editable && <EmptyScene />}
+      {orientation === 'horizontal' && <EngineLayer editable={editable} empty={scene.sources.length === 0} />}
     </div>
   );
+}
+
+/** 가로 화면에 OBS 실제 화면을 겹칠지: 엔진 준비 + 미리보기 '실제 화면' + 빈 장면 아님 */
+function EngineLayer({ editable, empty }: { editable: boolean; empty: boolean }) {
+  const on = useStore(engineStore, (e) => e.status.state === 'ready' && e.preview === 'engine');
+  const studio = useStore(studioStore, (s) => s.studioMode);
+  if (!on || empty) return null;
+  // 스튜디오 모드: 왼쪽(편집) = 편집 장면, 오른쪽 = 방송 화면. 아니면 하나뿐인 화면이 방송 화면
+  return <EngineSurface name={studio && editable ? 'edit' : 'main'} />;
+}
+
+/** 이 칸의 위치를 엔진에 알려 OBS 화면을 겹친다. 창·메뉴·알림이 위에 뜨면 잠깐 숨긴다 (OBS 화면은 웹 화면보다 위에 그려지므로) */
+function EngineSurface({ name }: { name: 'main' | 'edit' }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const blocked = useStore(studioStore, (s) => !!(s.settingsTab || s.widgetEditor || s.addSource || s.sourceEditor || s.goLiveOpen || s.contextMenu || s.confirmDeleteId || s.onboarding));
+  useEffect(() => {
+    const e = desktop?.engine;
+    if (!e) return;
+    let last = '';
+    const tick = () => {
+      const el = ref.current;
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      const hidden = blocked || r.width < 4 || overlapsFloating(r);
+      const rect = hidden ? null : { x: r.left * dpr, y: r.top * dpr, width: r.width * dpr, height: r.height * dpr };
+      const dark = document.documentElement.classList.contains('dark');
+      const key = JSON.stringify([rect, dark]);
+      if (key === last) return;
+      last = key;
+      e.display(name, rect, dark);
+    };
+    tick();
+    const t = setInterval(tick, 150);
+    return () => {
+      clearInterval(t);
+      e.display(name, null, false);
+    };
+  }, [name, blocked]);
+  return <div ref={ref} data-testid={`engine-surface-${name}`} className="absolute inset-0 pointer-events-none" />;
+}
+
+/** 이 칸 위에 떠 있는 메뉴·팝오버·알림이 있는지 */
+function overlapsFloating(r: DOMRect) {
+  for (const el of document.querySelectorAll('[role="status"], [role="menu"], [role="dialog"], [role="alert"], [data-floating]')) {
+    const b = el.getBoundingClientRect();
+    if (b.width && b.height && b.left < r.right && b.right > r.left && b.top < r.bottom && b.bottom > r.top) return true;
+  }
+  return false;
 }
 
 /** 왼쪽 위 안내: 로그인 전이면 위젯에 내 후원이 안 보인다는 것, 예시 데이터면 예시라는 것 */
