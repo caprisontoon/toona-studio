@@ -1,10 +1,11 @@
 // 방송 엔진: OBS(libobs)를 obs-studio-node(OSN, 스트림랩스 공개 모듈, GPL-2.0)로 붙인다.
-// - OBS는 별도 프로세스(obs64.exe)로 돌고, 이 메인 프로세스가 IPC로 부린다. 엔진이 멈춰도 앱은 같이 죽지 않는다.
+// - 이 클래스는 엔진 전용 프로세스(electron/engineHost.ts, Electron utilityProcess)에서 돈다. 메인 프로세스는 engineClient.ts로 부른다.
+//   OSN 호출은 동기라, 창을 가진 메인 프로세스에서 부르면 미리보기 창을 닫을 때 서로 기다리다 멈춘다 (윈도우 창 메시지).
+// - OBS 자체는 또 다른 프로세스(obs64.exe)로 돌고 OSN이 IPC로 부린다.
 // - 화면이 보내는 장면·소스 모습(EngineSnapshot)을 지금 OBS 상태와 비교해 바뀐 것만 고친다.
 // - 송출(RTMP, 스트림 키) · 녹화 · 성능 수치 · 오디오 미터 · 미리보기(OBS 화면을 창 안에 겹쳐 그림).
 // - 윈도우 전용. 엔진 파일이 없거나 다른 OS면 'unavailable'로 알리고 아무것도 하지 않는다.
 // 엔진 파일 위치: 설치본 resources/obs-studio-node, 개발 vendor/obs-studio-node, 또는 TOONA_OSN_DIR.
-import { app, type BrowserWindow } from 'electron';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -77,6 +78,17 @@ type Osn = any;
 
 const SERVICE_NAME = 'toona-service';
 
+/** 엔진이 쓰는 경로 (엔진은 별도 프로세스라 electron app을 못 써서 메인 프로세스가 알려 준다) */
+export interface EnginePaths {
+  /** 엔진 파일 폴더 후보 (앞에서부터) */
+  osnDirs: string[];
+  /** OBS 설정·기록 폴더 */
+  dataDir: string;
+  /** 녹화 파일 폴더 */
+  videosDir: string;
+  appVersion: string;
+}
+
 interface Tracked {
   input: OsnInput;
   item: OsnSceneItem;
@@ -104,10 +116,13 @@ export class ObsEngine {
   private statsTimer: NodeJS.Timeout | undefined;
   private levels: Record<string, number> = {};
   private levelsTimer: NodeJS.Timeout | undefined;
-  private displays = new Map<string, { scene?: string; win: BrowserWindow; rect: DisplayRect; dark: boolean }>();
+  private displays = new Map<string, { scene?: string; handle: Buffer; rect: DisplayRect; dark: boolean }>();
   private lastSnapshot: EngineSnapshot | null = null;
 
-  constructor(private readonly emit: (ev: EngineEvent) => void) {}
+  constructor(
+    private readonly emit: (ev: EngineEvent) => void,
+    private readonly paths: EnginePaths,
+  ) {}
 
   getStatus() {
     return this.status;
@@ -118,14 +133,9 @@ export class ObsEngine {
     this.emit({ type: 'status', status: s });
   }
 
-  /** 엔진 파일 폴더 찾기 */
-  static findDir(): string | null {
-    const candidates = [
-      process.env.TOONA_OSN_DIR,
-      app.isPackaged ? path.join(process.resourcesPath, 'obs-studio-node') : '',
-      path.join(app.getAppPath(), 'vendor', 'obs-studio-node'),
-    ].filter(Boolean) as string[];
-    return candidates.find((d) => fs.existsSync(path.join(d, 'obs_studio_client.node'))) ?? null;
+  /** 엔진 파일 폴더 찾기 (후보는 메인 프로세스가 준다: TOONA_OSN_DIR → 설치본 resources → 개발 vendor) */
+  private findDir(): string | null {
+    return this.paths.osnDirs.find((d) => d && fs.existsSync(path.join(d, 'obs_studio_client.node'))) ?? null;
   }
 
   /** 엔진 켜기. 실패해도 앱은 계속 쓰고, 상태로 이유를 알린다 */
@@ -133,7 +143,7 @@ export class ObsEngine {
     this.overlayBase = overlayBase;
     this.videoConfig = video;
     if (process.platform !== 'win32') return this.setStatus({ state: 'unavailable', reason: '방송 엔진은 윈도우에서만 돌아가요.' });
-    const dir = ObsEngine.findDir();
+    const dir = this.findDir();
     if (!dir) return this.setStatus({ state: 'unavailable', reason: '방송 엔진 파일이 없어요. 설치 파일을 다시 받아 설치해 주세요.' });
     this.setStatus({ state: 'starting' });
     try {
@@ -143,12 +153,12 @@ export class ObsEngine {
       const code = osn.NodeObs.IPC.host(`toona-studio-${process.pid}-${Date.now()}`);
       if (code !== 0) throw new Error(`엔진 프로세스를 띄우지 못했어요 (코드 ${code}).`);
       osn.NodeObs.SetWorkingDirectory(dir);
-      const dataDir = path.join(app.getPath('userData'), 'obs');
+      const dataDir = this.paths.dataDir;
       fs.mkdirSync(dataDir, { recursive: true });
       const init = osn.NodeObs.OBS_API_initAPI({
         language: 'ko-KR',
         appDataPath: dataDir,
-        version: app.getVersion(),
+        version: this.paths.appVersion,
         // 빈 문자열이면 스트림랩스 오류 수집 서버로 보낸다 → 이 PC 밖으로 나가지 않게 막아 둔다
         crashServerUrl: 'http://127.0.0.1:9/',
       });
@@ -461,7 +471,7 @@ export class ObsEngine {
     const osn = this.osn;
     try {
       this.applyVideoIfIdle();
-      const dir = path.join(app.getPath('videos'), '투네이션 스튜디오');
+      const dir = this.paths.videosDir;
       fs.mkdirSync(dir, { recursive: true });
       const rec: OsnOutput = osn.SimpleRecordingFactory.create();
       rec.path = dir;
@@ -575,19 +585,18 @@ export class ObsEngine {
   // ---------------------------------------------------------------- 미리보기 (OBS 화면을 창 위에 겹친다)
 
   /** name: 'main'(방송 화면) | 'edit'(스튜디오 모드의 편집 장면) */
-  showDisplay(win: BrowserWindow, name: 'main' | 'edit', rect: DisplayRect, dark: boolean) {
+  showDisplay(handle: Buffer, name: 'main' | 'edit', rect: DisplayRect, dark: boolean) {
     if (!this.ready()) return;
     const n = this.osn.NodeObs;
     try {
       if (!this.displays.has(name)) {
-        const handle = win.getNativeWindowHandle();
         if (name === 'edit' && this.lastSnapshot) {
           const scene = obsSceneName(this.lastSnapshot.editSceneId);
           n.OBS_content_createSourcePreviewDisplay(handle, scene, name, false, this.video);
-          this.displays.set(name, { scene: this.lastSnapshot.editSceneId, win, rect, dark });
+          this.displays.set(name, { scene: this.lastSnapshot.editSceneId, handle, rect, dark });
         } else {
           n.OBS_content_createDisplay(handle, name, 0, false, this.video);
-          this.displays.set(name, { win, rect, dark });
+          this.displays.set(name, { handle, rect, dark });
         }
         n.OBS_content_setShouldDrawUI(name, true);
         n.OBS_content_setPaddingSize(name, 0);
@@ -618,7 +627,7 @@ export class ObsEngine {
     const d = this.displays.get('edit');
     if (!d) return;
     this.hideDisplay('edit');
-    this.showDisplay(d.win, 'edit', d.rect, d.dark);
+    this.showDisplay(d.handle, 'edit', d.rect, d.dark);
   }
 
   /** 방송 화면 캡처 파일 (자동 시험·진단용). 만든 파일 경로 */

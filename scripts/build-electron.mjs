@@ -6,6 +6,8 @@ const common = { bundle: true, platform: 'node', format: 'cjs', target: 'node20'
 await Promise.all([
   build({ ...common, entryPoints: ['electron/main.ts'], outfile: 'dist-electron/main.cjs' }),
   build({ ...common, entryPoints: ['electron/preload.ts'], outfile: 'dist-electron/preload.cjs' }),
+  // 방송 엔진 전용 프로세스 (utilityProcess)
+  build({ ...common, entryPoints: ['electron/engineHost.ts'], outfile: 'dist-electron/engine-host.cjs' }),
   // 방송 엔진 자동 시험 (윈도우 CI 전용, 설치 파일에는 넣지 않음)
   // 화면 코드(목업 데이터·위젯 설정)를 같이 쓰므로 vite의 import.meta.env를 빈 값으로 채운다
   build({ ...common, entryPoints: ['scripts/engine-smoke.ts'], outfile: 'dist-electron/engine-smoke.cjs', define: { 'import.meta.env': '{}' } }),

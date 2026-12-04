@@ -2,10 +2,10 @@
 // 엔진 켜기 → 위젯 화면 서버 → 장면(화면 캡처·이미지·텍스트·후원 목표 위젯) → 방송 화면 캡처(PNG)
 // → 장치 목록 → 녹화 5초(MP4 확인) → 없는 서버로 송출(오류 처리 확인) → 끄기.
 // 결과(log.txt, PNG, MP4)는 TOONA_SMOKE_OUT 폴더에 남기고, 실패하면 종료 코드 1.
-import { BrowserWindow, app } from 'electron';
+import { BrowserWindow, app, nativeImage } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
-import { ObsEngine } from '../electron/obsEngine';
+import { EngineClient } from '../electron/engineClient';
 import { OverlayServer } from '../electron/overlay';
 import { initialData } from '../src/api/mock';
 import { DEFAULT_WIDGET_SETTINGS } from '../src/studio/store';
@@ -40,6 +40,15 @@ function waitFor(pred: (e: EngineEvent) => boolean, ms: number): Promise<EngineE
   });
 }
 
+/** 실행 기록에서 바로 볼 수 있게 캡처를 작은 JPEG(base64)로 찍어 둔다 (아티팩트를 못 받는 환경용) */
+function dumpImage(file: string | null, name: string) {
+  if (!file || !fs.existsSync(file)) return;
+  const jpg = nativeImage.createFromPath(file).resize({ width: 640 }).toJPEG(70).toString('base64');
+  console.log(`IMG-BEGIN ${name}`);
+  for (let i = 0; i < jpg.length; i += 4000) console.log(`IMG ${jpg.slice(i, i + 4000)}`);
+  console.log(`IMG-END ${name}`);
+}
+
 process.on('uncaughtException', (e) => {
   log('FAIL 예외', String(e?.stack ?? e));
   app.exit(1);
@@ -50,16 +59,22 @@ setTimeout(() => {
 }, 180_000);
 
 app.whenReady().then(async () => {
-  const engine = new ObsEngine((ev) => {
-    events.push(ev);
-    if (ev.type !== 'levels' && ev.type !== 'stats') log('event', ev);
-  });
+  // 실제 앱과 같은 길: 엔진 전용 프로세스(engine-host.cjs)를 띄워 메시지로 부린다
+  const engine = new EngineClient(
+    (ev) => {
+      events.push(ev);
+      if (ev.type !== 'levels' && ev.type !== 'stats') log('event', ev);
+    },
+    () => ({ osnDirs: [process.env.TOONA_OSN_DIR ?? ''], dataDir: path.join(out, 'obs-data'), videosDir: path.join(out, 'videos'), appVersion: '0.0.0-smoke' }),
+    path.join(__dirname, 'engine-host.cjs'),
+  );
   const overlay = new OverlayServer(path.resolve('dist'));
   const port = await overlay.start();
   check(port > 0, `위젯 화면 서버 포트 ${port}`);
 
   const t0 = Date.now();
   engine.start(overlay.base(), { width: 1280, height: 720, fps: 30 });
+  await waitFor((e) => e.type === 'status' && e.status.state !== 'starting', 60_000);
   const st = engine.getStatus();
   check(st.state === 'ready', `엔진 켜기 (${Date.now() - t0}ms) ${JSON.stringify(st)}`);
   if (st.state !== 'ready') {
@@ -112,18 +127,20 @@ app.whenReady().then(async () => {
   await sleep(8000);
   const shot = await engine.screenshot(out);
   check(!!shot && fs.existsSync(shot), `방송 화면 캡처 ${shot}`);
+  dumpImage(shot, 'shot1');
 
   // 장면 고치기: 위치 바꾸기·숨기기·순서·삭제
   engine.sync({ ...snap, scenes: [{ ...snap.scenes[0], sources: [snap.scenes[0].sources[2], { ...snap.scenes[0].sources[0], x: 0.2, y: 0.3 }, { ...snap.scenes[0].sources[1], visible: false }] }, snap.scenes[1]], programSceneId: 'second' });
   await sleep(1500);
   const shot2 = await engine.screenshot(out);
   check(!!shot2, `장면 바꾼 뒤 캡처 ${shot2}`);
+  dumpImage(shot2, 'shot2');
   engine.sync(snap);
 
-  for (const k of ['display', 'webcam', 'window', 'audio_in', 'audio_out'] as const) log('장치', k, engine.listDevices(k).items.slice(0, 5));
+  for (const k of ['display', 'webcam', 'window', 'audio_in', 'audio_out'] as const) log('장치', k, (await engine.listDevices(k)).items.slice(0, 5));
 
   // 녹화 5초
-  const r = engine.startRecording('x264');
+  const r = await engine.startRecording('x264');
   check(r.ok, `녹화 시작 ${JSON.stringify(r)}`);
   const live = await waitFor((e) => e.type === 'recording' && (e.state === 'live' || e.state === 'off'), 15_000);
   check(!!live && live.type === 'recording' && live.state === 'live', '녹화 시작 신호');
@@ -133,15 +150,25 @@ app.whenReady().then(async () => {
   const file = done && done.type === 'recording' ? done.file : undefined;
   const size = file && fs.existsSync(file) ? fs.statSync(file).size : 0;
   check(size > 20_000, `녹화 파일 ${file} (${size} bytes)`);
-  if (file && size) fs.copyFileSync(file, path.join(out, 'recording.mp4'));
+  if (file && size && path.dirname(file) !== out) fs.copyFileSync(file, path.join(out, 'recording.mp4'));
 
   // 없는 서버로 송출: 오류로 끝나야 한다
-  const s = engine.startStream({ server: 'rtmp://127.0.0.1:1/live', key: 'smoke-test', encoder: 'auto', bitrate: 2500 });
+  const s = await engine.startStream({ server: 'rtmp://127.0.0.1:1/live', key: 'smoke-test', encoder: 'auto', bitrate: 2500 });
   check(s.ok, `송출 시작 호출 ${JSON.stringify(s)}`);
   const end = await waitFor((e) => e.type === 'stream' && e.state === 'off', 40_000);
   check(!!end && end.type === 'stream' && !!end.error, `송출 실패 처리: ${end && end.type === 'stream' ? end.error : '신호 없음'}`);
 
-  engine.shutdown();
+  // 장면을 바꾸고 미리보기를 숨겼다가(메뉴가 뜰 때처럼) 다시 보이기: 멈추지 않아야 한다
+  engine.hideDisplay('main');
+  engine.showDisplay(win, 'main', { x: 0, y: 0, width: 1280, height: 720 }, false);
+  engine.hideDisplay('main');
+  engine.showDisplay(win, 'main', { x: 0, y: 0, width: 1280, height: 720 }, true);
+  const back = await engine.listDevices('display');
+  check(back.items.length > 0, '미리보기 숨기기·보이기 뒤에도 엔진 응답');
+
+  const t1 = Date.now();
+  await engine.shutdown();
+  check(Date.now() - t1 < 4000, `엔진 끄기 (${Date.now() - t1}ms)`);
   overlay.stop();
   log(failed ? '결과: 실패' : '결과: 모두 통과');
   app.exit(failed ? 1 : 0);
