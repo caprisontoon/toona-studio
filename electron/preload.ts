@@ -1,0 +1,63 @@
+// 렌더러에 노출하는 설치형 전용 API (window.toona). src/platform.ts의 DesktopBridge와 같은 모양이다.
+import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
+
+const on = <T,>(channel: string, cb: (payload: T) => void) => {
+  const h = (_e: IpcRendererEvent, payload: T) => cb(payload);
+  ipcRenderer.on(channel, h);
+  return () => {
+    ipcRenderer.removeListener(channel, h);
+  };
+};
+
+contextBridge.exposeInMainWorld('toona', {
+  platform: process.platform,
+  window: {
+    minimize: () => ipcRenderer.send('window:minimize'),
+    toggleMaximize: () => ipcRenderer.send('window:toggleMaximize'),
+    close: () => ipcRenderer.send('window:close'),
+    isMaximized: () => ipcRenderer.invoke('window:isMaximized'),
+    onMaximized: (cb: (on: boolean) => void) => on('window:maximized', cb),
+  },
+  app: {
+    info: () => ipcRenderer.invoke('app:info'),
+    setLive: (live: boolean) => ipcRenderer.send('app:setLive', live),
+    onConfirmClose: (cb: () => void) => on('app:confirmClose', cb),
+    closeNow: () => ipcRenderer.send('app:closeNow'),
+  },
+  toonation: {
+    connect: (input: string) => ipcRenderer.invoke('toonation:connect', input),
+    disconnect: () => ipcRenderer.invoke('toonation:disconnect'),
+    rawMessages: () => ipcRenderer.invoke('toonation:rawMessages'),
+    onStatus: (cb: (s: unknown) => void) => on('toonation:status', cb),
+    onDonation: (cb: (d: unknown) => void) => on('toonation:donation', cb),
+  },
+  server: {
+    info: () => ipcRenderer.invoke('server:info'),
+    configure: (host: string, wsBase: string, apiHost?: string) => ipcRenderer.invoke('server:configure', host, wsBase, apiHost),
+    call: (c: unknown) => ipcRenderer.invoke('server:call', c),
+    fetchText: (url: string) => ipcRenderer.invoke('server:fetchText', url),
+    loginWeb: () => ipcRenderer.invoke('server:loginWeb'),
+    refreshChannels: () => ipcRenderer.invoke('server:refreshChannels'),
+    loginController: (url: string) => ipcRenderer.invoke('server:loginController', url),
+    logout: () => ipcRenderer.invoke('server:logout'),
+    connect: () => ipcRenderer.invoke('server:connect'),
+    disconnect: () => ipcRenderer.invoke('server:disconnect'),
+    fetch: (what: string) => ipcRenderer.invoke('server:fetch', what),
+    command: (c: unknown) => ipcRenderer.invoke('server:command', c),
+    exportLog: () => ipcRenderer.invoke('server:exportLog'),
+    chatStart: (channels: unknown) => ipcRenderer.invoke('server:chatStart', channels),
+    chatStop: () => ipcRenderer.invoke('server:chatStop'),
+    onEvent: (cb: (ev: unknown) => void) => on('server:event', cb),
+  },
+  updates: {
+    status: () => ipcRenderer.invoke('update:status'),
+    check: () => ipcRenderer.invoke('update:check'),
+    download: () => ipcRenderer.invoke('update:download'),
+    dismiss: () => ipcRenderer.invoke('update:dismiss'),
+    getAuto: () => ipcRenderer.invoke('update:getAuto'),
+    setAuto: (on: boolean) => ipcRenderer.invoke('update:setAuto', on),
+    onStatus: (cb: (s: unknown) => void) => on('update:status', cb),
+  },
+  openExternal: (url: string) => ipcRenderer.send('app:openExternal', url),
+  quit: () => ipcRenderer.send('app:quit'),
+});

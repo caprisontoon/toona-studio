@@ -1,0 +1,209 @@
+// 투네이션 스튜디오(Electron) 메인 프로세스.
+// 창 하나(편집기)를 띄우고, 설치형 전용 기능을 맡는다:
+// 창 버튼·위치 기억, 투네이션 서버 로그인·실시간 연결(리모컨에서 가져옴), 자동 업데이트, 방송 중 닫기 확인.
+// 송출 엔진(OBS, obs-studio-node)은 다음 단계에서 이 프로세스에 붙인다 (docs/studio/투나스튜디오-인수인계.md §2-1).
+import { BrowserWindow, app, ipcMain, screen, session, shell, type IpcMainEvent, type Rectangle } from 'electron';
+import fs from 'node:fs';
+import path from 'node:path';
+import { ToonationFeed } from './toonation';
+import { ToonaServer } from './toonaServer';
+import { ChatHub } from './chat';
+import { setupUpdater } from './updater';
+
+const DEV_URL = process.env.VITE_DEV_SERVER_URL;
+/** 처음 1440×860, 최소 1200×720 (스트림랩스 데스크톱과 비슷한 편집기 크기) */
+const MAIN_SIZE = { width: 1440, height: 860 };
+const MAIN_MIN = { width: 1200, height: 720 };
+
+interface SavedState {
+  main?: Rectangle;
+  maximized?: boolean;
+}
+
+const statePath = () => path.join(app.getPath('userData'), 'window-state.json');
+function readState(): SavedState {
+  try {
+    return JSON.parse(fs.readFileSync(statePath(), 'utf8')) as SavedState;
+  } catch {
+    return {};
+  }
+}
+let state: SavedState = {};
+let saveTimer: NodeJS.Timeout | undefined;
+function saveState() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    try {
+      fs.writeFileSync(statePath(), JSON.stringify(state, null, 2));
+    } catch {
+      /* 저장 실패는 무시 (다음 저장 때 재시도) */
+    }
+  }, 300);
+}
+
+let main: BrowserWindow | null = null;
+/** 화면이 알려 주는 방송 상태: 방송 중이면 창을 바로 닫지 않고 확인을 묻는다 */
+let live = false;
+/** 확인 모달에서 [방송 종료하고 닫기]를 누른 뒤 */
+let forceClose = false;
+
+const preload = path.join(__dirname, 'preload.cjs');
+
+function load(win: BrowserWindow, hash = '') {
+  if (DEV_URL) void win.loadURL(`${DEV_URL}${hash ? `#${hash}` : ''}`);
+  else void win.loadFile(path.join(__dirname, '../dist/index.html'), hash ? { hash } : undefined);
+}
+
+function guardNavigation(win: BrowserWindow) {
+  // 외부 링크는 앱 안이 아니라 기본 브라우저로 연다
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//.test(url)) void shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  win.webContents.on('will-navigate', (e, url) => {
+    const allowed = DEV_URL ? url.startsWith(DEV_URL) : url.startsWith('file://');
+    if (!allowed) {
+      e.preventDefault();
+      if (/^https?:\/\//.test(url)) void shell.openExternal(url);
+    }
+  });
+}
+
+const webPreferences = { preload, contextIsolation: true, nodeIntegration: false, sandbox: true };
+
+/** 저장한 위치가 지금 연결된 모니터 안에 있을 때만 쓴다 (모니터를 뺐으면 기본 위치) */
+function visibleOnSomeDisplay(b: Rectangle) {
+  return screen.getAllDisplays().some(({ workArea: a }) => b.x < a.x + a.width - 40 && b.x + b.width > a.x + 40 && b.y >= a.y - 8 && b.y < a.y + a.height - 40);
+}
+
+function rememberMain() {
+  if (!main) return;
+  const maximized = main.isMaximized();
+  state = { ...state, maximized, ...(!maximized && !main.isMinimized() ? { main: main.getBounds() } : {}) };
+  saveState();
+}
+
+function createMain() {
+  const saved = state.main;
+  main = new BrowserWindow({
+    ...(saved && visibleOnSomeDisplay(saved) ? saved : MAIN_SIZE),
+    minWidth: MAIN_MIN.width,
+    minHeight: MAIN_MIN.height,
+    frame: false,
+    show: false,
+    title: '투네이션 스튜디오',
+    backgroundColor: '#0e0f12',
+    webPreferences,
+  });
+  if (state.maximized) main.maximize();
+  guardNavigation(main);
+  load(main);
+  main.once('ready-to-show', () => main?.show());
+  for (const ev of ['moved', 'resized', 'maximize', 'unmaximize'] as const) main.on(ev as 'moved', rememberMain);
+  main.on('maximize', () => main?.webContents.send('window:maximized', true));
+  main.on('unmaximize', () => main?.webContents.send('window:maximized', false));
+  main.on('close', (e) => {
+    rememberMain();
+    // 방송 중이면 바로 닫지 않고 화면에 확인 모달을 띄운다
+    if (live && !forceClose) {
+      e.preventDefault();
+      main?.webContents.send('app:confirmClose');
+    }
+  });
+  main.on('closed', () => {
+    main = null;
+    app.quit();
+  });
+}
+
+function showMain() {
+  if (!main) return;
+  if (main.isMinimized()) main.restore();
+  main.show();
+  main.focus();
+}
+
+// ---------------------------------------------------------------- IPC
+
+const senderWindow = (e: IpcMainEvent) => BrowserWindow.fromWebContents(e.sender);
+
+ipcMain.on('window:minimize', (e) => senderWindow(e)?.minimize());
+ipcMain.on('window:toggleMaximize', (e) => {
+  const w = senderWindow(e);
+  if (w) w.isMaximized() ? w.unmaximize() : w.maximize();
+});
+ipcMain.on('window:close', (e) => senderWindow(e)?.close());
+ipcMain.handle('window:isMaximized', (e) => BrowserWindow.fromWebContents(e.sender)?.isMaximized() ?? false);
+
+// 방송 상태 (화면 → 메인): 방송 중 닫기 확인에 쓴다
+ipcMain.on('app:setLive', (_e, on: boolean) => {
+  live = on;
+});
+ipcMain.on('app:closeNow', () => {
+  forceClose = true;
+  main?.close();
+});
+
+// 투네이션 실시간 후원 수신 (알림창 웹소켓). 받은 원본 메시지 20개는 필드 확인(진단)용으로 보관한다.
+const rawMessages: unknown[] = [];
+const toonation = new ToonationFeed(
+  (status) => main?.webContents.send('toonation:status', status),
+  (donation) => main?.webContents.send('toonation:donation', donation),
+  (raw) => {
+    rawMessages.unshift(raw);
+    rawMessages.length = Math.min(rawMessages.length, 20);
+  },
+);
+ipcMain.handle('toonation:connect', (_e, input: string) => toonation.connect(input));
+ipcMain.handle('toonation:disconnect', () => toonation.disconnect());
+ipcMain.handle('toonation:rawMessages', () => rawMessages);
+
+// 투네이션 서버(개발 서버) 로그인·통신 (리모컨과 같은 코드: electron/toonaServer.ts)
+let server: ToonaServer | null = null;
+const srv = () => (server ??= new ToonaServer((ev) => main?.webContents.send('server:event', ev)));
+ipcMain.handle('server:info', () => srv().info());
+ipcMain.handle('server:configure', (_e, host: string, wsBase: string, apiHost?: string) => srv().configure(host, wsBase, apiHost));
+ipcMain.handle('server:call', (_e, c: Parameters<ToonaServer['call']>[0]) => srv().call(c, main));
+ipcMain.handle('server:fetchText', (_e, url: string) => srv().fetchText(url));
+ipcMain.handle('server:loginWeb', () => srv().loginWithWeb(main));
+ipcMain.handle('server:refreshChannels', () => srv().refreshChannels());
+ipcMain.handle('server:loginController', (_e, url: string) => srv().loginWithController(url));
+ipcMain.handle('server:logout', () => srv().logout());
+ipcMain.handle('server:connect', () => srv().connect());
+ipcMain.handle('server:disconnect', () => srv().disconnect());
+ipcMain.handle('server:fetch', (_e, what: Parameters<ToonaServer['fetch']>[0]) => srv().fetch(what));
+ipcMain.handle('server:command', (_e, c: Parameters<ToonaServer['command']>[0]) => srv().command(c));
+ipcMain.handle('server:exportLog', () => srv().exportLog(main));
+
+const chat = new ChatHub(
+  (msg) => main?.webContents.send('server:event', { type: 'chat', msg }),
+  (status) => main?.webContents.send('server:event', { type: 'chatStatus', status }),
+  (text) => console.warn(text),
+);
+ipcMain.handle('server:chatStart', (_e, channels: { twitch?: string; chzzk?: string }) => chat.start(channels));
+ipcMain.handle('server:chatStop', () => chat.stop());
+
+ipcMain.handle('app:info', () => ({ version: app.getVersion(), electron: process.versions.electron, chrome: process.versions.chrome, platform: process.platform, packaged: app.isPackaged }));
+ipcMain.on('app:openExternal', (_e, url: string) => {
+  if (/^https?:\/\//.test(url)) void shell.openExternal(url);
+});
+ipcMain.on('app:quit', () => app.quit());
+
+// ---------------------------------------------------------------- 앱 수명주기
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', () => showMain());
+  app.whenReady().then(() => {
+    // 영상 후원 미리보기: 유튜브 embed는 Referer가 없으면(file:// 페이지) 재생을 막으므로 embed 요청에만 붙인다
+    session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ['https://www.youtube.com/embed/*', 'https://www.youtube-nocookie.com/embed/*'] }, (d, cb) => {
+      if (!d.requestHeaders.Referer) d.requestHeaders.Referer = 'https://toon.at/';
+      cb({ requestHeaders: d.requestHeaders });
+    });
+    state = readState();
+    createMain();
+    setupUpdater();
+  });
+  app.on('window-all-closed', () => app.quit());
+}

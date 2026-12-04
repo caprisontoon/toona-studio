@@ -1,0 +1,195 @@
+// 위젯 설정 창 (스트림랩스 WidgetLayout과 같은 배치):
+// 위쪽 미리보기(250px) / 왼쪽 메뉴(탭) / 오른쪽 설정 항목 / 아래 [웹에서 관리] [변경 되돌리기] … [닫기]
+// 바꾼 값은 바로 적용된다(스트림랩스처럼 저장 버튼 없음). 지금은 이 PC에 저장하고, 위젯 설정 서버 API가 열리면 계정에 저장한다.
+import { ExternalLink, Plus, RotateCcw } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { openUrl } from '../../platform';
+import { useStore } from '../../state/store';
+import { Toggle } from '../../components/primitives';
+import { RangeField, SBtn, Seg, Tag, inputCls } from '../parts';
+import { WidgetView } from '../SourceView';
+import { ChildWindow } from '../Window';
+import { KIND_META, activeScene, addSource, setWidgetOption, studioStore, updateSource, type WidgetKind, type WidgetOptions } from '../store';
+import { WIDGET_INFO, WIDGET_TABS, type Field } from './catalog';
+import { fireTest } from '../testWidgets';
+
+export function WidgetEditor({ kind }: { kind: WidgetKind }) {
+  const options = useStore(studioStore, (s) => s.widgetSettings[kind]);
+  const tabs = WIDGET_TABS[kind];
+  const [tab, setTab] = useState(tabs[0].id);
+  // 창을 연 때의 값 (변경 되돌리기)
+  const initial = useMemo(() => ({ ...studioStore.get().widgetSettings[kind] }), [kind]);
+  const changed = JSON.stringify(initial) !== JSON.stringify(options);
+  const close = () => studioStore.set({ widgetEditor: null });
+  const current = tabs.find((t) => t.id === tab) ?? tabs[0];
+  return (
+    <ChildWindow
+      testId="widget-editor"
+      title={`${KIND_META[kind].label} 설정`}
+      onClose={close}
+      width={960}
+      height={700}
+      footer={
+        <>
+          <SBtn variant="ghost" onClick={() => openUrl(WIDGET_INFO[kind].web)}>
+            <ExternalLink size={14} /> 웹에서 관리
+          </SBtn>
+          {changed && (
+            <SBtn variant="ghost" onClick={() => studioStore.set((s) => ({ widgetSettings: { ...s.widgetSettings, [kind]: initial } }))}>
+              <RotateCcw size={14} /> 변경 되돌리기
+            </SBtn>
+          )}
+          <span className="flex-1 text-micro text-text-tertiary">
+            <Tag tone="muted" className="mr-1.5">이 PC에 저장</Tag>
+            위젯 설정 서버 API가 열리면 투네이션 계정에 저장돼요.
+          </span>
+          <SBtn variant="primary" onClick={close}>
+            닫기
+          </SBtn>
+        </>
+      }
+    >
+      <div className="h-full flex flex-col">
+        <Preview kind={kind} options={options} />
+        <div className="flex-1 min-h-0 flex border-t border-line">
+          <nav aria-label="위젯 설정 메뉴" className="w-[220px] shrink-0 border-r border-line bg-surface py-2">
+            {tabs.map((t) => (
+              <button
+                key={t.id}
+                aria-current={t.id === tab ? 'page' : undefined}
+                onClick={() => setTab(t.id)}
+                className={`w-full h-10 px-4 text-left text-body ${t.id === tab ? 'bg-surface-raised font-bold text-text shadow-[inset_-2px_0_0_rgb(var(--brand))]' : 'text-text-secondary hover:bg-surface-raised/60 hover:text-text'}`}
+              >
+                {t.label}
+              </button>
+            ))}
+            <button
+              aria-current={tab === 'source' ? 'page' : undefined}
+              onClick={() => setTab('source')}
+              className={`w-full h-10 px-4 text-left text-body ${tab === 'source' ? 'bg-surface-raised font-bold text-text shadow-[inset_-2px_0_0_rgb(var(--brand))]' : 'text-text-secondary hover:bg-surface-raised/60 hover:text-text'}`}
+            >
+              소스 위치·크기
+            </button>
+          </nav>
+          <div className="flex-1 min-w-0 overflow-y-auto p-5">
+            {tab === 'source' ? <SourceSection kind={kind} /> : (
+              <div className="max-w-[560px] space-y-4">
+                {current.fields.map((f) => (
+                  <FieldRow key={f.key} f={f} value={options[f.key]} onChange={(v) => setWidgetOption(kind, f.key, v)} />
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </ChildWindow>
+  );
+}
+
+/** 위쪽 미리보기: 방송 화면(16:9) 위 위젯 자리에 실제 모양으로 */
+function Preview({ kind, options }: { kind: WidgetKind; options: WidgetOptions }) {
+  const [, , w, h] = KIND_META[kind].defaultRect;
+  const scale = Math.min(0.9 / w, 0.86 / h, 1.8);
+  const fw = Math.min(1, w * scale);
+  const fh = Math.min(1, h * scale);
+  return (
+    <div className="h-[250px] shrink-0 relative bg-surface-sunken flex items-center justify-center">
+      <div className="relative h-[226px] aspect-video bg-[radial-gradient(circle_at_30%_20%,#1c2433,#0b0d12)] rounded-[4px] overflow-hidden" style={{ containerType: 'size' }}>
+        <div className="absolute" style={{ left: `${((1 - fw) / 2) * 100}%`, top: `${((1 - fh) / 2) * 100}%`, width: `${fw * 100}%`, height: `${fh * 100}%` }}>
+          <WidgetView kind={kind} options={options} />
+        </div>
+      </div>
+      {(kind === 'toonAlert' || kind === 'toonVideo' || kind === 'toonTicker' || kind === 'toonRank') && (
+        <SBtn size="sm" variant="secondary" className="absolute right-3 bottom-3" onClick={() => fireTest(kind === 'toonVideo' ? 'video' : 'text')}>
+          테스트 알림
+        </SBtn>
+      )}
+    </div>
+  );
+}
+
+function FieldRow({ f, value, onChange }: { f: Field; value: string | number | boolean | undefined; onChange: (v: string | number | boolean) => void }) {
+  if (f.type === 'range') return <RangeField label={f.label} value={Number(value ?? f.min)} min={f.min} max={f.max} step={f.step} unit={f.unit} onChange={onChange} />;
+  if (f.type === 'toggle')
+    return (
+      <div className="flex items-center gap-3">
+        <div className="flex-1 min-w-0">
+          <div className="text-body font-semibold text-text">{f.label}</div>
+          {f.desc && <div className="text-micro text-text-tertiary">{f.desc}</div>}
+        </div>
+        <Toggle on={!!value} onChange={onChange} label={f.label} />
+      </div>
+    );
+  return (
+    <label className="block">
+      <span className="block text-caption text-text-secondary mb-1">{f.label}</span>
+      {f.type === 'seg' ? (
+        <Seg label={f.label} value={String(value ?? f.options[0][0])} options={f.options} onChange={onChange} />
+      ) : f.type === 'select' ? (
+        <select aria-label={f.label} value={String(value ?? '')} onChange={(e) => onChange(e.target.value)} className={inputCls}>
+          {f.options.map(([v, l]) => (
+            <option key={v} value={v}>
+              {l}
+            </option>
+          ))}
+        </select>
+      ) : f.type === 'color' ? (
+        <span className="flex items-center gap-2">
+          <input type="color" aria-label={f.label} value={String(value ?? '#ffffff').slice(0, 7)} onChange={(e) => onChange(e.target.value)} className="w-10 h-9 rounded-control border border-line bg-surface-raised p-1" />
+          <input aria-label={`${f.label} 값`} value={String(value ?? '')} onChange={(e) => onChange(e.target.value)} className={`${inputCls} font-num w-32`} />
+        </span>
+      ) : f.type === 'number' ? (
+        <span className="relative block">
+          <input inputMode="numeric" aria-label={f.label} value={Number(value ?? 0).toLocaleString()} onChange={(e) => onChange(Number(e.target.value.replace(/[^\d]/g, '')) || 0)} className={`${inputCls} pr-20 font-num font-semibold`} />
+          {f.unit && <span className="absolute right-3 top-1/2 -translate-y-1/2 text-caption text-text-tertiary">{f.unit}</span>}
+        </span>
+      ) : (
+        <>
+          <input aria-label={f.label} value={String(value ?? '')} placeholder={f.placeholder} onChange={(e) => onChange(e.target.value)} className={inputCls} />
+          {f.hint && <span className="block mt-1 text-micro text-text-tertiary">{f.hint}</span>}
+        </>
+      )}
+    </label>
+  );
+}
+
+/** 지금 장면에서 이 위젯 소스의 위치·크기 (스트림랩스 '브라우저 소스 설정' 자리) */
+function SourceSection({ kind }: { kind: WidgetKind }) {
+  const scene = useStore(studioStore, (s) => activeScene(s));
+  const selected = useStore(studioStore, (s) => s.selectedSourceId);
+  const src = scene.sources.find((x) => x.id === selected && x.kind === kind) ?? scene.sources.find((x) => x.kind === kind);
+  if (!src)
+    return (
+      <div className="max-w-[560px] space-y-3">
+        <p className="text-body text-text-secondary">「{scene.name}」 장면에 이 위젯이 없어요.</p>
+        <SBtn variant="primary" onClick={() => addSource(kind)}>
+          <Plus size={14} /> 지금 장면에 추가
+        </SBtn>
+      </div>
+    );
+  return (
+    <div className="max-w-[560px] space-y-4">
+      <p className="text-caption text-text-tertiary">「{scene.name}」 장면의 「{src.name}」 소스</p>
+      <label className="block">
+        <span className="block text-caption text-text-secondary mb-1">소스 이름</span>
+        <input aria-label="소스 이름" value={src.name} onChange={(e) => updateSource(src.id, { name: e.target.value })} className={inputCls} />
+      </label>
+      <div className="grid grid-cols-2 gap-3">
+        {(
+          [
+            ['X', 'x', 1920],
+            ['Y', 'y', 1080],
+            ['너비', 'w', 1920],
+            ['높이', 'h', 1080],
+          ] as const
+        ).map(([l, k, base]) => (
+          <label key={k} className="block">
+            <span className="block text-caption text-text-secondary mb-1">{l} (px)</span>
+            <input type="number" aria-label={l} disabled={src.locked} value={Math.round(src[k] * base)} onChange={(e) => updateSource(src.id, { [k]: Number(e.target.value) / base })} className={`${inputCls} font-num`} />
+          </label>
+        ))}
+      </div>
+      {src.locked && <p className="text-micro text-text-tertiary">잠긴 소스는 위치를 바꿀 수 없어요.</p>}
+    </div>
+  );
+}

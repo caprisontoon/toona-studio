@@ -1,0 +1,21 @@
+# CLAUDE.md
+
+투네이션 스튜디오: 투네이션 방송 프로그램 (Electron 43 · Vite 6 · React 19 · TypeScript · Tailwind 3).
+자세한 배경은 `docs/studio/투나스튜디오-인수인계.md`, 화면·파일 구성은 `README.md`.
+
+## 작업 규칙
+
+- 답변·커밋 메시지·코드 주석은 **한국어**. 사용자는 기획자이므로 쉽게 설명한다.
+- "대답만 해줘"면 작업하지 않고 답만 한다.
+- 작업 브랜치에서 작업하고 푸시한다. main 병합은 사용자가 "병합해줘"라고 할 때만 (PR → merge commit, 제목 끝 ` (#번호)`).
+- 릴리스: `package.json`(1곳) · `package-lock.json`(2곳) version을 올리고 `.github/release-notes.md`에 한 줄 → 푸시하면 release 워크플로가 설치 파일을 올린다.
+- 확인: `npm run typecheck`, `npx vitest run`, `npm run build && npm run build:electron`, 화면은 Playwright `_electron` + `xvfb-run -s "-screen 0 1920x1080x24"` 스크린샷.
+- **보안**: 스트림 키·알림창 해시·세션 토큰 같은 비밀값을 채팅·로그·커밋에 남기지 않는다. 스트림 키는 localStorage에 저장하지 않는다.
+- UI에 다른 회사(OBS 기반 방송 프로그램 등)의 로고·이름·브랜드 아이콘을 쓰지 않는다. 배치만 참고한다.
+
+## 구조 요점
+
+- 창은 하나다 (리모컨처럼 leader/follower 창 없음). 설정·위젯 설정·소스 추가·라이브 하기는 `ChildWindow`(`src/studio/Window.tsx`)로 띄우는 안쪽 창.
+- 위쪽 메뉴 페이지는 `studioStore.page`(`editor` | `layout` | `widgets`), 안쪽 창은 `settingsTab` · `widgetEditor` · `addSource` · `sourceEditor` · `goLiveOpen`.
+- 위젯 설정은 계정 단위(`widgetSettings[kind]`): 같은 종류 위젯 소스는 모두 같은 설정. 지금은 이 PC에 저장, 서버 API가 열리면 계정에 저장.
+- 송출은 목업(`src/studio/agent.ts`의 `startStream`/`stopStream`). OBS 엔진 단계에서 바꾼다.

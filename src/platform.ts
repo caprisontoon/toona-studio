@@ -1,0 +1,106 @@
+// 설치형(Electron) 투네이션 스튜디오에서만 있는 기능의 브리지. 웹(개발용 vite)에서는 window.toona가 없다.
+import type { Donation } from './types';
+import type { LiveStatus } from './api/toonation';
+import type { HttpResult, LoginResult, ServerCall, ServerCommand, ServerEvent, ServerFetch, ServerInfo } from './api/toonaServer';
+
+export type UpdateStatus =
+  | { state: 'idle'; checkedAt?: number }
+  | { state: 'checking' }
+  | { state: 'latest'; checkedAt: number }
+  | { state: 'available'; version: string }
+  | { state: 'downloading'; version: string; percent: number }
+  | { state: 'downloaded'; version: string }
+  | { state: 'error'; message: string }
+  /** 개발 실행: 설치된 앱에서만 업데이트를 확인한다 */
+  | { state: 'unsupported' };
+
+export interface AppInfo {
+  version: string;
+  electron: string;
+  chrome: string;
+  platform: string;
+  packaged: boolean;
+}
+
+export interface DesktopBridge {
+  platform: string;
+  window: {
+    minimize(): void;
+    toggleMaximize(): void;
+    close(): void;
+    isMaximized(): Promise<boolean>;
+    onMaximized(cb: (on: boolean) => void): () => void;
+  };
+  app: {
+    info(): Promise<AppInfo>;
+    /** 방송 상태를 메인 프로세스에 알린다 (방송 중 창 닫기 확인) */
+    setLive(live: boolean): void;
+    /** 방송 중에 창을 닫으려 함 → 확인 모달 */
+    onConfirmClose(cb: () => void): () => void;
+    closeNow(): void;
+  };
+  /** 투네이션 실시간 후원 수신 (알림창 웹소켓) */
+  toonation: {
+    connect(alertboxUrlOrKey: string): Promise<{ ok: true } | { ok: false; error: string }>;
+    disconnect(): Promise<void>;
+    rawMessages(): Promise<unknown[]>;
+    onStatus(cb: (s: LiveStatus) => void): () => void;
+    onDonation(cb: (d: Donation) => void): () => void;
+  };
+  /** 투네이션 서버(개발 서버) 연동 (electron/toonaServer.ts) */
+  server: {
+    info(): Promise<ServerInfo>;
+    configure(host: string, wsBase: string, apiHost?: string): Promise<ServerInfo>;
+    /** 2단계 위젯의 범용 요청 */
+    call(c: ServerCall): Promise<HttpResult & { saved?: string }>;
+    /** 투네이션 도메인의 텍스트 받기 (그림 후원 획 데이터) */
+    fetchText(url: string): Promise<string | null>;
+    /** 투네이션 웹 로그인 창 (캡차·SNS는 웹페이지가 처리) */
+    loginWeb(): Promise<LoginResult>;
+    /** 연결된 방송 채널(채팅용)을 다시 받는다 */
+    refreshChannels(): Promise<void>;
+    /** 웹 리모컨 주소(…/widget/controller/<해시>)로 연결 */
+    loginController(url: string): Promise<LoginResult>;
+    logout(): Promise<void>;
+    connect(): Promise<void>;
+    disconnect(): Promise<void>;
+    fetch(what: ServerFetch): Promise<HttpResult>;
+    command(c: ServerCommand): Promise<HttpResult>;
+    /** 연동 기록(요청·응답·웹소켓 메시지)을 파일로 저장 */
+    exportLog(): Promise<{ ok: boolean; path?: string }>;
+    /** 실제 방송 채팅 연결 (트위치 IRC·치지직 채팅, 읽기 전용) */
+    chatStart(channels: { twitch?: string; chzzk?: string }): Promise<void>;
+    chatStop(): Promise<void>;
+    onEvent(cb: (ev: ServerEvent) => void): () => void;
+  };
+  /** 자동 업데이트 (electron/updater.ts). 설치된 앱에서만 새 버전을 확인한다 */
+  updates: {
+    status(): Promise<UpdateStatus>;
+    /** 설정 > 업데이트 [지금 확인] */
+    check(): Promise<void>;
+    /** 받기 시작. 다 받으면 앱이 닫히고 설치된 뒤 다시 실행된다 */
+    download(): Promise<void>;
+    /** [나중에]: 이번 실행 동안 다시 묻지 않는다 */
+    dismiss(): Promise<void>;
+    getAuto(): Promise<boolean>;
+    setAuto(on: boolean): Promise<void>;
+    onStatus(cb: (s: UpdateStatus) => void): () => void;
+  };
+  openExternal(url: string): void;
+  quit(): void;
+}
+
+declare global {
+  interface Window {
+    toona?: DesktopBridge;
+  }
+}
+
+export const desktop: DesktopBridge | undefined = typeof window === 'undefined' ? undefined : window.toona;
+export const isDesktop = !!desktop;
+
+/** 새 창 링크. 설치형에서는 기본 브라우저로 연다. */
+export function openUrl(url: string) {
+  if (desktop) desktop.openExternal(url);
+  else window.open(url, '_blank', 'noopener');
+}

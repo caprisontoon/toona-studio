@@ -1,0 +1,349 @@
+// 편집기 아래 칸: 장면 · 소스 · 믹서 (스트림랩스 SceneSelector / SourceSelector / Mixer 배치).
+// 칸마다 머리줄(굵은 제목 + 오른쪽 아이콘 버튼)과 목록 상자로 되어 있다.
+import { ChevronDown, Copy, Eye, EyeOff, GripVertical, Lock, LockOpen, Monitor, MoreHorizontal, Pencil, Plus, Settings2, Smartphone, Trash2, Volume2, VolumeX } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useStore } from '../../state/store';
+import { Popover } from '../../components/ui';
+import { SrcIcon, Tag } from '../parts';
+import {
+  activeScene,
+  addChannel,
+  addScene,
+  canAddChannel,
+  deleteScene,
+  duplicateScene,
+  isWidget,
+  programScene,
+  removeSource,
+  renameScene,
+  reorderScene,
+  reorderSource,
+  selectScene,
+  sourceDesc,
+  studioStore,
+  updateChannel,
+  updateSource,
+  type AudioChannel,
+  type DisplayTarget,
+  type StudioSource,
+} from '../store';
+
+/** 칸 머리줄 + 목록 상자 */
+export function Panel({ title, actions, children, collapsible, testId }: { title: ReactNode; actions?: ReactNode; children: ReactNode; collapsible?: boolean; testId?: string }) {
+  const [open, setOpen] = useState(true);
+  return (
+    <section data-testid={testId} className="h-full min-h-0 min-w-0 flex flex-col">
+      <header className="h-9 shrink-0 flex items-center gap-1.5 px-1">
+        {collapsible && (
+          <button aria-label={open ? '접기' : '펼치기'} onClick={() => setOpen((v) => !v)} className="text-text-tertiary hover:text-text">
+            <ChevronDown size={14} className={open ? '' : '-rotate-90'} />
+          </button>
+        )}
+        <h2 className="text-[0.9375rem] font-bold text-text whitespace-nowrap">{title}</h2>
+        <div className="flex-1 flex items-center justify-end gap-0.5">{actions}</div>
+      </header>
+      {open && <div className="flex-1 min-h-0 rounded-control bg-surface border border-line overflow-hidden flex flex-col">{children}</div>}
+    </section>
+  );
+}
+
+export function HeadBtn({ label, onClick, children, disabled, active }: { label: string; onClick?: () => void; children: ReactNode; disabled?: boolean; active?: boolean }) {
+  return (
+    <button
+      aria-label={label}
+      title={label}
+      onClick={onClick}
+      disabled={disabled}
+      aria-pressed={active}
+      className={`w-7 h-7 rounded-control flex items-center justify-center transition-colors disabled:opacity-40 ${active ? 'text-link bg-brand-tint' : 'text-text-secondary hover:text-text hover:bg-surface-raised'}`}
+    >
+      {children}
+    </button>
+  );
+}
+
+// ------------------------------------------------------------------ 장면
+
+export function ScenesPanel() {
+  const scenes = useStore(studioStore, (s) => s.scenes);
+  const activeId = useStore(studioStore, (s) => s.activeSceneId);
+  const programId = useStore(studioStore, (s) => programScene(s).id);
+  const studioMode = useStore(studioStore, (s) => s.studioMode);
+  const live = useStore(studioStore, (s) => s.live.state === 'live');
+  const [editing, setEditing] = useState<string | null>(null);
+  const [drag, setDrag] = useState<{ from: number; over: number } | null>(null);
+  return (
+    <Panel
+      testId="panel-scenes"
+      collapsible
+      title="장면"
+      actions={
+        <HeadBtn label="장면 추가" onClick={() => setEditing(addScene().id)}>
+          <Plus size={16} />
+        </HeadBtn>
+      }
+    >
+      <ul className="flex-1 overflow-y-auto py-1">
+        {scenes.map((sc, i) => (
+          <li
+            key={sc.id}
+            draggable={editing !== sc.id}
+            onDragStart={() => setDrag({ from: i, over: i })}
+            onDragOver={(e) => {
+              e.preventDefault();
+              if (drag) setDrag({ ...drag, over: i });
+            }}
+            onDrop={() => {
+              if (drag && drag.from !== i) reorderScene(drag.from, i > drag.from ? i + 1 : i);
+              setDrag(null);
+            }}
+            onDragEnd={() => setDrag(null)}
+            onClick={() => selectScene(sc.id)}
+            onDoubleClick={() => setEditing(sc.id)}
+            className={`group relative h-8 mx-1 px-2.5 rounded-[4px] flex items-center gap-2 cursor-pointer text-body ${sc.id === activeId ? 'bg-surface-raised text-text font-semibold' : 'text-text-secondary hover:bg-surface-raised/60 hover:text-text'} ${drag && drag.over === i && drag.from !== i ? 'shadow-[inset_0_2px_0_rgb(var(--brand-bi))]' : ''}`}
+          >
+            {sc.id === activeId && <span className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-full bg-brand" />}
+            {editing === sc.id ? (
+              <RenameInput value={sc.name} onDone={(v) => { renameScene(sc.id, v); setEditing(null); }} />
+            ) : (
+              <span className="flex-1 truncate">{sc.name}</span>
+            )}
+            {(studioMode || live) && sc.id === programId && <Tag tone={live ? 'danger' : 'muted'}>{live ? '방송 중' : '방송 화면'}</Tag>}
+            <SceneMenu id={sc.id} onRename={() => setEditing(sc.id)} canDelete={scenes.length > 1} />
+          </li>
+        ))}
+      </ul>
+    </Panel>
+  );
+}
+
+function RenameInput({ value, onDone }: { value: string; onDone: (v: string) => void }) {
+  const [v, setV] = useState(value);
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    ref.current?.select();
+  }, []);
+  return (
+    <input
+      ref={ref}
+      aria-label="이름"
+      value={v}
+      onChange={(e) => setV(e.target.value)}
+      onClick={(e) => e.stopPropagation()}
+      onBlur={() => onDone(v)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') onDone(v);
+        if (e.key === 'Escape') onDone(value);
+      }}
+      className="flex-1 min-w-0 h-6 px-1.5 rounded-tag bg-surface-sunken border border-live text-body text-text outline-none"
+    />
+  );
+}
+
+function SceneMenu({ id, onRename, canDelete }: { id: string; onRename: () => void; canDelete: boolean }) {
+  const [open, setOpen] = useState(false);
+  const btn = useRef<HTMLButtonElement>(null);
+  const item = 'w-full h-8 px-3 flex items-center gap-2 text-left text-body text-text hover:bg-surface-raised disabled:opacity-40';
+  const run = (fn: () => void) => () => {
+    setOpen(false);
+    fn();
+  };
+  return (
+    <span onClick={(e) => e.stopPropagation()}>
+      <button ref={btn} aria-label="장면 메뉴" onClick={() => setOpen((v) => !v)} className="w-6 h-6 rounded-tag flex items-center justify-center text-text-tertiary opacity-0 group-hover:opacity-100 focus:opacity-100 hover:text-text">
+        <MoreHorizontal size={15} />
+      </button>
+      <Popover anchor={btn.current} open={open} onClose={() => setOpen(false)} align="right" className="w-40 py-1">
+        <button className={item} onClick={run(onRename)}><Pencil size={14} /> 이름 바꾸기</button>
+        <button className={item} onClick={run(() => duplicateScene(id))}><Copy size={14} /> 복제</button>
+        <button className={`${item} text-danger-text`} disabled={!canDelete} onClick={run(() => deleteScene(id))}><Trash2 size={14} /> 삭제</button>
+      </Popover>
+    </span>
+  );
+}
+
+// ------------------------------------------------------------------ 소스
+
+export function SourcesPanel() {
+  const scene = useStore(studioStore, (s) => activeScene(s));
+  const selected = useStore(studioStore, (s) => s.selectedSourceId);
+  const dual = useStore(studioStore, (s) => s.dualOutput);
+  const highlight = useStore(studioStore, (s) => (s.highlight?.sceneId === s.activeSceneId ? s.highlight : null));
+  const [drag, setDrag] = useState<{ from: number; over: number } | null>(null);
+  const sel = scene.sources.find((x) => x.id === selected);
+  return (
+    <Panel
+      testId="panel-sources"
+      title="소스"
+      actions={
+        <>
+          <HeadBtn label="소스 추가" onClick={() => studioStore.set({ addSource: { tab: 'media', pick: null } })}>
+            <Plus size={16} />
+          </HeadBtn>
+          <HeadBtn label="선택한 소스 설정" disabled={!sel} onClick={() => sel && openSourceSettings(sel)}>
+            <Settings2 size={15} />
+          </HeadBtn>
+          <HeadBtn label="선택한 소스 삭제" disabled={!sel} onClick={() => sel && removeSource(sel.id)}>
+            <Trash2 size={15} />
+          </HeadBtn>
+        </>
+      }
+    >
+      {scene.sources.length === 0 ? (
+        <button onClick={() => studioStore.set({ addSource: { tab: 'media', pick: null } })} className="m-auto text-caption text-text-tertiary hover:text-link">
+          + 소스 추가
+        </button>
+      ) : (
+        <ul className="flex-1 overflow-y-auto py-1">
+          {scene.sources.map((src, i) => (
+            <li
+              key={src.id}
+              draggable
+              onDragStart={() => setDrag({ from: i, over: i })}
+              onDragOver={(e) => {
+                e.preventDefault();
+                if (drag) setDrag({ ...drag, over: i });
+              }}
+              onDrop={() => {
+                if (drag && drag.from !== i) reorderSource(drag.from, i > drag.from ? i + 1 : i);
+                setDrag(null);
+              }}
+              onDragEnd={() => setDrag(null)}
+              onClick={() => studioStore.set({ selectedSourceId: src.id })}
+              onDoubleClick={() => openSourceSettings(src)}
+              className={`group h-8 mx-1 pl-1 pr-1.5 rounded-[4px] flex items-center gap-2 cursor-pointer ${src.id === selected ? 'bg-brand-tint' : 'hover:bg-surface-raised/60'} ${drag && drag.over === i && drag.from !== i ? 'shadow-[inset_0_2px_0_rgb(var(--brand-bi))]' : ''}`}
+            >
+              <GripVertical size={13} className="shrink-0 text-text-tertiary opacity-0 group-hover:opacity-100" />
+              <SrcIcon kind={src.kind} size={20} />
+              <span className={`flex-1 min-w-0 truncate text-body ${src.visible ? 'text-text' : 'text-text-tertiary line-through'}`} title={sourceDesc(src)}>
+                {src.name}
+              </span>
+              {highlight?.sourceIds.includes(src.id) && <Tag tone="outline">새로</Tag>}
+              {dual && <DisplayToggle src={src} />}
+              <RowIcon label={src.locked ? '잠금 해제' : '잠그기'} on={src.locked} onClick={() => updateSource(src.id, { locked: !src.locked })}>
+                {src.locked ? <Lock size={13} /> : <LockOpen size={13} />}
+              </RowIcon>
+              <RowIcon label={src.visible ? '숨기기' : '보이기'} on={!src.visible} onClick={() => updateSource(src.id, { visible: !src.visible })}>
+                {src.visible ? <Eye size={14} /> : <EyeOff size={14} />}
+              </RowIcon>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Panel>
+  );
+}
+
+export function openSourceSettings(src: StudioSource) {
+  studioStore.set(isWidget(src.kind) ? { widgetEditor: src.kind, selectedSourceId: src.id } : { sourceEditor: src.id, selectedSourceId: src.id });
+}
+
+function RowIcon({ label, on, onClick, children }: { label: string; on?: boolean; onClick: () => void; children: ReactNode }) {
+  return (
+    <button
+      aria-label={label}
+      title={label}
+      aria-pressed={on}
+      onClick={(e) => {
+        e.stopPropagation();
+        onClick();
+      }}
+      className={`w-6 h-6 shrink-0 rounded-tag flex items-center justify-center hover:bg-surface-sunken ${on ? 'text-text' : 'text-text-tertiary opacity-0 group-hover:opacity-100 focus:opacity-100'}`}
+    >
+      {children}
+    </button>
+  );
+}
+
+/** 가로/세로 모드: 이 소스가 보일 화면 (가로 아이콘, 세로 아이콘) */
+function DisplayToggle({ src }: { src: StudioSource }) {
+  const d = src.display ?? 'both';
+  const flip = (which: 'horizontal' | 'vertical') => {
+    const on = { horizontal: d !== 'vertical', vertical: d !== 'horizontal' };
+    on[which] = !on[which];
+    if (!on.horizontal && !on.vertical) return;
+    const next: DisplayTarget = on.horizontal && on.vertical ? 'both' : on.horizontal ? 'horizontal' : 'vertical';
+    updateSource(src.id, { display: next });
+  };
+  const cls = (on: boolean) => `w-6 h-6 shrink-0 rounded-tag flex items-center justify-center hover:bg-surface-sunken ${on ? 'text-link' : 'text-text-tertiary'}`;
+  return (
+    <span className="flex" onClick={(e) => e.stopPropagation()}>
+      <button aria-label="가로 화면에 보이기" title="가로 화면" aria-pressed={d !== 'vertical'} onClick={() => flip('horizontal')} className={cls(d !== 'vertical')}>
+        <Monitor size={13} />
+      </button>
+      <button aria-label="세로 화면에 보이기" title="세로 화면" aria-pressed={d !== 'horizontal'} onClick={() => flip('vertical')} className={cls(d !== 'horizontal')}>
+        <Smartphone size={13} />
+      </button>
+    </span>
+  );
+}
+
+// ------------------------------------------------------------------ 믹서
+
+export function MixerPanel() {
+  const mixer = useStore(studioStore, (s) => s.mixer);
+  const canAdd = useStore(studioStore, canAddChannel);
+  return (
+    <Panel
+      testId="panel-mixer"
+      title="믹서"
+      actions={
+        <HeadBtn label="오디오 소스 추가" disabled={!canAdd} onClick={addChannel}>
+          <Plus size={16} />
+        </HeadBtn>
+      }
+    >
+      <ul className="flex-1 overflow-y-auto px-3 py-1.5 space-y-2.5">
+        {mixer.map((c) => (
+          <Channel key={c.id} c={c} />
+        ))}
+      </ul>
+    </Panel>
+  );
+}
+
+/** 볼륨(0~100) → dB 표시 (0 = -inf, 100 = 0.0dB) */
+const toDb = (v: number) => (v <= 0 ? '-inf dB' : `${(20 * Math.log10(v / 100)).toFixed(1)} dB`);
+
+function Channel({ c }: { c: AudioChannel }) {
+  const level = useLevel(c);
+  return (
+    <li>
+      <div className="flex items-center justify-between text-body">
+        <span className="font-semibold text-text truncate" title={c.device}>{c.name}</span>
+        <span className="font-num text-caption text-text-secondary">{c.muted ? '음소거' : toDb(c.volume)}</span>
+      </div>
+      {/* 소리 크기 미터: 초록 → 노랑 → 빨강 칸 */}
+      <div className="mt-1 h-1.5 rounded-full bg-meter-off overflow-hidden relative" aria-hidden>
+        <div className="absolute inset-0" style={{ background: 'linear-gradient(to right, rgb(var(--meter-ok)) 0 70%, rgb(var(--warning)) 70% 88%, rgb(var(--danger)) 88% 100%)', clipPath: `inset(0 ${100 - level}% 0 0)` }} />
+      </div>
+      <div className="mt-1 flex items-center gap-2">
+        <input
+          type="range"
+          aria-label={`${c.name} 볼륨`}
+          min={0}
+          max={100}
+          value={c.volume}
+          onChange={(e) => updateChannel(c.id, { volume: Number(e.target.value) })}
+          className="slider flex-1"
+          style={{ '--fill': `${c.volume}%` } as React.CSSProperties}
+        />
+        <button aria-label={c.muted ? `${c.name} 음소거 해제` : `${c.name} 음소거`} aria-pressed={c.muted} onClick={() => updateChannel(c.id, { muted: !c.muted })} className={`w-6 h-6 rounded-tag flex items-center justify-center hover:bg-surface-raised ${c.muted ? 'text-danger' : 'text-text-secondary'}`}>
+          {c.muted ? <VolumeX size={15} /> : <Volume2 size={15} />}
+        </button>
+      </div>
+    </li>
+  );
+}
+
+/** 목업 소리 크기: 볼륨에 비례해 흔들린다 (실제 레벨은 OBS 엔진 단계에서) */
+function useLevel(c: AudioChannel) {
+  const [v, setV] = useState(0);
+  useEffect(() => {
+    if (c.muted || c.volume === 0) return setV(0);
+    const base = c.kind === 'mic' ? 0.55 : 0.45;
+    const t = setInterval(() => setV(Math.round(Math.min(100, c.volume * (base + Math.random() * 0.4)))), 120);
+    return () => clearInterval(t);
+  }, [c.muted, c.volume, c.kind]);
+  return v;
+}

@@ -1,0 +1,285 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/*
+ * 디자인 토큰 (docs/design/toona-design-tokens.md §1·§4).
+ * 값은 "R G B" 형식 — tailwind.config.js가 rgb(var(--x) / 투명도)로 감싼다.
+ * :root = 라이트, .dark = 다크(기본). 테마 전환은 변수 값만 바뀐다.
+ */
+:root {
+  --canvas: 242 244 247; /* #F2F4F7 */
+  --surface: 255 255 255; /* #FFFFFF */
+  --surface-raised: 247 248 250; /* #F7F8FA */
+  /* 라이트 조정(HANDOFF-01 후속): 표 헤더·hover가 흰 바탕과 구분되도록 #F7F8FA → #F2F4F7 */
+  --surface-sunken: 242 244 247; /* #F2F4F7 */
+  /* 위젯 제목줄 띠 (HANDOFF-01 후속, 사용자 결정 B안): 본문과 구분되도록 한 단계 다른 색 */
+  --surface-head: 230 233 238; /* #E6E9EE */
+  --brand-tint: 234 243 255; /* #EAF3FF */
+  --brand-tint-line: 201 225 255; /* #C9E1FF */
+
+  --line: 228 231 236; /* #E4E7EC */
+  --line-subtle: 238 240 243; /* #EEF0F3 */
+  /* 라이트 조정: 보조 버튼·입력칸·꺼진 토글 테두리가 흰 바탕에서 3:1 이상이 되도록 #D0D5DD → #868FA0 */
+  --line-strong: 134 143 160; /* #868FA0 */
+  --line-control: 134 143 160; /* #868FA0 */
+
+  /* [v1.2] BI 잉크 */
+  --text: 20 22 25; /* #141619 */
+  --text-body: 52 64 84; /* #344054 */
+  --text-secondary: 71 84 103; /* #475467 */
+  --text-tertiary: 102 112 133; /* #667085 */
+  --text-on-brand: 255 255 255; /* #FFFFFF */
+  --link: 0 106 245; /* #006AF5 */
+
+  /* [v1.2] BI 블루 #519CFF는 흰 글자 2.78:1이라 채움용은 같은 색상을 진하게 한 값 (흰 글자 4.79:1) */
+  --brand: 0 106 245; /* #006AF5 */
+  --brand-hover: 0 99 230; /* #0063E6 */
+  /* [v1.2] BI 블루 원색: 글자가 올라가지 않는 그래픽에만 */
+  --brand-bi: 81 156 255; /* #519CFF */
+  /* [v1.2] 라이트는 흰 바탕 대비 때문에 brand와 같은 값 */
+  --live: 0 106 245; /* #006AF5 */
+  --warning: 247 144 9; /* #F79009 */
+  /* warning 색 글자(5만 이상 금액). 라이트 #F79009는 흰 바탕 대비 2.35:1이라 글자용 진한 단계를 따로 둔다 */
+  --warning-text: 181 71 8; /* #B54708 */
+  --text-on-warning: 26 18 5; /* #1A1205 */
+  --danger: 217 45 32; /* #D92D20 */
+
+  --shadow-float: 0 12px 32px rgba(16, 24, 40, 0.14);
+  /* 모달 뒤 가림막: 라이트는 옅게 */
+  --scrim: rgba(16, 24, 40, 0.3);
+  /* 슬라이더 손잡이 그림자 = shadow-float의 1/3 세기 */
+  --shadow-knob: 0 4px 11px rgba(16, 24, 40, 0.05);
+  --slider-track: var(--line-strong);
+
+  /* 방송 스튜디오 (docs/studio/방송스튜디오-디자인-20261203-1530.md §1) */
+  --stage: 221 225 231; /* #DDE1E7 */
+  --danger-strong: 217 45 32; /* #D92D20 */
+  --danger-text: 180 35 24; /* #B42318 */
+  --danger-tint: 254 228 226; /* #FEE4E2 */
+  --danger-line: 254 205 202; /* #FECDCA */
+  --warning-tint: 255 250 235; /* #FFFAEB */
+  --warning-line: 254 223 137; /* #FEDF89 */
+  --success: 2 122 72; /* #027A48 */
+  --success-tint: 236 253 243; /* #ECFDF3 */
+  --meter-ok: 18 183 106; /* #12B76A */
+  --meter-off: 228 231 236; /* #E4E7EC */
+  color-scheme: light;
+}
+
+.dark {
+  --canvas: 14 15 18; /* #0E0F12 */
+  --surface: 23 25 30; /* #17191E */
+  --surface-raised: 31 34 40; /* #1F2228 */
+  --surface-sunken: 27 30 35; /* #1B1E23 */
+  --surface-head: 35 39 46; /* #23272E */
+  --brand-tint: 31 43 62; /* #1F2B3E */
+  --brand-tint-line: 39 62 93; /* #273E5D */
+
+  --line: 38 42 49; /* #262A31 */
+  --line-subtle: 34 37 43; /* #22252B */
+  --line-strong: 46 51 59; /* #2E333B */
+  --line-control: 53 58 67; /* #353A43 */
+
+  --text: 242 244 247; /* #F2F4F7 */
+  --text-body: 208 213 221; /* #D0D5DD */
+  --text-secondary: 163 169 180; /* #A3A9B4 */
+  --text-tertiary: 141 148 160; /* #8D94A0 */
+  --text-on-brand: 255 255 255; /* #FFFFFF */
+  /* [v1.2] BI 라이트 블루 */
+  --link: 168 205 255; /* #A8CDFF */
+
+  /* [v1.2] BI 블루 #519CFF는 흰 글자 2.78:1이라 채움용은 같은 색상을 진하게 한 값 (흰 글자 4.79:1) */
+  --brand: 0 106 245; /* #006AF5 */
+  --brand-hover: 0 99 230; /* #0063E6 */
+  /* [v1.2] BI 블루 원색: 글자가 올라가지 않는 그래픽에만 */
+  --brand-bi: 81 156 255; /* #519CFF */
+  /* [v1.2] BI 블루 */
+  --live: 81 156 255; /* #519CFF */
+  --warning: 255 181 71; /* #FFB547 */
+  --warning-text: 255 181 71; /* #FFB547 */
+  --text-on-warning: 26 18 5; /* #1A1205 */
+  --danger: 240 68 56; /* #F04438 */
+
+  --shadow-float: 0 12px 32px rgba(0, 0, 0, 0.5);
+  --scrim: rgba(0, 0, 0, 0.5);
+  --shadow-knob: 0 4px 11px rgba(0, 0, 0, 0.17);
+  --slider-track: var(--line-control);
+
+  /* 방송 스튜디오 */
+  --stage: 8 9 11; /* #08090B */
+  --danger-strong: 217 45 32; /* #D92D20 */
+  --danger-text: 255 122 112; /* #FF7A70 */
+  --danger-tint: 59 28 28; /* #3B1C1C */
+  --danger-line: 107 42 39; /* #6B2A27 */
+  --warning-tint: 46 36 20; /* #2E2414 */
+  --warning-line: 92 69 32; /* #5C4520 */
+  --success: 61 214 140; /* #3DD68C */
+  --success-tint: 22 48 31; /* #16301F */
+  --meter-ok: 61 214 140; /* #3DD68C */
+  --meter-off: 38 42 49; /* #262A31 */
+  color-scheme: dark;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  @apply bg-canvas font-sans text-body text-text;
+}
+
+/* 키보드 포커스: 2px live 바깥선 (§5 포커스) */
+:focus-visible {
+  outline: 2px solid rgb(var(--live));
+  outline-offset: 2px;
+}
+
+input,
+textarea,
+[contenteditable='true'],
+.select-text {
+  user-select: text;
+}
+
+/* 설치형: 프레임 없는 창의 타이틀바 드래그 영역 */
+.app-drag {
+  -webkit-app-region: drag;
+}
+.app-no-drag {
+  -webkit-app-region: no-drag;
+}
+/* 창 끌기 손잡이 점무늬 (상단 바 빈 영역) */
+.drag-grip {
+  background-image: radial-gradient(rgb(var(--text-tertiary)) 1px, transparent 1.4px);
+  background-size: 6px 5px;
+  background-position: center;
+  opacity: 0.7;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-thumb {
+  background: rgb(var(--line-control));
+  border-radius: 10px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+@keyframes toona-blink {
+  50% {
+    opacity: 0.35;
+  }
+}
+.blink {
+  animation: toona-blink 1s step-start infinite;
+}
+
+@keyframes toona-pop {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.pop {
+  animation: toona-pop 0.15s ease-out;
+}
+
+/* 재생 중인 후원 행 (p43): brand-tint 바탕 + 왼쪽 3px live 막대 */
+.playing-row {
+  background: rgb(var(--brand-tint));
+  box-shadow: inset 3px 0 0 rgb(var(--live));
+}
+
+/*
+ * 슬라이더 (토큰 문서 §5 [v1.1]): 브라우저 기본 모양 대신 직접 그린다.
+ * 트랙 4px(라이트 line-strong, 다크 line-control), 채운 부분 brand, 손잡이 16px 흰 원 + 1px line-strong + 약한 그림자.
+ * 채운 길이는 요소의 --fill(0~100%)로 받는다. 키보드 조작(←→, Home/End)은 input[type=range] 기본 동작 그대로.
+ */
+.slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 16px;
+  background: transparent;
+  cursor: pointer;
+}
+.slider::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 9999px;
+  background: linear-gradient(to right, rgb(var(--brand)) var(--fill, 0%), rgb(var(--slider-track)) var(--fill, 0%));
+}
+.slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -6px;
+  border-radius: 9999px;
+  background: white;
+  border: 1px solid rgb(var(--line-strong));
+  box-shadow: var(--shadow-knob);
+}
+.slider::-moz-range-track {
+  height: 4px;
+  border-radius: 9999px;
+  background: rgb(var(--slider-track));
+}
+.slider::-moz-range-progress {
+  height: 4px;
+  border-radius: 9999px;
+  background: rgb(var(--brand));
+}
+.slider::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  background: white;
+  border: 1px solid rgb(var(--line-strong));
+  box-shadow: var(--shadow-knob);
+}
+.slider:focus-visible {
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+
+
+/* 스튜디오: 자막(티커) 위젯 흐르는 글자 */
+@keyframes toona-ticker {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-100%);
+  }
+}
+.ticker {
+  display: inline-block;
+  animation: toona-ticker 12s linear infinite;
+}
+/* 스튜디오: 오른쪽 도크 열기 */
+@keyframes toona-slide-in {
+  from {
+    transform: translateX(16px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+.slide-in {
+  animation: toona-slide-in 0.18s ease-out;
+}
