@@ -1,7 +1,7 @@
 # 서버 연동 2단계 — 기존 앱에서 확인한 API 계약
 
 기존 설치형 리모컨(1.66.0)을 분석해 확인한 내용이다. `{hash}` = 로그인 세션의 알림창 해시.
-- 기본 호스트는 서버 주소(toon.at·dev.toon.at)이다. **크루 후원만 통합 API 주소**(api.toon.at, 개발은 liveapi.toon.at로 추정)를 쓰고, `Authorization: Bearer <JWT>`가 필요하다.
+- 기본 호스트는 서버 주소(toon.at·dev.toon.at)이다. **크루 후원만 통합 API 주소**(api.toon.at, 개발은 devapi.toon.at — 개발 크리에이터 페이지 요청에서 확인)를 쓰고, `Authorization: Bearer <JWT>`가 필요하다.
 - 폼 전송은 qs 방식이다.
 
 ## 대기 중인 후원
