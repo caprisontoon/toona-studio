@@ -2,7 +2,7 @@
 // 엔진 켜기 → 위젯 화면 서버 → 장면(화면 캡처·이미지·텍스트·후원 목표 위젯) → 방송 화면 캡처(PNG)
 // → 장치 목록 → 녹화 5초(MP4 확인) → 없는 서버로 송출(오류 처리 확인) → 끄기.
 // 결과(log.txt, PNG, MP4)는 TOONA_SMOKE_OUT 폴더에 남기고, 실패하면 종료 코드 1.
-import { BrowserWindow, app, nativeImage } from 'electron';
+import { BrowserWindow, app, desktopCapturer, nativeImage, screen } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { EngineClient } from '../electron/engineClient';
@@ -62,6 +62,33 @@ function waitFor(pred: (e: EngineEvent) => boolean, ms: number): Promise<EngineE
       }
     }, 100);
   });
+}
+
+/** 창이 있는 화면을 찍어 창 안쪽만 잘라 저장 (네이티브 미리보기 창까지 함께 찍힌다) */
+async function captureWindow(win: BrowserWindow, file: string): Promise<string | null> {
+  try {
+    const b = win.getContentBounds();
+    const d = screen.getDisplayMatching(b);
+    const k = d.scaleFactor;
+    const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: d.size.width * k, height: d.size.height * k } });
+    const src = sources.find((s) => s.display_id === String(d.id)) ?? sources[0];
+    if (!src) return null;
+    const crop = src.thumbnail.crop({ x: Math.round((b.x - d.bounds.x) * k), y: Math.round((b.y - d.bounds.y) * k), width: Math.round(b.width * k), height: Math.round(b.height * k) });
+    fs.writeFileSync(file, crop.toPNG());
+    return file;
+  } catch (e) {
+    log('화면 캡처 실패', String(e));
+    return null;
+  }
+}
+
+/** 빨간 점(선택 테두리 색) 세기 */
+function countRed(file: string) {
+  const img = nativeImage.createFromPath(file);
+  const bmp = img.toBitmap(); // BGRA
+  let n = 0;
+  for (let i = 0; i < bmp.length; i += 4) if (bmp[i + 2] > 180 && bmp[i + 1] < 90 && bmp[i] < 90) n++;
+  return n;
 }
 
 /** 실행 기록에서 바로 볼 수 있게 캡처를 작은 JPEG(base64)로 찍어 둔다 (아티팩트를 못 받는 환경용) */
@@ -239,6 +266,21 @@ app.whenReady().then(async () => {
   const shot = await engine.screenshot(out);
   check(!!shot && fs.existsSync(shot), `방송 화면 캡처 ${shot}`);
   dumpImage(shot, 'shot1');
+
+  // 미리보기 선택 표시: 엔진이 미리보기 창에 직접 그린 빨간 테두리·손잡이·가이드선(선택 = img)을 화면 캡처로 확인
+  {
+    const file = await captureWindow(win, path.join(out, 'preview-selection.png'));
+    const red = file ? countRed(file) : -1;
+    // 선택을 풀고 한 번 더 찍어 차이로 본다 (장면 안에 원래 빨간 것이 있어도)
+    engine.sync({ ...snap, selectedSourceId: null });
+    await sleep(1000);
+    const none = await captureWindow(win, path.join(out, 'preview-noselection.png'));
+    const red0 = none ? countRed(none) : -1;
+    engine.sync(snap);
+    log('미리보기 빨간 점 수: 선택', red, '/ 선택 없음', red0);
+    check(file !== null && red - red0 > 200, `미리보기에 엔진이 그린 선택 테두리 (빨간 점 ${red} → 선택 없음 ${red0})`);
+    dumpImage(file, 'preview-selection');
+  }
 
   // 장면 고치기: 위치 바꾸기·숨기기·순서·삭제
   engine.sync({ ...snap, scenes: [{ ...snap.scenes[0], sources: [snap.scenes[0].sources[2], { ...snap.scenes[0].sources[0], x: 0.2, y: 0.3 }, { ...snap.scenes[0].sources[1], visible: false }] }, snap.scenes[1]], programSceneId: 'second' });

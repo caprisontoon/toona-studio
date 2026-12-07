@@ -647,7 +647,8 @@ export class ObsEngine {
       if (!t && nested) {
         const input = this.scenes.get(nested)!.scene.source;
         const item = entry.scene.add(input);
-        if (this.vvideo) this.setCanvas(item, this.video);
+        // 항목을 가로 화면(캔버스)에 붙인다. 엔진은 미리보기와 같은 캔버스의 항목에만 선택 테두리를 그린다 (설치 파일 분석: OSN DrawSelectedSource)
+        this.setCanvas(item, this.video);
         item.boundsAlignment = 0;
         t = { input, item, settingsKey, type: plan.type, transformKey: '', visible: true, filters: newFilterSet(), crop: null, cropKey: '', overlay: false, volume: 1, fader: null, adv: '', ref: true };
         entry.items.set(src.id, t);
@@ -666,7 +667,8 @@ export class ObsEngine {
           }
         // 캔버스가 하나라 지정하지 않는다 (지정하려면 transform도 함께 줘야 함)
         const item = entry.scene.add(input);
-        if (this.vvideo) this.setCanvas(item, this.video);
+        // 항목을 가로 화면(캔버스)에 붙인다. 엔진은 미리보기와 같은 캔버스의 항목에만 선택 테두리를 그린다 (설치 파일 분석: OSN DrawSelectedSource)
+        this.setCanvas(item, this.video);
         item.boundsAlignment = 0;
         t = { input, item, settingsKey, type: plan.type, transformKey: '', visible: true, filters: newFilterSet(), crop: null, cropKey: '', overlay: plan.type === 'browser_source' && plan.fit === 'exact', volume: 1, fader: null, adv: '' };
         entry.items.set(src.id, t);
@@ -692,9 +694,11 @@ export class ObsEngine {
         t.visible = hv;
       }
       // (선택 표시는 화면 위 투명한 창이 그린다. OBS에도 알려 두되, 값을 읽지 않고 바뀔 때만 보낸다)
+      // 선택 여부: 엔진이 미리보기에 빨간 테두리·손잡이·가이드선을 그린다. 값을 읽지 않고 바뀔 때만 보낸다
       const sel = src.id === selected;
       if (t.sel !== sel) {
         t.item.selected = sel;
+        if (t.vitem) t.vitem.selected = sel;
         t.sel = sel;
       }
       // 장면에 건 필터는 그 장면을 쓰는 모든 곳에 걸리므로 장면 소스에는 필터를 쓰지 않는다
@@ -737,6 +741,7 @@ export class ObsEngine {
     if (!t.vitem) {
       t.vitem = entry.scene.add(t.input);
       this.setCanvas(t.vitem, this.vvideo);
+      if (t.sel) t.vitem.selected = true;
       t.vitem.boundsAlignment = 0;
       t.vKey = '';
       t.vVisible = true;
@@ -1520,6 +1525,23 @@ export class ObsEngine {
   // ---------------------------------------------------------------- 미리보기 (OBS 화면을 창 위에 겹친다)
 
   /**
+   * 미리보기 편집 표시 켜기/끄기. 스트림랩스 설치 파일(1.22.5)의 엔진·화면 코드를 분석한 결과:
+   * - setShouldDrawUI: 선택한 항목의 빨간 테두리와 손잡이 (같은 캔버스·잠기지 않음·보이는 영상 소스·선택됨일 때만)
+   * - setDrawGuideLines: 선택한 항목에서 캔버스 변까지 거리 선과 px 글자 (스트림랩스는 기본값 그대로 = 켜짐)
+   * - setDrawRotationHandle: 엔진 회전 손잡이. 스트림랩스는 쓰지 않는다 → 끄고 화면 쪽 회전 손잡이를 쓴다
+   */
+  private setDisplayUI(name: string, on: boolean) {
+    const n = this.osn.NodeObs;
+    n.OBS_content_setShouldDrawUI(name, on);
+    try {
+      n.OBS_content_setDrawGuideLines?.(name, on);
+      n.OBS_content_setDrawRotationHandle?.(name, false);
+    } catch (e) {
+      console.warn('[engine] 미리보기 가이드선 설정 실패', e);
+    }
+  }
+
+  /**
    * name: 'main'(방송 화면) | 'edit'(스튜디오 모드의 편집 장면) | 'vertical'(세로 화면) | 'proj-N'(프로젝터 창: scene이 있으면 그 장면, 없으면 방송 화면)
    */
   showDisplay(handle: Buffer, name: string, rect: DisplayRect, dark: boolean, scene?: string) {
@@ -1536,7 +1558,7 @@ export class ObsEngine {
         this.pendingVertical = null;
         n.OBS_content_createDisplay(handle, name, 0, false, this.vvideo);
         this.displays.set(name, { handle, rect, dark });
-        n.OBS_content_setShouldDrawUI(name, false);
+        this.setDisplayUI(name, true);
         n.OBS_content_setPaddingSize(name, 0);
       } else if (!this.displays.has(name)) {
         const sceneId = name === 'edit' ? this.lastSnapshot?.editSceneId : projector ? scene : undefined;
@@ -1547,8 +1569,8 @@ export class ObsEngine {
           n.OBS_content_createDisplay(handle, name, 0, false, this.video);
           this.displays.set(name, { handle, rect, dark });
         }
-        // 엔진은 선택 테두리를 그리지 않는다: 테두리·이름표는 화면 위 투명한 창(selectionOverlay.ts)이 그린다 (두 번 그려지지 않게)
-        n.OBS_content_setShouldDrawUI(name, false);
+        // 선택 테두리·손잡이·가이드선(캔버스 변까지 px)은 엔진이 그린다 (스트림랩스와 같음). 프로젝터에는 그리지 않는다
+        this.setDisplayUI(name, !projector);
         n.OBS_content_setPaddingSize(name, 0);
       }
       const d = this.displays.get(name);
