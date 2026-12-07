@@ -1,18 +1,24 @@
-// 방송 에이전트 (목업): 정해진 명령만 알아듣고, 실행 계획 카드 → 승인 → 적용 → 되돌리기 흐름을 보여 준다.
-// 바꾸는 일은 모두 계획 카드를 거친다 (점검 [고치기] 포함, 송출 설정만 모달). 방송 시작처럼 위험한 일은 빨강 카드.
-// 다음 단계에서 이 자리를 실제 AI(도구 호출)로 바꾼다. 도구 목록 = 아래 실행 함수들 + 투네이션 서버 동작.
+// 방송 도우미(AI 에이전트, 목업): 정해진 말을 알아듣고(agentBrain.ts), 계획 카드 → 승인 → 적용 → 되돌리기로 일한다.
+// - 바꾸는 일은 모두 계획 카드를 거친다 (점검 [고치기]·문제 해결 포함, 송출 설정만 설정 창). 방송 시작·종료처럼 되돌릴 수 없는 일은 빨강 카드.
+// - 한 문장에 여러 명령이면 계획 카드가 여러 장 → [모두 적용]
+// - 상황별 일: 방송 전(점검·장면 만들기·최적화), 방송 중(자리 비움·후원 감사·클립·공지·마이크), 방송 뒤(정리 카드)
+// - 먼저 알리기(agentWatch.ts): 방송 중 마이크가 오래 꺼져 있음 · 끊김 · 방송이 끝나면 정리
+// 실제 AI로 바꿀 때: detectIntent 자리를 AI가 맡고, 아래 plan* 함수들이 도구가 된다.
 import { api, dataStore } from '../state/app';
 import { desktop } from '../platform';
-import { engineProblem, engineStore, recordStats, runOptimize } from './engine';
+import { engineProblem, engineStore, recordStats, runOptimize, saveReplay, toggleReplay } from './engine';
 import { ENCODER_IDS, optimizeToSettings } from './engineSpec';
-import { diagnose, planSettings, streamChanges, type SettingChange, type SettingsPatch, type SettingsPlan } from './agentSettings';
+import { diagnose, findScene, planSettings, streamChanges, type SettingChange, type SettingsPatch, type SettingsPlan } from './agentSettings';
+import { detectIntent, similar, splitCommands, switchTarget, type Intent } from './agentBrain';
+import { troubleshoot, type HelpFix, type HelpTopic } from './agentHelp';
+import { pickTemplate, templateById, uniqueSceneName, type SceneTemplate, type TemplateId } from './sceneTemplates';
+import { buildRecap, thanksList, thanksSince } from './streamRecap';
 import { addRule, setSceneRules } from './donationScenes';
 import { goLiveCheck, planTargets } from './streamTargets';
 import { targetKeys } from './streamKey';
 import { outputsBusy } from './modes';
+import { makeFilter } from './filters';
 import {
-  activeScene,
-  addScene,
   bitrateRange,
   makeSource,
   micChannel,
@@ -26,13 +32,16 @@ import {
   sid,
   streamReady,
   studioStore,
+  updateScene,
+  type AgentCard,
   type AgentMessage,
   type PlanItem,
   type Scene,
+  type StudioSource,
   type StudioState,
 } from './store';
 
-type Snapshot = Pick<StudioState, 'scenes' | 'activeSceneId' | 'mixer' | 'stream' | 'record' | 'dualOutput' | 'globalHotkeys' | 'sceneRules'> & { pausedAlert: boolean; usage: boolean };
+type Snapshot = Pick<StudioState, 'scenes' | 'activeSceneId' | 'programSceneId' | 'mixer' | 'stream' | 'record' | 'dualOutput' | 'globalHotkeys' | 'sceneRules' | 'away'> & { pausedAlert: boolean; usage: boolean };
 /** 적용 전 상태 (되돌리기용) */
 const undoStack = new Map<string, Snapshot>();
 /** 승인 대기 중인 계획의 실행 함수: 적용 뒤 요약을 돌려준다 */
@@ -41,11 +50,13 @@ const pending = new Map<string, () => Result>();
 
 const push = (m: Omit<AgentMessage, 'id'>) => {
   const id = sid('m');
-  studioStore.set((s) => ({ agent: [...s.agent, { ...m, id }] }));
+  studioStore.set((s) => ({ agent: [...s.agent, { ...m, id }].slice(-200) }));
   return id;
 };
+const say = (text: string, card?: AgentCard) => push({ role: 'agent', text, card });
 const patchMsg = (id: string, patch: Partial<AgentMessage>) => studioStore.set((s) => ({ agent: s.agent.map((m) => (m.id === id ? { ...m, ...patch } : m)) }));
 const msg = (id: string) => studioStore.get().agent.find((x) => x.id === id);
+const isLive = (s = studioStore.get()) => s.live.state === 'live' || s.live.state === 'starting';
 
 function snapshot(id: string) {
   const s = studioStore.get();
@@ -53,22 +64,29 @@ function snapshot(id: string) {
   undoStack.set(id, {
     scenes: structuredClone(s.scenes),
     activeSceneId: s.activeSceneId,
-    mixer: s.mixer.map((c) => ({ ...c })),
+    programSceneId: s.programSceneId,
+    mixer: structuredClone(s.mixer),
     stream: { ...s.stream },
     record: { ...s.record },
     dualOutput: s.dualOutput,
     globalHotkeys: s.globalHotkeys,
     sceneRules: structuredClone(s.sceneRules),
+    away: s.away,
     pausedAlert: d.paused.alert,
     usage: d.usageMaster,
   });
 }
 
-export const EXAMPLES = ['롤 방송 장면 만들어 줘', '방송 전 점검해 줘', '1080p 60프레임으로 바꿔 줘', '자동 최적화 해 줘', '왜 끊기는지 봐 줘', '만 원 넘는 후원 오면 대기 화면으로 10초 바꿔 줘', '마이크 꺼 줘'];
-
 /** 어디서든 에이전트 부르기 ([소스] 탭 아래 입력 버튼, Ctrl+K) */
 export function focusAgent() {
   studioStore.set((s) => ({ dock: { open: true, tab: 'agent' }, agentFocus: s.agentFocus + 1 }));
+}
+
+/** 대화 지우기 (처음 인사만 남긴다) */
+export function clearAgent() {
+  pending.clear();
+  undoStack.clear();
+  studioStore.set((s) => ({ agent: s.agent.slice(0, 1) }));
 }
 
 export function runAgent(text: string) {
@@ -80,23 +98,70 @@ export function runAgent(text: string) {
   setTimeout(() => {
     studioStore.set({ agentBusy: false });
     respond(t);
-  }, 700);
+  }, 500);
+}
+
+/** 이 조각을 명령으로 알아듣는지 (여러 명령 나누기에 쓴다) */
+function known(piece: string) {
+  const i = detectIntent(piece);
+  if (!i) return false;
+  if (i.id !== 'settings') return true;
+  return !!planSettings(piece, settingsCtx()) || !!switchTarget(piece);
 }
 
 function respond(t: string) {
-  if (/(롤|리그|게임).*(장면|화면|세팅)|장면.*(만들|구성)/.test(t)) return planGameScene();
-  if (/점검|체크|확인해/.test(t)) return runChecks();
-  if (/알림.*(멈|정지|일시|꺼)/.test(t)) return planPauseAlerts(Number(/(\d+)\s*분/.exec(t)?.[1] ?? 5));
-  if (/마이크.*(꺼|음소거|뮤트)/.test(t)) return planMic(true);
-  if (/마이크.*(켜|풀)/.test(t)) return planMic(false);
-  if (/방송\s*시작/.test(t)) return planStartStream();
-  if (/최적화/.test(t)) return void agentOptimize();
-  if (/(끊김|끊겨|끊기|끊긴|버벅|렉|프레임\s*드랍|드롭)/.test(t) || /통계/.test(t)) return agentDiagnose();
-  const sp = planSettings(t, settingsCtx());
-  if (sp) return proposeSettings(sp);
-  const m = /(.+?)\s*(장면|화면)으로/.exec(t);
-  if (m) return planSwitchScene(m[1]);
-  push({ role: 'agent', text: `목업이라 아직 이 명령은 처리하지 못해요. 이런 명령을 해 보세요: ${EXAMPLES.join(' · ')}` });
+  const parts = splitCommands(t, known);
+  if (parts.length > 1) say(`${parts.length}가지를 할게요. 하나씩 계획을 보여 드릴게요.`);
+  for (const p of parts) handle(detectIntent(p), p);
+}
+
+function handle(i: Intent | null, t: string) {
+  if (!i) return;
+  switch (i.id) {
+    case 'help':
+      return say('이런 일을 할 수 있어요. 눌러서 바로 시켜 보세요.', { kind: 'help' });
+    case 'checks':
+      return runChecks();
+    case 'scene':
+      return planScene(i.text);
+    case 'away':
+      return planAway();
+    case 'back':
+      return planBack();
+    case 'thanks':
+      return showThanks();
+    case 'recap':
+      return showRecap();
+    case 'clip':
+      return clip();
+    case 'mic':
+      return planMic(i.muted);
+    case 'alerts':
+      return i.pause ? planPauseAlerts(i.minutes) : planResumeAlerts();
+    case 'notice':
+      return planNotice(i.text, i.show);
+    case 'optimize':
+      return void agentOptimize();
+    case 'diagnose':
+      return agentDiagnose();
+    case 'trouble':
+      return runTrouble(i.topic);
+    case 'start':
+      return planStartStream();
+    case 'stop':
+      return planStopStream();
+    case 'switch':
+      return planSwitchScene(i.name);
+    case 'settings': {
+      const sp = planSettings(t, settingsCtx());
+      if (sp) return proposeSettings(sp);
+      const target = switchTarget(t);
+      if (target) return planSwitchScene(target);
+      const near = similar(t);
+      if (near.length) return say('정확히 알아듣지 못했어요. 이걸 말씀하신 건가요?', { kind: 'suggest', items: near.map((c) => ({ label: c.label, say: c.say })) });
+      return say('아직 이 말은 알아듣지 못해요. 아래에서 할 수 있는 일을 골라 보세요.', { kind: 'help' });
+    }
+  }
 }
 
 // ------------------------------------------------------------------ 계획 카드
@@ -108,6 +173,7 @@ function proposePlan(text: string, plan: { title: string; items: PlanItem[]; ris
     return run();
   });
   studioStore.set({ dock: { open: true, tab: 'agent' } });
+  return id;
 }
 
 export function applyPlan(id: string) {
@@ -118,6 +184,14 @@ export function applyPlan(id: string) {
   const r = run();
   patchMsg(id, { plan: { ...m.plan, status: 'applied', summary: r.summary, sub: r.sub } });
   r.after?.();
+}
+
+/** 승인 대기 중인 계획 (빨강 카드는 빼고: 하나씩 확인해야 한다) */
+export const pendingPlans = (s = studioStore.get()) => s.agent.filter((m) => m.plan?.status === 'pending' && m.plan.risk !== 'confirm' && pending.has(m.id)).map((m) => m.id);
+
+/** [모두 적용] */
+export function applyAll() {
+  for (const id of pendingPlans()) applyPlan(id);
 }
 
 export function cancelPlan(id: string) {
@@ -133,7 +207,7 @@ export function undo(id: string) {
   if (!snap) return;
   undoStack.delete(id);
   const { pausedAlert, usage, ...rest } = snap;
-  studioStore.set({ ...rest, programSceneId: rest.activeSceneId, selectedSourceId: null });
+  studioStore.set({ ...rest, selectedSourceId: null });
   setHighlight(null);
   const d = dataStore.get();
   if (d.paused.alert !== pausedAlert) api.togglePause('alert');
@@ -143,57 +217,262 @@ export function undo(id: string) {
   else patchMsg(id, { undoable: false });
 }
 
-// ------------------------------------------------------------------ 명령
+/** 방송에 나가는 장면 바꾸기 (스튜디오 모드면 프로그램도) */
+function goScene(id: string) {
+  selectScene(id);
+  if (studioStore.get().studioMode) setProgramScene(id);
+}
 
-function planGameScene() {
+// ------------------------------------------------------------------ 장면 만들기 (sceneTemplates.ts)
+
+function planScene(text: string) {
+  const tpl = pickTemplate(text);
+  if (!tpl) return say('어떤 방송인가요? 고르면 그에 맞게 장면을 만들어 드릴게요. 「롤 방송 장면 만들어 줘」처럼 게임 이름을 말하면 그 게임 화면을 피해서 배치해요.', { kind: 'templates', text });
+  planTemplate(tpl);
+}
+
+/** 장면 고르기 카드에서 고른 것 */
+export function pickSceneTemplate(id: TemplateId, text = '') {
+  planTemplate(templateById(id, text));
+}
+
+function sourcesOf(tpl: SceneTemplate): StudioSource[] {
+  return tpl.sources.map((x) => {
+    const src = makeSource(x.kind, x.rect);
+    if (x.name) src.name = x.name;
+    if (x.locked) src.locked = true;
+    if (x.text !== undefined) src.options = { ...src.options, text: x.text };
+    if (x.color) src.options = { ...src.options, color: x.color };
+    return src;
+  });
+}
+
+function addTemplateScene(tpl: SceneTemplate): Scene {
+  const name = uniqueSceneName(tpl.name, studioStore.get().scenes.map((x) => x.name));
+  const scene: Scene = { id: sid('scene'), name, sources: sourcesOf(tpl) };
+  studioStore.set((s) => ({ scenes: [...s.scenes, scene] }));
+  return scene;
+}
+
+function planTemplate(tpl: SceneTemplate) {
+  const name = uniqueSceneName(tpl.name, studioStore.get().scenes.map((x) => x.name));
+  const live = isLive();
   proposePlan(
-    `롤 방송용 장면을 이렇게 만들까요? 지금 장면(${activeScene().name})은 그대로 두고 새 장면을 추가해요.`,
-    {
-      title: '새 장면 「롤 게임」',
-      sceneName: '롤 게임',
-      items: [
-        { icon: 'game', name: '게임 캡처', desc: '화면 전체 · League of Legends', op: '추가' },
-        { icon: 'webcam', name: '웹캠', desc: '오른쪽 아래 · 미니맵을 가리지 않게', op: '추가' },
-        { icon: 'toonAlert', name: '통합 알림창', desc: '위쪽 가운데', op: '추가' },
-        { icon: 'toonChat', name: '채팅', desc: '왼쪽 · 투명 배경', op: '추가' },
-        { icon: 'toonGoal', name: '후원 목표', desc: '왼쪽 위', op: '추가' },
-        { icon: 'display', name: '위젯 3개 60fps로 표시', desc: '부드러운 알림 애니메이션', op: '추가' },
-      ],
-    },
+    `「${name}」 장면을 이렇게 만들까요? 지금 장면은 그대로 두고 새 장면을 추가해요.${live ? ' 방송 중이라 만든 장면으로 바로 바꾸지는 않아요.' : ''}`,
+    { title: `새 장면 「${name}」`, sceneName: name, items: tpl.sources.map((x) => ({ icon: x.kind, name: x.name ?? kindName(x.kind), desc: x.desc, op: '추가' as const })) },
     () => {
-      const scene: Scene = addScene('롤 게임');
-      const sources = [
-        makeSource('toonAlert', { x: 0.31, y: 0.06, w: 0.38, h: 0.3 }),
-        makeSource('toonGoal', { x: 0.015, y: 0.03, w: 0.25, h: 0.1 }),
-        makeSource('toonChat', { x: 0.015, y: 0.3, w: 0.24, h: 0.52 }),
-        makeSource('webcam', { x: 0.77, y: 0.73, w: 0.2, h: 0.22 }),
-        makeSource('game'),
-      ];
-      sources[4].locked = true;
-      studioStore.set((s) => ({ scenes: s.scenes.map((x) => (x.id === scene.id ? { ...x, sources } : x)) }));
-      setHighlight({ sceneId: scene.id, sourceIds: sources.map((x) => x.id), newScene: true });
+      const scene = addTemplateScene(tpl);
+      if (!live) selectScene(scene.id);
+      setHighlight({ sceneId: scene.id, sourceIds: scene.sources.map((x) => x.id), newScene: true });
       return {
-        summary: '적용됨 · 새 장면 「롤 게임」',
-        sub: `소스 ${sources.length}개 추가 · 방금`,
-        after: () => push({ role: 'agent', text: '「롤 게임」으로 바꿨어요. 미리보기에 점선으로 표시한 게 새로 넣은 소스예요.' }),
+        summary: `적용됨 · 새 장면 「${scene.name}」`,
+        sub: `소스 ${scene.sources.length}개 추가 · 방금`,
+        after: () => say(live ? `「${scene.name}」 장면을 만들어 두었어요. 장면 목록에서 눌러 바꿀 수 있어요.` : `「${scene.name}」으로 바꿨어요. 미리보기에 점선으로 표시한 게 새로 넣은 소스예요. 위치는 끌어서 바꾸면 돼요.`),
       };
     },
   );
 }
 
-function planStartStream() {
-  if (!streamReady()) {
-    push({ role: 'agent', text: '유튜브 송출 설정(스트림 키)이 아직 없어요. [설정 > 송출]에서 먼저 설정해 주세요.' });
-    return;
+const kindName = (k: StudioSource['kind']) => makeSource(k).name;
+
+// ------------------------------------------------------------------ 자리 비움
+
+/** 자리 비움 장면 (있으면 그것, 없으면 null) */
+function awayScene(s = studioStore.get()) {
+  return s.scenes.find((x) => /(자리\s*비|잠시|휴식|brb)/i.test(x.name)) ?? null;
+}
+
+function planAway() {
+  const s = studioStore.get();
+  if (s.away) return say('이미 자리 비움 중이에요. 돌아오면 「돌아왔어」라고 말하거나 위의 [돌아왔어요]를 눌러 주세요.');
+  const scene = awayScene(s);
+  const mic = micChannel(s);
+  const pauseAlerts = s.agentPrefs.awayPauseAlerts && !dataStore.get().paused.alert;
+  const items: PlanItem[] = [
+    { icon: 'scene', name: scene ? `「${scene.name}」 장면으로` : '「잠시 자리 비움」 장면 만들어서 바꾸기', desc: '시청자에게 곧 돌아온다고 보여 줘요', op: scene ? '변경' : '추가' },
+  ];
+  if (!mic.muted) items.push({ icon: 'mic', name: '마이크 끄기', desc: '자리 비운 동안 집 안 소리가 나가지 않게', op: '변경' });
+  if (pauseAlerts) items.push({ icon: 'bell', name: '알림 잠시 멈춤', desc: '후원은 쌓였다가 돌아오면 차례로 나와요', op: '변경' });
+  proposePlan('잠깐 자리 비울 준비를 할까요? 돌아오면 「돌아왔어」라고 말하면 원래대로 되돌려요.', { title: '자리 비움', items }, () => {
+    const now = studioStore.get();
+    const target = awayScene(now) ?? addTemplateScene(templateById('away'));
+    const prevScene = now.studioMode ? now.programSceneId : now.activeSceneId;
+    const micMuted = micChannel(now).muted;
+    const alertsPaused = dataStore.get().paused.alert;
+    goScene(target.id);
+    if (!micMuted) studioStore.set((st) => ({ mixer: st.mixer.map((c) => (c.kind === 'mic' ? { ...c, muted: true } : c)) }));
+    if (pauseAlerts && !alertsPaused) api.togglePause('alert');
+    studioStore.set({ away: { since: Date.now(), sceneId: prevScene, awaySceneId: target.id, micMuted, alertsPaused } });
+    return { summary: '적용됨 · 자리 비움', sub: `「${target.name}」 장면 · 방금` };
+  });
+}
+
+/** 돌아오기: 계획 카드 없이 바로 (자리 비움을 되돌리는 일이라). 맨 위 [돌아왔어요]·단축키도 이것 */
+export function comeBack() {
+  const s = studioStore.get();
+  const a = s.away;
+  if (!a) return false;
+  if (s.scenes.some((x) => x.id === a.sceneId)) goScene(a.sceneId);
+  if (!a.micMuted) studioStore.set((st) => ({ mixer: st.mixer.map((c) => (c.kind === 'mic' ? { ...c, muted: false } : c)) }));
+  if (!a.alertsPaused && dataStore.get().paused.alert) api.togglePause('alert');
+  studioStore.set({ away: null });
+  const mins = Math.round((Date.now() - a.since) / 60_000);
+  const back = s.scenes.find((x) => x.id === a.sceneId)?.name;
+  say(`다시 오셨네요! ${mins >= 1 ? `${mins}분 동안 자리를 비웠어요.` : '잠깐 자리를 비웠어요.'}${back ? ` 「${back}」 장면으로 돌아왔어요.` : ''}${!a.micMuted ? ' 마이크도 켰어요.' : ''}`);
+  const n = unthanked().length;
+  if (n) say(`자리 비운 사이를 포함해 아직 감사 인사를 못 한 후원이 ${n}개 있어요.`, { kind: 'thanks' });
+  return true;
+}
+
+function planBack() {
+  if (!comeBack()) say('지금은 자리 비움 중이 아니에요.');
+}
+
+/** 단축키: 자리 비움 ↔ 돌아오기 (계획 카드 없이 바로) */
+export function toggleAway() {
+  if (comeBack()) return;
+  planAway();
+  const id = pendingPlans().at(-1);
+  if (id) applyPlan(id);
+}
+
+// ------------------------------------------------------------------ 후원 감사 · 방송 정리 (streamRecap.ts)
+
+const liveSince = (s = studioStore.get()) => (s.live.state === 'live' ? s.live.since : s.lastLive && s.lastLive.until === null ? s.lastLive.since : null);
+
+/** 감사 인사를 아직 안 한 후원 */
+export function unthanked(s = studioStore.get(), d = dataStore.get()) {
+  return thanksList(d.donations, thanksSince(liveSince(s) ?? (s.lastLive?.since ?? null), Date.now()), new Set(s.agentThanked));
+}
+
+export function markThanked(ids: string[]) {
+  studioStore.set((s) => ({ agentThanked: [...new Set([...s.agentThanked, ...ids])] }));
+}
+
+function showThanks() {
+  const n = unthanked().length;
+  if (!n) return say(isLive() ? '이번 방송에 들어온 후원은 모두 감사 인사를 했어요. 새 후원이 오면 여기에 쌓여요.' : '최근 3시간 동안 감사 인사를 안 한 후원이 없어요.');
+  say(`감사 인사를 아직 안 한 후원이 ${n}개 있어요. 먼저 온 순서예요. 인사한 뒤 ✓를 눌러 지워 주세요.`, { kind: 'thanks' });
+}
+
+/** 방송 정리 (방송 중이면 지금까지) */
+export function showRecap(auto = false) {
+  const s = studioStore.get();
+  const since = liveSince(s) ?? s.lastLive?.since;
+  if (!since) return say('아직 정리할 방송이 없어요. 방송을 마치면 시간·후원·감사할 사람을 정리해 드려요.');
+  const until = s.live.state === 'live' ? Date.now() : (s.lastLive?.until ?? Date.now());
+  const d = engineStore.get().detail;
+  const recap = buildRecap({ since, until, donations: dataStore.get().donations, thanked: new Set(s.agentThanked), stats: d ? { total: d.total, dropped: d.dropped } : null });
+  say(auto ? '방송 수고하셨어요! 오늘 방송을 정리했어요.' : s.live.state === 'live' ? '지금까지 방송을 정리했어요.' : '오늘 방송을 정리했어요.', { kind: 'recap', recap });
+}
+
+// ------------------------------------------------------------------ 클립 · 공지
+
+function clip() {
+  const s = studioStore.get();
+  if (s.replay === 'live') {
+    saveReplay();
+    return say(`방금 ${s.record.replaySeconds}초를 파일로 저장했어요. 단축키 Ctrl+Shift+S로도 저장할 수 있어요.`);
   }
-  if (studioStore.get().live.state !== 'off') return push({ role: 'agent', text: '이미 방송 중이에요.' });
+  if (!desktop?.engine) return say('방금 장면 저장(리플레이 버퍼)은 설치형 프로그램에서 쓸 수 있어요. 켜 두면 방금 지나간 장면을 언제든 파일로 남길 수 있어요.');
   proposePlan(
-    '방송을 시작할까요? 시작하면 바로 시청자에게 보여서 확인을 받아요.',
+    `방금 장면을 저장하려면 리플레이 버퍼를 먼저 켜야 해요. 켜면 지금부터 ${s.record.replaySeconds}초씩 기억해 두었다가, 「방금 장면 저장해 줘」라고 하면 파일로 남겨요.`,
+    { title: '리플레이 버퍼 켜기', items: [{ icon: 'gauge', name: '리플레이 버퍼', desc: `최근 ${s.record.replaySeconds}초 기억 · 저장 단축키 Ctrl+Shift+S`, op: '변경' }] },
+    () => {
+      toggleReplay();
+      return { summary: '적용됨 · 리플레이 버퍼 켬', sub: '다음부터 「방금 장면 저장해 줘」' };
+    },
+  );
+}
+
+/** 공지 텍스트 소스 (방송 장면 → 다른 장면 순서로 이름에 '공지'가 든 텍스트) */
+function noticeSource(s = studioStore.get()) {
+  const prog = programScene(s);
+  const isNotice = (x: StudioSource) => x.kind === 'text' && /공지|안내/.test(x.name);
+  const here = prog.sources.find(isNotice);
+  return here ? { scene: prog, src: here } : null;
+}
+
+function planNotice(text: string | null, show: boolean | null) {
+  const s = studioStore.get();
+  const hit = noticeSource(s);
+  const prog = programScene(s);
+  if (!text && show === null) {
+    const now = hit ? String(hit.src.options?.text ?? '') : '';
+    return say(hit ? `지금 공지: 「${now}」 (${hit.src.visible ? '보이는 중' : '숨김'}). 바꾸려면 공지 "새 문구"로 바꿔 줘 처럼 말해 주세요.` : `「${prog.name}」 장면에 공지가 없어요. 공지 "오늘은 10시까지 방송해요" 띄워 줘 처럼 말하면 만들어 드려요.`);
+  }
+  if (!hit && !text) return say(`「${prog.name}」 장면에 공지가 없어요. 띄울 문구를 따옴표로 같이 말해 주세요.`);
+  const visible = show ?? true;
+  const items: PlanItem[] = [];
+  if (!hit) items.push({ icon: 'text', name: '방송 공지 텍스트', desc: `「${prog.name}」 아래쪽 · ${text}`, op: '추가' });
+  else {
+    if (text && text !== hit.src.options?.text) items.push({ icon: 'text', name: hit.src.name, desc: `「${hit.src.options?.text ?? ''}」 → 「${text}」`, op: '변경' });
+    if (visible !== hit.src.visible) items.push({ icon: 'text', name: hit.src.name, desc: visible ? '보이기' : '숨기기', op: '변경' });
+  }
+  if (!items.length) return say('공지가 이미 그대로예요.');
+  proposePlan(`${isLive() ? '방송 화면의 ' : ''}공지를 이렇게 바꿀까요?`, { title: visible ? '공지 바꾸기' : '공지 숨기기', items }, () => {
+    if (!hit) {
+      const src = makeSource('text', { x: 0.03, y: 0.88, w: 0.5, h: 0.07 });
+      src.name = '방송 공지 텍스트';
+      src.options = { ...src.options, text: text!, fontSize: 36 };
+      updateScene(prog.id, (sc) => ({ ...sc, sources: [src, ...sc.sources] }));
+      setHighlight({ sceneId: prog.id, sourceIds: [src.id], newScene: false });
+    } else
+      updateScene(hit.scene.id, (sc) => ({ ...sc, sources: sc.sources.map((x) => (x.id === hit.src.id ? { ...x, visible, options: text ? { ...x.options, text } : x.options } : x)) }));
+    return { summary: `적용됨 · ${visible ? '공지 바꿈' : '공지 숨김'}`, sub: text ?? undefined };
+  });
+}
+
+// ------------------------------------------------------------------ 문제 해결 (agentHelp.ts)
+
+function helpCtx(s = studioStore.get()) {
+  const d = dataStore.get();
+  return { mixer: s.mixer, scene: programScene(s), live: isLive(s), alertsPaused: d.paused.alert, usageMaster: d.usageMaster, loggedIn: d.session.phase === 'ready' };
+}
+
+function applyHelpFix(fix: HelpFix, sceneId: string) {
+  if (fix.mixer) {
+    const filters = new Map((fix.filters ?? []).map((f) => [f.channelId, f.types]));
+    studioStore.set((st) => ({ mixer: st.mixer.map((c) => ({ ...c, ...fix.mixer?.[c.id] })) }));
+    if (filters.size) studioStore.set((st) => ({ mixer: st.mixer.map((c) => (filters.has(c.id) ? { ...c, filters: [...(c.filters ?? []), ...filters.get(c.id)!.map((t) => makeFilter(t))] } : c)) }));
+  } else if (fix.filters) {
+    const filters = new Map(fix.filters.map((f) => [f.channelId, f.types]));
+    studioStore.set((st) => ({ mixer: st.mixer.map((c) => (filters.has(c.id) ? { ...c, filters: [...(c.filters ?? []), ...filters.get(c.id)!.map((t) => makeFilter(t))] } : c)) }));
+  }
+  const added: StudioSource[] = (fix.add ?? []).map((k) => makeSource(k));
+  if (fix.sources || added.length)
+    updateScene(sceneId, (sc) => ({ ...sc, sources: [...added, ...sc.sources.map((x) => (fix.sources?.[x.id] ? { ...x, ...fix.sources[x.id] } : x))] }));
+  if (added.length || fix.sources) setHighlight({ sceneId, sourceIds: [...added.map((x) => x.id), ...Object.keys(fix.sources ?? {})], newScene: false });
+  if (fix.resumeAlerts && dataStore.get().paused.alert) api.togglePause('alert');
+  if (fix.usageOn && !dataStore.get().usageMaster) api.setUsageMaster(true);
+}
+
+export function runTrouble(topic: HelpTopic) {
+  const s = studioStore.get();
+  const r = troubleshoot(topic, helpCtx(s));
+  const bad = r.findings.filter((f) => !f.ok).length;
+  say(bad ? `「${r.title}」 — 살펴보니 ${bad}가지가 걸려요.` : `「${r.title}」 — 설정은 모두 정상이에요. 아래 해 볼 일을 확인해 주세요.`, { kind: 'trouble', result: r });
+  if (!r.fix) return;
+  const sceneId = programScene(s).id;
+  proposePlan('찾은 것을 한 번에 고칠까요?', { title: `${r.title} 고치기`, items: r.fix.items }, () => {
+    applyHelpFix(r.fix!, sceneId);
+    return { summary: `적용됨 · ${r.title} 고치기`, sub: `${r.fix!.items.length}가지 · 방금`, after: () => say('고쳤어요. 그래도 그대로면 위의 해 볼 일을 확인하고, 같은 말을 한 번 더 해 주세요.') };
+  });
+}
+
+// ------------------------------------------------------------------ 마이크 · 알림 · 장면 · 방송
+
+function planStartStream() {
+  if (!streamReady()) return say('송출 설정(스트림 키)이 아직 없어요. [설정 › 송출]에서 먼저 넣어 주세요.');
+  if (studioStore.get().live.state !== 'off') return say('이미 방송 중이에요.');
+  const bad = checkList().filter((c) => !c.ok);
+  proposePlan(
+    `방송을 시작할까요? 시작하면 바로 시청자에게 보여서 확인을 받아요.${bad.length ? ` 점검에서 ${bad.length}가지가 걸려요: ${bad.map((c) => c.label).join(', ')}.` : ''}`,
     {
       title: '방송 시작',
       risk: 'confirm',
       items: [
-        { icon: 'stream', name: `「${programScene().name}」 장면으로 YouTube에 송출을 시작해요`, op: '변경' },
+        { icon: 'stream', name: `「${programScene().name}」 장면으로 송출을 시작해요`, op: '변경' },
         { icon: 'stream', name: '시작하면 시청자에게 바로 보여요', op: '변경' },
       ],
     },
@@ -204,17 +483,30 @@ function planStartStream() {
   );
 }
 
-function planPauseAlerts(minutes: number) {
-  if (dataStore.get().paused.alert) return push({ role: 'agent', text: '알림은 이미 일시 정지 상태예요.' });
+function planStopStream() {
+  if (studioStore.get().live.state !== 'live') return say('지금은 방송 중이 아니에요.');
+  const n = unthanked().length;
   proposePlan(
-    `알림을 ${minutes}분 동안 멈출까요? ${minutes}분 뒤 자동으로 다시 켜요.`,
+    `방송을 끝낼까요?${n ? ` 아직 감사 인사를 못 한 후원이 ${n}개 있어요.` : ''} 끝나면 오늘 방송을 정리해 드려요.`,
+    { title: '방송 종료', risk: 'confirm', items: [{ icon: 'stream', name: '송출을 멈추고 방송을 끝내요', op: '변경' }] },
+    () => {
+      stopStream();
+      return { summary: '실행됨 · 방송을 끝냈어요' };
+    },
+  );
+}
+
+function planPauseAlerts(minutes: number) {
+  if (dataStore.get().paused.alert) return say('알림은 이미 일시 정지 상태예요.');
+  proposePlan(
+    `알림을 ${minutes}분 동안 멈출까요? 그동안 온 후원은 쌓였다가 다시 켜면 차례로 나와요.`,
     { title: `알림 ${minutes}분 일시 정지`, items: [{ icon: 'bell', name: '후원 알림 일시 정지', desc: `${minutes}분 뒤 자동으로 다시 켜요`, op: '변경' }] },
     () => {
       api.togglePause('alert');
       setTimeout(() => {
-        if (dataStore.get().paused.alert) {
+        if (dataStore.get().paused.alert && !studioStore.get().away) {
           api.togglePause('alert');
-          push({ role: 'agent', text: '알림 일시 정지가 끝나 다시 켰어요.' });
+          say('알림 일시 정지가 끝나 다시 켰어요.');
         }
       }, minutes * 60_000);
       return { summary: `적용됨 · 알림 ${minutes}분 일시 정지`, sub: '방금' };
@@ -222,11 +514,19 @@ function planPauseAlerts(minutes: number) {
   );
 }
 
+function planResumeAlerts() {
+  if (!dataStore.get().paused.alert) return say('알림은 이미 켜져 있어요.');
+  proposePlan('알림 일시 정지를 풀까요? 쌓인 후원이 차례로 나와요.', { title: '알림 다시 켜기', items: [{ icon: 'bell', name: '후원 알림 일시 정지 해제', op: '변경' }] }, () => {
+    if (dataStore.get().paused.alert) api.togglePause('alert');
+    return { summary: '적용됨 · 알림 다시 켬', sub: '방금' };
+  });
+}
+
 function planMic(muted: boolean) {
   const mic = micChannel();
-  if (mic.muted === muted) return push({ role: 'agent', text: muted ? '마이크는 이미 꺼져 있어요.' : '마이크는 이미 켜져 있어요.' });
+  if (mic.muted === muted) return say(muted ? '마이크는 이미 꺼져 있어요.' : '마이크는 이미 켜져 있어요.');
   proposePlan(
-    muted ? '마이크를 끌까요? 방송에 목소리가 나가지 않아요.' : '마이크를 켤까요?',
+    muted ? '마이크를 끌까요? 방송에 목소리가 나가지 않아요. 단축키 M으로도 끄고 켤 수 있어요.' : '마이크를 켤까요?',
     { title: muted ? '마이크 끄기' : '마이크 켜기', items: [{ icon: 'mic', name: mic.name, desc: mic.device, op: '변경' }] },
     () => {
       studioStore.set((s) => ({ mixer: s.mixer.map((c) => (c.id === mic.id ? { ...c, muted, volume: muted ? c.volume : Math.max(60, c.volume) } : c)) }));
@@ -237,19 +537,17 @@ function planMic(muted: boolean) {
 
 function planSwitchScene(name: string) {
   const scenes = studioStore.get().scenes;
-  const n = name.replace(/\s/g, '');
-  const hit = scenes.find((s) => {
-    const sn = s.name.replace(/\s/g, '');
-    return sn.includes(n) || n.includes(sn);
-  });
-  if (!hit) return push({ role: 'agent', text: `「${name}」 장면을 찾지 못했어요. 있는 장면: ${scenes.map((s) => s.name).join(', ')}` });
-  if (hit.id === studioStore.get().activeSceneId) return push({ role: 'agent', text: `지금 장면이 이미 「${hit.name}」이에요.` });
+  const found = findScene(`${name} 장면으로`, scenes) ?? findScene(name, scenes);
+  const hit = found && scenes.find((x) => x.id === found.id);
+  if (!hit) return say(`「${name}」 장면을 찾지 못했어요. 있는 장면: ${scenes.map((s) => `「${s.name}」`).join(', ')}`);
+  const s = studioStore.get();
+  const onAir = s.studioMode ? s.programSceneId : s.activeSceneId;
+  if (hit.id === onAir) return say(`지금 장면이 이미 「${hit.name}」이에요.`);
   proposePlan(
-    `「${hit.name}」 장면으로 바꿀까요?${studioStore.get().live.state === 'live' ? ' 방송 중이라 시청자 화면도 바로 바뀌어요.' : ''}`,
+    `「${hit.name}」 장면으로 바꿀까요?${isLive(s) ? ' 방송 중이라 시청자 화면도 바로 바뀌어요.' : ''}`,
     { title: `「${hit.name}」 장면으로 전환`, items: [{ icon: 'scene', name: hit.name, desc: `소스 ${hit.sources.length}개`, op: '변경' }] },
     () => {
-      selectScene(hit.id);
-      if (studioStore.get().studioMode) setProgramScene(hit.id);
+      goScene(hit.id);
       return { summary: `적용됨 · 「${hit.name}」 장면으로 전환`, sub: '방금' };
     },
   );
@@ -274,7 +572,7 @@ const changeItems = (changes: SettingChange[]): PlanItem[] => changes.map((c) =>
 /** 바꿀 설정 계획 카드. intro가 있으면 그 말로 시작 */
 function proposeSettings(p: SettingsPlan, intro?: string) {
   const notes = p.notes.join(' ');
-  if (p.changes.length === 0) return push({ role: 'agent', text: [intro, notes || '바꿀 게 없어요.'].filter(Boolean).join(' ') });
+  if (p.changes.length === 0) return say([intro, notes || '바꿀 게 없어요.'].filter(Boolean).join(' '));
   const s = studioStore.get();
   const busy = s.live.state !== 'off' || !!s.recording;
   const later = p.streamChanged && busy ? ' 방송·녹화 중이라 송출 설정은 끝난 뒤(다음 방송부터) 적용돼요.' : '';
@@ -284,7 +582,7 @@ function proposeSettings(p: SettingsPlan, intro?: string) {
     return {
       summary: `적용됨 · ${title}`,
       sub: p.changes.map((c) => `${c.label} ${c.to}`).join(' · '),
-      after: p.patch.addRule || p.patch.sceneRulesEnabled !== undefined ? () => push({ role: 'agent', text: '후원 장면 규칙은 [설정 › 후원 장면 전환]에서 보고 고칠 수 있어요.' }) : undefined,
+      after: p.patch.addRule || p.patch.sceneRulesEnabled !== undefined ? () => say('후원 장면 규칙은 [설정 › 후원 장면 전환]에서 보고 고칠 수 있어요.') : undefined,
     };
   });
 }
@@ -292,16 +590,16 @@ function proposeSettings(p: SettingsPlan, intro?: string) {
 /** 자동 최적화 대행: 엔진으로 재고 → 추천값을 계획 카드로 */
 async function agentOptimize() {
   const s = studioStore.get();
-  if (s.live.state !== 'off' || s.recording) return push({ role: 'agent', text: '방송·녹화 중에는 자동 최적화를 할 수 없어요. 끝난 뒤에 다시 말해 주세요.' });
-  push({ role: 'agent', text: '이 PC가 영상을 얼마나 빨리 압축하는지 재 볼게요. 30초~1분쯤 걸려요.' });
+  if (s.live.state !== 'off' || s.recording) return say('방송·녹화 중에는 자동 최적화를 할 수 없어요. 끝난 뒤에 다시 말해 주세요.');
+  say('이 PC가 영상을 얼마나 빨리 압축하는지 재 볼게요. 30초~1분쯤 걸려요.');
   studioStore.set({ agentBusy: true });
   const r = await runOptimize();
   studioStore.set({ agentBusy: false });
-  if (!r.ok) return push({ role: 'agent', text: `자동 최적화를 하지 못했어요: ${r.error}` });
+  if (!r.ok) return say(`자동 최적화를 하지 못했어요: ${r.error}`);
   const rec = optimizeToSettings(r);
   const sc = streamChanges(studioStore.get().stream, rec);
   const src = r.source === 'engine' ? `이 PC에서 잰 결과예요 (믿음 ${{ high: '높음', medium: '보통', low: '낮음' }[r.confidence]}).` : '측정을 못 해 인코더 종류로 추정했어요.';
-  if (!sc.patch) return push({ role: 'agent', text: `${src} 지금 설정이 추천과 같아요. 그대로 쓰시면 돼요.` });
+  if (!sc.patch) return say(`${src} 지금 설정이 추천과 같아요. 그대로 쓰시면 돼요.`);
   proposeSettings({ changes: sc.changes, patch: { stream: sc.patch }, streamChanged: true, notes: r.warnings.slice(0, 2) }, `${src} 이렇게 바꾸면 끊김 없이 방송할 수 있어요.`);
 }
 
@@ -311,34 +609,50 @@ function agentDiagnose() {
   const d = engineStore.get().detail;
   if (s.live.state !== 'live' || !d) {
     studioStore.set({ statsOpen: true });
-    return push({ role: 'agent', text: '끊김 원인은 방송 중일 때 볼 수 있어요. 통계 창을 열어 뒀어요 — 방송을 시작하면 원인별 수치가 보여요.' });
+    return say('끊김 원인은 방송 중일 때 볼 수 있어요. 통계 창을 열어 뒀어요 — 방송을 시작하면 원인별 수치가 보여요. 방송 전이라면 「자동 최적화 해 줘」로 이 PC에 맞는 설정을 먼저 찾아 두세요.');
   }
   const encoders = engineStore.get().status;
   const hw = encoders.state === 'ready' ? (['nvenc', 'qsv', 'amf'] as const).some((k) => ENCODER_IDS[k].some((id) => encoders.encoders.includes(id))) : true;
   const r = diagnose(s.stream, d, hw);
   const lines = r.causes.map((c) => `${c.name} ${c.pct.toFixed(1)}%`).join(' · ');
-  if (r.bad.length === 0) return push({ role: 'agent', text: `지금은 괜찮아요. ${lines}. 1%를 넘으면 원인과 고칠 방법을 알려 드릴게요.` });
+  if (r.bad.length === 0) return say(`지금은 괜찮아요. ${lines}. 1%를 넘으면 원인과 고칠 방법을 알려 드릴게요.`);
   const head = `가장 큰 원인은 「${r.bad[0].name}」이에요 (${lines}).`;
   const tips = r.tips.join(' ');
   const sc = streamChanges(s.stream, r.want);
-  if (!sc.patch) return push({ role: 'agent', text: `${head} ${tips}` });
+  if (!sc.patch) return say(`${head} ${tips}`);
   proposeSettings({ changes: sc.changes, patch: { stream: sc.patch }, streamChanged: true, notes: tips ? [tips] : [] }, `${head} 이렇게 바꿔 볼까요?`);
 }
 
 // ------------------------------------------------------------------ 방송 전 점검
 
+export interface CheckItem {
+  id: string;
+  label: string;
+  ok: boolean;
+  detail: string;
+  fix?: string;
+}
+
 /** 점검 항목 (지금 상태 기준). 경고 항목을 위로 정렬한다 */
-export function checkList(s = studioStore.get(), d: { paused: { alert: boolean }; usageMaster: boolean } = dataStore.get()) {
-  const scene = activeScene(s);
+export function checkList(s = studioStore.get(), d: { paused: { alert: boolean }; usageMaster: boolean; session?: { phase: string } } = dataStore.get(), problem: string | null | undefined = desktop?.engine ? engineProblem() : undefined): CheckItem[] {
+  const scene = programScene(s);
   const mic = micChannel(s);
+  const desk = s.mixer.find((c) => c.kind === 'desktop');
   const alert = scene.sources.find((x) => x.kind === 'toonAlert');
+  const visible = scene.sources.filter((x) => x.visible).length;
   const [lo, hi] = bitrateRange(s.stream);
   const brOk = s.stream.bitrate >= lo && s.stream.bitrate <= hi;
-  const checks = [
-    { id: 'stream', label: '유튜브 송출 설정', ok: streamReady(s.stream), detail: streamReady(s.stream) ? (s.stream.key.trim() ? '스트림 키 입력됨' : '저장된 스트림 키 사용') : '스트림 키가 없어요', fix: 'openStream' },
-    { id: 'alertPause', label: '알림 일시 정지', ok: !d.paused.alert, detail: d.paused.alert ? '알림이 일시 정지된 채예요' : '정상', fix: 'alertPause' },
+  const loggedIn = !d.session || d.session.phase === 'ready';
+  const checks: CheckItem[] = [
+    { id: 'login', label: '투네이션 연결', ok: loggedIn, detail: loggedIn ? '로그인돼 있어요 · 후원·채팅을 받아요' : '로그인하지 않아 후원·채팅을 받을 수 없어요 (오른쪽 위 [로그인])' },
+    { id: 'stream', label: '송출 설정', ok: streamReady(s.stream), detail: streamReady(s.stream) ? (s.stream.key.trim() ? '스트림 키 입력됨' : '저장된 스트림 키 사용') : '스트림 키가 없어요', fix: 'openStream' },
+    // 웹(개발용)에는 엔진이 없어 빼고 본다
+    ...(problem === undefined ? [] : [{ id: 'engine', label: '방송 엔진', ok: !problem, detail: problem ?? '준비됐어요' }]),
+    { id: 'scene', label: '방송 장면', ok: visible > 0, detail: visible > 0 ? `「${scene.name}」 · 보이는 소스 ${visible}개` : `「${scene.name}」에 보이는 소스가 없어 화면이 비어 보여요`, fix: 'scene' },
     { id: 'mic', label: '마이크', ok: !mic.muted && mic.volume > 20, detail: mic.muted ? '마이크가 꺼져 있어요' : mic.volume > 20 ? `볼륨 ${mic.volume}%` : `볼륨이 너무 낮아요 (${mic.volume}%)`, fix: 'mic' },
+    ...(desk ? [{ id: 'desktop', label: '데스크톱 소리 (게임·음악)', ok: !desk.muted, detail: desk.muted ? '꺼져 있어 게임 소리가 나가지 않아요' : `볼륨 ${desk.volume}%`, fix: 'desktop' }] : []),
     { id: 'alertSource', label: '통합 알림창', ok: !!alert?.visible, detail: alert ? (alert.visible ? `「${scene.name}」에 있어요` : '숨겨져 있어요') : `「${scene.name}」에 알림창이 없어요`, fix: 'alertSource' },
+    { id: 'alertPause', label: '알림 일시 정지', ok: !d.paused.alert, detail: d.paused.alert ? '알림이 일시 정지된 채예요' : '정상', fix: 'alertPause' },
     { id: 'usage', label: '후원 받기', ok: d.usageMaster, detail: d.usageMaster ? '켜져 있어요' : '후원 사용이 전체 꺼져 있어요', fix: 'usage' },
     {
       id: 'bitrate',
@@ -355,58 +669,89 @@ export function checkList(s = studioStore.get(), d: { paused: { alert: boolean }
 
 export function runChecks() {
   const checks = checkList();
-  const bad = checks.filter((c) => !c.ok).length;
-  push({ role: 'agent', text: bad ? `점검을 마쳤어요. ${checks.length}개 중 ${bad}개를 확인해 주세요.` : '점검을 마쳤어요. 모두 정상이에요.', checks });
+  const bad = checks.filter((c) => !c.ok);
+  const fixable = bad.filter((c) => c.fix && c.fix !== 'openStream').length;
+  push({
+    role: 'agent',
+    text: bad.length ? `점검을 마쳤어요. ${checks.length}개 중 ${bad.length}개를 확인해 주세요.${fixable > 1 ? ' [모두 고치기]로 한 번에 고칠 수 있어요.' : ''}` : '점검을 마쳤어요. 모두 정상이에요. 방송 준비 끝!',
+    checks,
+  });
   studioStore.set({ dock: { open: true, tab: 'agent' }, checksRun: true });
 }
 
-/** 점검 항목 [고치기]: 송출 설정만 모달, 나머지는 계획 카드를 거친다 */
-export function fixCheck(fix: string, openStream: () => void) {
+/** 점검 항목 하나 고치기: 계획에 넣을 줄 + 실행 */
+function fixAction(fix: string): { text: string; title: string; item: PlanItem; apply: () => void } | null {
   const s = studioStore.get();
-  const scene = activeScene(s);
-  const done = (summary: string): Result => ({ summary, sub: '방금', after: () => setTimeout(runChecks, 300) });
-  if (fix === 'openStream') return openStream();
-  if (fix === 'alertPause')
-    return proposePlan('알림 일시 정지를 풀까요?', { title: '알림 다시 켜기', items: [{ icon: 'bell', name: '후원 알림 일시 정지 해제', op: '변경' }] }, () => {
-      if (dataStore.get().paused.alert) api.togglePause('alert');
-      return done('적용됨 · 알림 다시 켬');
-    });
-  if (fix === 'mic') {
-    const mic = micChannel(s);
-    return proposePlan('마이크를 켜고 볼륨을 맞출까요?', { title: '마이크 켜기', items: [{ icon: 'mic', name: mic.name, desc: `음소거 해제 · 볼륨 ${Math.max(60, mic.volume)}%`, op: '변경' }] }, () => {
-      studioStore.set((st) => ({ mixer: st.mixer.map((c) => (c.id === mic.id ? { ...c, muted: false, volume: Math.max(60, c.volume) } : c)) }));
-      return done('적용됨 · 마이크 켬');
-    });
+  const scene = programScene(s);
+  if (fix === 'alertPause') return { text: '알림 일시 정지를 풀까요?', title: '알림 다시 켜기', item: { icon: 'bell', name: '후원 알림 일시 정지 해제', op: '변경' }, apply: () => dataStore.get().paused.alert && api.togglePause('alert') };
+  if (fix === 'mic' || fix === 'desktop') {
+    const ch = fix === 'mic' ? micChannel(s) : s.mixer.find((c) => c.kind === 'desktop')!;
+    const vol = Math.max(60, ch.volume);
+    return {
+      text: `${ch.name}를 켜고 볼륨을 맞출까요?`,
+      title: `${ch.name} 켜기`,
+      item: { icon: 'mic', name: ch.name, desc: `음소거 해제 · 볼륨 ${vol}%`, op: '변경' },
+      apply: () => studioStore.set((st) => ({ mixer: st.mixer.map((c) => (c.id === ch.id ? { ...c, muted: false, volume: Math.max(60, c.volume) } : c)) })),
+    };
   }
   if (fix === 'alertSource') {
     const alert = scene.sources.find((x) => x.kind === 'toonAlert');
-    return proposePlan(
-      alert ? '숨겨진 알림창을 다시 보이게 할까요?' : `「${scene.name}」에 통합 알림창을 추가할까요?`,
-      { title: alert ? '알림창 보이기' : '알림창 추가', items: [{ icon: 'toonAlert', name: '통합 알림창', desc: alert ? '보이기' : '위쪽 가운데', op: alert ? '변경' : '추가' }] },
-      () => {
+    return {
+      text: alert ? '숨겨진 알림창을 다시 보이게 할까요?' : `「${scene.name}」에 통합 알림창을 추가할까요?`,
+      title: alert ? '알림창 보이기' : '알림창 추가',
+      item: { icon: 'toonAlert', name: '통합 알림창', desc: alert ? '보이기' : `「${scene.name}」 위쪽 가운데`, op: alert ? '변경' : '추가' },
+      apply: () => {
         const src = alert ?? makeSource('toonAlert');
-        studioStore.set((st) => ({ scenes: st.scenes.map((x) => (x.id !== scene.id ? x : { ...x, sources: alert ? x.sources.map((y) => (y.id === alert.id ? { ...y, visible: true } : y)) : [src, ...x.sources] })) }));
+        updateScene(scene.id, (x) => ({ ...x, sources: alert ? x.sources.map((y) => (y.id === alert.id ? { ...y, visible: true } : y)) : [src, ...x.sources] }));
         setHighlight({ sceneId: scene.id, sourceIds: [src.id], newScene: false });
-        return done(alert ? '적용됨 · 알림창 보이기' : '적용됨 · 알림창 추가');
       },
-    );
+    };
   }
-  if (fix === 'usage')
-    return proposePlan('후원 받기를 켤까요?', { title: '후원 받기 켜기', items: [{ icon: 'heart', name: '후원 사용 전체', desc: '켜기', op: '변경' }] }, () => {
-      api.setUsageMaster(true);
-      return done('적용됨 · 후원 받기 켬');
-    });
+  if (fix === 'scene') {
+    if (scene.sources.length === 0) return null;
+    return {
+      text: '숨긴 소스를 모두 보이게 할까요?',
+      title: '장면 소스 보이기',
+      item: { icon: 'scene', name: scene.name, desc: `소스 ${scene.sources.length}개 보이기`, op: '변경' },
+      apply: () => updateScene(scene.id, (x) => ({ ...x, sources: x.sources.map((y) => ({ ...y, visible: true })) })),
+    };
+  }
+  if (fix === 'usage') return { text: '후원 받기를 켤까요?', title: '후원 받기 켜기', item: { icon: 'heart', name: '후원 사용 전체', desc: '켜기', op: '변경' }, apply: () => api.setUsageMaster(true) };
   if (fix === 'bitrate') {
     const [, hi] = bitrateRange(s.stream);
-    return planBitrate(hi, `${resLabel(s.stream)} ${s.stream.fps}fps 권장값으로 맞출까요?`, true);
+    return {
+      text: `${resLabel(s.stream)} ${s.stream.fps}fps 권장값으로 맞출까요?`,
+      title: `비트레이트 ${hi.toLocaleString()}kbps`,
+      item: { icon: 'gauge', name: '비트레이트', desc: `${s.stream.bitrate.toLocaleString()} → ${hi.toLocaleString()}kbps`, op: '변경' },
+      apply: () => studioStore.set((st) => ({ stream: { ...st.stream, bitrate: hi } })),
+    };
   }
+  return null;
 }
 
-function planBitrate(kbps: number, text: string, recheck = false) {
-  const s = studioStore.get();
-  proposePlan(text, { title: `비트레이트 ${kbps.toLocaleString()}kbps`, items: [{ icon: 'gauge', name: '비트레이트', desc: `${s.stream.bitrate.toLocaleString()} → ${kbps.toLocaleString()}kbps`, op: '변경' }] }, () => {
-    studioStore.set((st) => ({ stream: { ...st.stream, bitrate: kbps } }));
-    return { summary: `적용됨 · 비트레이트 ${kbps.toLocaleString()}kbps`, sub: '방금', after: recheck ? () => setTimeout(runChecks, 300) : undefined };
+const recheck = (summary: string): Result => ({ summary, sub: '방금', after: () => setTimeout(runChecks, 300) });
+
+/** 점검 항목 [고치기]: 송출 설정만 설정 창, 비어 있는 장면은 장면 고르기, 나머지는 계획 카드 */
+export function fixCheck(fix: string, openStream: () => void) {
+  if (fix === 'openStream') return openStream();
+  if (fix === 'scene' && programScene().sources.length === 0) return say('비어 있는 장면이에요. 어떤 방송인지 고르면 소스를 채워 드릴게요.', { kind: 'templates', text: '' });
+  const a = fixAction(fix);
+  if (!a) return;
+  proposePlan(a.text, { title: a.title, items: [a.item] }, () => {
+    a.apply();
+    return recheck(`적용됨 · ${a.title}`);
+  });
+}
+
+/** [모두 고치기]: 고칠 수 있는 것을 계획 하나로 (송출 설정은 설정 창이라 빼고 알려 준다) */
+export function fixAll(openStream: () => void) {
+  const bad = checkList().filter((c) => !c.ok && c.fix);
+  const acts = bad.map((c) => fixAction(c.fix!)).filter((x): x is NonNullable<typeof x> => !!x);
+  const needStream = bad.some((c) => c.fix === 'openStream');
+  if (!acts.length) return needStream ? openStream() : undefined;
+  proposePlan(`점검에서 걸린 ${acts.length}가지를 한 번에 고칠까요?${needStream ? ' 스트림 키는 설정 창에서 직접 넣어 주세요.' : ''}`, { title: `점검 ${acts.length}가지 고치기`, items: acts.map((a) => a.item) }, () => {
+    for (const a of acts) a.apply();
+    return recheck(`적용됨 · 점검 ${acts.length}가지 고치기`);
   });
 }
 
@@ -415,10 +760,21 @@ function planBitrate(kbps: number, text: string, recheck = false) {
 /** [계획 만들기]: 바로 바꾸지 않고 에이전트 탭에 계획 카드를 만든다 */
 export function noticeToPlan() {
   studioStore.set({ notice: null });
-  const now = studioStore.get().stream.bitrate;
-  planBitrate(Math.max(1500, Math.round((now * 0.75) / 500) * 500), '끊긴 프레임을 줄이려고 비트레이트를 낮추는 계획이에요. 화질은 조금 낮아지지만 끊김이 줄어요.');
+  const s = studioStore.get();
+  const now = s.stream.bitrate;
+  const kbps = Math.max(1500, Math.round((now * 0.75) / 500) * 500);
+  proposePlan('끊긴 프레임을 줄이려고 비트레이트를 낮추는 계획이에요. 화질은 조금 낮아지지만 끊김이 줄어요.', { title: `비트레이트 ${kbps.toLocaleString()}kbps`, items: [{ icon: 'gauge', name: '비트레이트', desc: `${now.toLocaleString()} → ${kbps.toLocaleString()}kbps`, op: '변경' }] }, () => {
+    studioStore.set((st) => ({ stream: { ...st.stream, bitrate: kbps } }));
+    return { summary: `적용됨 · 비트레이트 ${kbps.toLocaleString()}kbps`, sub: '방금' };
+  });
 }
 export const dismissNotice = () => studioStore.set({ notice: null });
+
+/** 마이크 켜기 (먼저 알리기 카드의 버튼: 계획 없이 바로) */
+export function unmuteMic() {
+  studioStore.set((st) => ({ notice: null, mixer: st.mixer.map((c) => (c.kind === 'mic' ? { ...c, muted: false, volume: Math.max(60, c.volume) } : c)) }));
+}
+
 
 // ------------------------------------------------------------------ 송출
 // 설치형: 방송 엔진(OBS)으로 실제 송출한다 (engine.ts → electron/obsEngine.ts). 상태는 엔진 알림으로 바뀐다.

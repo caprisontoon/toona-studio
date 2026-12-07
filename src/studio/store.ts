@@ -11,6 +11,8 @@ import { normalizeSceneRules, type SceneRules } from './sceneRules';
 import { normalizePanels, type PanelId } from './dock/presets';
 import type { Tiles } from './dock/types';
 import { bitrateRangeFor, nestedSceneId, normalizeRecord, sceneReaches, type MonitorMode, type RecordOptions } from './engineSpec';
+import type { HelpResult } from './agentHelp';
+import type { Recap } from './streamRecap';
 export { nestedSceneId, sceneReaches };
 
 /**
@@ -168,6 +170,44 @@ export interface AgentMessage {
   /** 방송 전 점검 결과 */
   checks?: { id: string; label: string; ok: boolean; detail: string; fix?: string }[];
   undoable?: boolean;
+  /** 그 밖의 카드: 할 수 있는 일 · 장면 고르기 · 감사 목록 · 방송 정리 · 문제 해결 · 비슷한 명령 */
+  card?: AgentCard;
+}
+
+export type AgentCard =
+  | { kind: 'help' }
+  | { kind: 'templates'; text: string }
+  | { kind: 'thanks' }
+  | { kind: 'recap'; recap: Recap }
+  | { kind: 'trouble'; result: HelpResult; planId?: string }
+  | { kind: 'suggest'; items: { label: string; say: string }[] };
+
+/** 에이전트 설정 (설정 › 일반이 아니라 에이전트 ⋯ 메뉴, 이 PC에 저장) */
+export interface AgentPrefs {
+  /** 방송 중 마이크가 1분 넘게 꺼져 있으면 알려 주기 */
+  micReminder: boolean;
+  /** 방송이 끝나면 정리 카드 */
+  recap: boolean;
+  /** 자리 비울 때 알림도 멈추기 (후원은 쌓였다가 돌아오면 나온다) */
+  awayPauseAlerts: boolean;
+}
+
+export const DEFAULT_AGENT_PREFS: AgentPrefs = { micReminder: true, recap: true, awayPauseAlerts: true };
+
+export function normalizeAgentPrefs(v: unknown): AgentPrefs {
+  const o = (v && typeof v === 'object' ? v : {}) as Partial<AgentPrefs>;
+  const b = (k: keyof AgentPrefs) => (typeof o[k] === 'boolean' ? o[k]! : DEFAULT_AGENT_PREFS[k]);
+  return { micReminder: b('micReminder'), recap: b('recap'), awayPauseAlerts: b('awayPauseAlerts') };
+}
+
+/** 자리 비움 중: 돌아올 때 되돌릴 값 */
+export interface AwayState {
+  since: number;
+  sceneId: string;
+  /** 자리 비움 장면 */
+  awaySceneId: string;
+  micMuted: boolean;
+  alertsPaused: boolean;
 }
 
 /**
@@ -212,8 +252,8 @@ export interface AgentNotice {
   id: string;
   title: string;
   text: string;
-  /** 카드 버튼: optimize = [자동 최적화], bitrate = [비트레이트 낮추기 계획] (없으면 bitrate) */
-  actions?: ('optimize' | 'bitrate')[];
+  /** 카드 버튼: optimize = [자동 최적화], bitrate = [비트레이트 낮추기 계획], mic = [마이크 켜기] (없으면 bitrate) */
+  actions?: ('optimize' | 'bitrate' | 'mic')[];
 }
 
 /** 0.4.6까지의 편집기 배치 (4칸 모양). 저장된 값을 기능 창 배치로 옮길 때만 읽는다 */
@@ -332,6 +372,12 @@ export interface StudioState {
   highlight: AgentHighlight | null;
   notice: AgentNotice | null;
   checksRun: boolean;
+  agentPrefs: AgentPrefs;
+  /** 감사 인사를 한 후원 id (이번 실행 동안) */
+  agentThanked: string[];
+  away: AwayState | null;
+  /** 지금 방송 시작 시각 · 마지막 방송 (정리 카드·상황 판단) */
+  lastLive: { since: number; until: number | null } | null;
 }
 
 let seq = 1;
@@ -484,7 +530,7 @@ waiting.sources[0].options = { ...waiting.sources[0].options, text: '잠시 후 
  * 스트림 키는 여기에 남기지 않는다 (기억하기는 메인 프로세스가 윈도우 보안 저장소로 암호화해 저장, src/studio/streamKey.ts).
  */
 const SAVE_KEY = 'toona.studio';
-type Saved = Pick<StudioState, 'scenes' | 'activeSceneId' | 'mixer' | 'stream' | 'record' | 'hotkeys' | 'globalHotkeys' | 'sceneRules' | 'panels' | 'panelsLocked' | 'widgetSettings' | 'dualOutput' | 'transition' | 'studioOptions' | 'quickTransitions' | 'collections' | 'collectionId' | 'collectionData'>;
+type Saved = Pick<StudioState, 'agentPrefs' | 'scenes' | 'activeSceneId' | 'mixer' | 'stream' | 'record' | 'hotkeys' | 'globalHotkeys' | 'sceneRules' | 'panels' | 'panelsLocked' | 'widgetSettings' | 'dualOutput' | 'transition' | 'studioOptions' | 'quickTransitions' | 'collections' | 'collectionId' | 'collectionData'>;
 function loadSaved(): Partial<Saved> & { layout?: LegacyLayout } {
   try {
     const raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(SAVE_KEY);
@@ -634,7 +680,7 @@ export const studioStore = createStore<StudioState>({
     {
       id: 'hello',
       role: 'agent',
-      text: '안녕하세요, 투네이션 방송 에이전트예요. 장면 만들기, 방송 전 점검, 송출·녹화 설정 바꾸기, 자동 최적화, 끊김 원인 찾기, 후원 오면 장면 바꾸기 규칙, 알림·소리 제어를 말로 시켜 주세요. 무엇을 바꿀지 먼저 보여 드리고, 승인해야 적용해요.',
+      text: '안녕하세요, 방송 도우미예요. 방송 준비부터 방송 중 급한 일, 문제 해결, 방송 뒤 정리까지 말로 시켜 주세요. 바꾸는 일은 먼저 보여 드리고, 승인해야 적용해요.',
     },
   ],
   agentBusy: false,
@@ -642,11 +688,15 @@ export const studioStore = createStore<StudioState>({
   highlight: null,
   notice: null,
   checksRun: false,
+  agentPrefs: normalizeAgentPrefs(saved.agentPrefs),
+  agentThanked: [],
+  away: null,
+  lastLive: null,
 });
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 let lastSaved: Saved | null = null;
-const SAVED_KEYS: (keyof Saved)[] = ['scenes', 'activeSceneId', 'mixer', 'stream', 'record', 'hotkeys', 'globalHotkeys', 'sceneRules', 'panels', 'panelsLocked', 'widgetSettings', 'dualOutput', 'transition', 'studioOptions', 'quickTransitions', 'collections', 'collectionId', 'collectionData'];
+const SAVED_KEYS: (keyof Saved)[] = ['agentPrefs', 'scenes', 'activeSceneId', 'mixer', 'stream', 'record', 'hotkeys', 'globalHotkeys', 'sceneRules', 'panels', 'panelsLocked', 'widgetSettings', 'dualOutput', 'transition', 'studioOptions', 'quickTransitions', 'collections', 'collectionId', 'collectionData'];
 studioStore.subscribe(() => {
   const s = studioStore.get();
   if (lastSaved && SAVED_KEYS.every((k) => lastSaved![k] === s[k])) return;

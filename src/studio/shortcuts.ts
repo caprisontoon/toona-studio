@@ -6,6 +6,7 @@ import { api } from '../state/app';
 import { useStore } from '../state/store';
 import { desktop } from '../platform';
 import { toggleDock } from './Dock';
+import { toggleAway } from './agent';
 import { saveReplay, toggleRecording, toggleReplay, toggleVirtualCam } from './engine';
 import { askDeleteSource } from './editor/SourceMenu';
 import { bindingMap, buildActions, canBeGlobal, comboFromEvent, toAccelerator } from './hotkeys';
@@ -48,6 +49,8 @@ export function runHotkey(id: string) {
       return;
     case 'studioMode':
       return void requestStudioMode(!s.studioMode);
+    case 'away':
+      return toggleAway();
     case 'agent':
       return toggleDock('agent');
     case 'settings':

@@ -1,9 +1,10 @@
 // 오른쪽 도크: [AI 에이전트]. 맨 오른쪽 세로 막대의 아이콘으로 열고 닫는다 (Ctrl+K = 에이전트).
 // 방송 중 에이전트가 먼저 거는 알림(끊긴 프레임 등)은 도크가 닫혀 있어도 오른쪽 아래 카드로 보인다.
-import { Gauge, Sparkles, TriangleAlert, X } from 'lucide-react';
+import { Gauge, Mic, Sparkles, TriangleAlert, X } from 'lucide-react';
 import { useStore } from '../state/store';
 import { AgentPanel } from './AgentPanel';
-import { dismissNotice, focusAgent, noticeToPlan } from './agent';
+import { dismissNotice, focusAgent, noticeToPlan, unmuteMic, unthanked } from './agent';
+import { useData } from '../lib/hooks';
 import { SBtn } from './parts';
 import { openSettings, studioStore, type DockTab } from './store';
 
@@ -27,10 +28,26 @@ export function DockRail() {
         return (
           <button key={id} aria-label={label} title={id === 'agent' ? `${label} (Ctrl+K)` : label} aria-pressed={on} onClick={() => toggleDock(id)} className={`relative w-8 h-8 rounded-control flex items-center justify-center ${on ? 'bg-brand-tint text-link' : 'text-text-secondary hover:text-text hover:bg-surface-raised'}`}>
             <Icon size={17} />
+            {id === 'agent' && <ThanksBadge />}
           </button>
         );
       })}
     </div>
+  );
+}
+
+/** 방송 중 감사 인사를 아직 안 한 후원 수 (에이전트 아이콘 위 빨간 점) */
+function ThanksBadge() {
+  const live = useStore(studioStore, (s) => s.live.state === 'live');
+  useData((d) => d.donations.length);
+  useStore(studioStore, (s) => s.agentThanked.length);
+  if (!live) return null;
+  const n = unthanked().length;
+  if (!n) return null;
+  return (
+    <span aria-label={`감사 인사할 후원 ${n}개`} className="absolute -top-1 -right-1 min-w-4 h-4 px-1 rounded-pill bg-danger-strong text-white text-[10px] font-bold leading-4 text-center font-num">
+      {n > 99 ? '99+' : n}
+    </span>
   );
 }
 
@@ -61,11 +78,16 @@ export function NoticeCard() {
   return (
     <div role="alert" className={`pop fixed bottom-16 z-popover w-[340px] rounded-card border border-warning-line bg-surface shadow-float p-3.5 ${dock.open ? 'right-[416px]' : 'right-14'}`}>
       <div className="flex items-start gap-2">
-        <TriangleAlert size={16} className="shrink-0 mt-0.5 text-warning" />
+        {notice.actions?.includes('mic') ? <Mic size={16} className="shrink-0 mt-0.5 text-warning" /> : <TriangleAlert size={16} className="shrink-0 mt-0.5 text-warning" />}
         <div className="flex-1 min-w-0">
           <div className="text-body font-bold text-text">{notice.title}</div>
           <p className="mt-1 text-caption text-text-secondary leading-relaxed">{notice.text}</p>
           <div className="mt-2.5 flex flex-wrap gap-2">
+            {notice.actions?.includes('mic') && (
+              <SBtn size="sm" variant="primary" onClick={unmuteMic}>
+                <Mic size={13} /> 마이크 켜기
+              </SBtn>
+            )}
             {(notice.actions ?? ['bitrate']).includes('optimize') && (
               <SBtn
                 size="sm"

@@ -15,6 +15,7 @@ import { SettingsWindow } from './studio/settings/SettingsWindow';
 import { AddSourceWindow, ConfirmCloseWindow, GoLiveWindow, SourceEditor } from './studio/windows';
 import { OptimizeWindow, StatsWindow } from './studio/StatsWindow';
 import { initDonationScenes } from './studio/donationScenes';
+import { initAgentWatch } from './studio/agentWatch';
 import { DockPanel, DockRail, NoticeCard } from './studio/Dock';
 import { DeleteSourceConfirm, SourceContextMenu } from './studio/editor/SourceMenu';
 import { Onboarding } from './studio/Onboarding';
@@ -58,6 +59,7 @@ export default function App() {
   useEffect(() => initEngine(), []);
   useEffect(() => initStreamKey(), []);
   useEffect(() => initDonationScenes(), []);
+  useEffect(() => initAgentWatch(), []);
 
   // 방송·녹화 중 창 닫기 확인: 메인 프로세스에 상태를 알린다
   useEffect(() => desktop?.app.setLive(liveState !== 'off' || recording), [liveState, recording]);
