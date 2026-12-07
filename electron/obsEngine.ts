@@ -1535,7 +1535,7 @@ export class ObsEngine {
   uiReport() {
     const n = this.osn.NodeObs;
     const has = (k: string) => `${k}:${typeof n[k]}`;
-    return [...['OBS_content_setOutlineColor', 'OBS_content_setDrawGuideLines', 'OBS_content_setDrawRotationHandle', 'OBS_content_setCropOutlineColor'].map(has), ...this.uiLog];
+    return [...['OBS_content_setOutlineColor', 'OBS_content_setDrawGuideLines', 'OBS_content_setDrawRotationHandle', 'OBS_content_setCropOutlineColor'].map(has), Object.keys(n).filter((k) => /Color|Theme|Guide/.test(k)).join(','), ...this.uiLog];
   }
 
   private setDisplayUI(name: string, on: boolean) {
@@ -1548,6 +1548,8 @@ export class ObsEngine {
       // 선택 테두리 색: 빨강 (화면 SEL_COLOR #ff2b2b와 같게). 기본은 OBS 초록.
       // 엔진은 다섯 번째 값을 꼭 읽고(빼면 안 됨) '0~1 × 255'로 투명도를 만든다. 0이면 불투명 (설치 파일 분석: docs/studio/설치파일-분석.md)
       n.OBS_content_setOutlineColor?.(name, 255, 43, 43, 0);
+      // 시험: 자르기 테두리 색 함수 (클라이언트에 이것만 열려 있음)
+      n.OBS_content_setCropOutlineColor?.(name, 255, 43, 43, 0);
     } catch (e) {
       this.uiLog.push(`${name} 실패 ${String(e)}`);
       console.warn('[engine] 미리보기 가이드선 설정 실패', e);
