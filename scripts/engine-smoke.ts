@@ -283,6 +283,7 @@ app.whenReady().then(async () => {
     const red0 = none ? countRed(none) : -1;
     engine.sync(snap);
     log('미리보기 빨간 점 수: 선택', red, '/ 선택 없음', red0);
+    log('미리보기 표시 설정', await engine.uiReport());
     check(file !== null && red - red0 > 200, `미리보기에 엔진이 그린 선택 테두리 (빨간 점 ${red} → 선택 없음 ${red0})`);
     dumpImage(file, 'preview-selection');
     dumpImage(none, 'preview-noselection');

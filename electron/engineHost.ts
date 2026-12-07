@@ -17,7 +17,7 @@ process.on('uncaughtException', (err) => post({ type: 'log', level: 'error', tex
 process.on('unhandledRejection', (err) => post({ type: 'log', level: 'warn', text: `처리하지 않은 Promise 오류: ${err instanceof Error ? err.message : String(err)}` }));
 
 /** 메인 프로세스가 부를 수 있는 것만 */
-const METHODS = new Set(['start', 'sync', 'setVideo', 'startStream', 'stopStream', 'startRecording', 'stopRecording', 'startReplay', 'stopReplay', 'saveReplay', 'startVirtualCam', 'stopVirtualCam', 'listDevices', 'showDisplay', 'hideDisplay', 'screenshot', 'filterReport', 'itemReport', 'audioReport', 'transitionReport', 'optimize', 'shutdown', 'getStatus']);
+const METHODS = new Set(['start', 'sync', 'setVideo', 'startStream', 'stopStream', 'startRecording', 'stopRecording', 'startReplay', 'stopReplay', 'saveReplay', 'startVirtualCam', 'stopVirtualCam', 'listDevices', 'showDisplay', 'hideDisplay', 'screenshot', 'filterReport', 'uiReport', 'itemReport', 'audioReport', 'transitionReport', 'optimize', 'shutdown', 'getStatus']);
 
 let pendingSync: unknown = null;
 function flushSync() {

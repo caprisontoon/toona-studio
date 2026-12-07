@@ -1530,16 +1530,26 @@ export class ObsEngine {
    * - setDrawGuideLines: 선택한 항목에서 캔버스 변까지 거리 선과 px 글자 (스트림랩스는 기본값 그대로 = 켜짐)
    * - setDrawRotationHandle: 엔진 회전 손잡이. 스트림랩스는 쓰지 않는다 → 끄고 화면 쪽 회전 손잡이를 쓴다
    */
+  /** 미리보기 표시 설정 결과 (엔진 시험에서 확인용) */
+  private uiLog: string[] = [];
+  uiReport() {
+    const n = this.osn.NodeObs;
+    const has = (k: string) => `${k}:${typeof n[k]}`;
+    return [...['OBS_content_setOutlineColor', 'OBS_content_setDrawGuideLines', 'OBS_content_setDrawRotationHandle', 'OBS_content_setCropOutlineColor'].map(has), ...this.uiLog];
+  }
+
   private setDisplayUI(name: string, on: boolean) {
     const n = this.osn.NodeObs;
     n.OBS_content_setShouldDrawUI(name, on);
     try {
       n.OBS_content_setDrawGuideLines?.(name, on);
       n.OBS_content_setDrawRotationHandle?.(name, false);
+      this.uiLog.push(`${name} 테두리 색`);
       // 선택 테두리 색: 빨강 (화면 SEL_COLOR #ff2b2b와 같게). 기본은 OBS 초록.
       // 엔진은 다섯 번째 값을 꼭 읽고(빼면 안 됨) '0~1 × 255'로 투명도를 만든다. 0이면 불투명 (설치 파일 분석: docs/studio/설치파일-분석.md)
       n.OBS_content_setOutlineColor?.(name, 255, 43, 43, 0);
     } catch (e) {
+      this.uiLog.push(`${name} 실패 ${String(e)}`);
       console.warn('[engine] 미리보기 가이드선 설정 실패', e);
     }
   }
