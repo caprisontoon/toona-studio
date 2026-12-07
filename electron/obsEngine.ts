@@ -1851,8 +1851,7 @@ export class ObsEngine {
         console.warn(`[engine] 끄기 실패 (${name})`, e);
       }
     };
-    // 엔진 서버에 끄는 중이라고 먼저 알린다 (스트림랩스와 같은 순서: 새 화면 만들기를 막고, 연결이 끊기면 스스로 끝난다)
-    step('끄기 시작 알림', () => this.osn.NodeObs.InitShutdownSequence?.());
+    // 참고: 스트림랩스는 먼저 InitShutdownSequence를 부르지만, 우리 순서에선 그 뒤 정리가 4초 넘게 멈춰서 부르지 않는다 (엔진 시험)
     if (this.mainState !== 'off') step('송출 멈추기', () => this.stream?.stop(true));
     if (this.extra.size) step('함께 송출 멈추기', () => this.extra.forEach((x) => x.out.stop(true)));
     if (this.recordingState !== 'off') step('녹화 멈추기', () => this.recording?.stop(true));
@@ -1888,13 +1887,7 @@ export class ObsEngine {
       this.vvideo?.destroy();
       this.video?.destroy();
     });
-    step('알림 끊기', () => {
-      const n = this.osn.NodeObs;
-      n.RemoveSourceCallback?.();
-      n.RemoveTransitionCallback?.();
-      n.RemoveVolmeterCallback?.();
-      n.OBS_service_removeCallback?.();
-    });
+    step('알림 끊기', () => this.osn.NodeObs.OBS_service_removeCallback?.());
     step('엔진 연결 끊기', () => this.safeDisconnect());
     console.info('[engine] 끄기: 끝');
   }
