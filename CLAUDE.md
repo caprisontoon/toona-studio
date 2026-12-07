@@ -36,4 +36,5 @@
 - 후원 장면 전환: 규칙 `studioStore.sceneRules`(`sceneRules.ts` 순수 함수: `matchRule` 금액 기준 큰 규칙, `nextRun`·`returnScene`), 실행 `donationScenes.ts`(새 후원 = `dataStore.donations`에 새로 생긴 1분 안 항목, 스튜디오 모드면 programSceneId만, 사용자가 장면을 바꾸면 돌아가지 않음).
 - AI 에이전트(`agent.ts`)는 아직 정해진 말만 알아듣는 목업. 바꾸는 일은 모두 계획 카드 → 승인 → 되돌리기. 설정 대행은 `agentSettings.ts`(`planSettings` 말 → `SettingsPatch`, `streamChanges`, `diagnose`), 실제 AI로 바꿀 때 이 함수들이 도구가 된다.
 - **OBS·스트림랩스 설치 파일 분석 결과는 `docs/studio/설치파일-분석.md`** (엔진 미리보기 그리기 조건, `OBS_content_*` 인자, 스트림랩스·OBS 편집 규칙, 분석 방법·`scripts/re/`). 미리보기·엔진 기능을 만들 때 먼저 본다.
+- **프리즘 라이브 스튜디오 소스 분석은 `docs/studio/프리즘라이브-분석.md`** (가로/세로·스튜디오 모드 대조, 방송 시작 검사, 끊김 경고 수치, 초보자 기능, 안정성). GPL이라 코드는 옮기지 않고 규칙·흐름만 참고한다.
 - 엔진 확인은 윈도우 CI `engine-test` 워크플로(방송 화면 PNG·녹화 MP4를 아티팩트로 남김).
