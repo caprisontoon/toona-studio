@@ -8,6 +8,9 @@ import path from 'node:path';
 import { EngineClient } from '../electron/engineClient';
 import { OverlayServer } from '../electron/overlay';
 import { StreamKeyStore } from '../electron/streamKey';
+import { cleanupScript } from '../electron/quitCleanup';
+import { encodePs } from '../electron/updateHelper';
+import { execFile, spawn } from 'node:child_process';
 import { initialData } from '../src/api/mock';
 import { DEFAULT_WIDGET_SETTINGS } from '../src/studio/store';
 import { BLACK_SCENE_ID, PROGRAM_COPY_PREFIX, type EngineEvent, type EngineSnapshot, type OverlayState } from '../src/studio/engineSpec';
@@ -535,6 +538,58 @@ app.whenReady().then(async () => {
   await engine.shutdown();
   check(Date.now() - t1 < 4000, `엔진 끄기 (${Date.now() - t1}ms)`);
   overlay.stop();
+  if (process.platform === 'win32') await checkLeftovers();
   log(failed ? '결과: 실패' : '결과: 모두 통과');
   app.exit(failed ? 1 : 0);
 });
+
+// ---------------------------------------------------------------- 끈 뒤 남는 프로세스
+
+const powershell = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+const runPs = (script: string, timeout = 60_000) =>
+  new Promise<string>((resolve) => {
+    execFile(powershell, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encodePs(script)], { windowsHide: true, timeout }, (_e, stdout) => resolve(String(stdout ?? '')));
+  });
+/** 폴더 안의 실행 파일로 도는 프로세스 이름 목록 */
+const procsIn = async (dir: string) =>
+  (await runPs(`$d = '${dir.replace(/'/g, "''").replace(/\\?$/, '\\')}'; Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($d, [StringComparison]::OrdinalIgnoreCase) } | ForEach-Object { [IO.Path]::GetFileName($_.ExecutablePath) + ':' + $_.ProcessId }`))
+    .split(/\r?\n/)
+    .map((x) => x.trim())
+    .filter(Boolean);
+
+async function checkLeftovers() {
+  // 1) 엔진을 끈 뒤 엔진 폴더의 프로세스(obs64.exe·브라우저 소스·오류 수집 등)가 10초 안에 모두 끝나야 한다
+  const osnDir = process.env.TOONA_OSN_DIR;
+  if (osnDir) {
+    let rest: string[] = [];
+    for (let i = 0; i < 20; i++) {
+      rest = await procsIn(osnDir);
+      if (!rest.length) break;
+      await sleep(500);
+    }
+    check(rest.length === 0, `엔진 끈 뒤 남은 엔진 프로세스 없음 ${rest.length ? rest.join(' ') : ''}`);
+  }
+  // 2) 끄기 정리 도우미: 설치 폴더(시험용 폴더)에 켜 둔 프로그램을 끝내고, 끄기 뒤에 켠 것은 두는지
+  const fake = path.join(out, 'fake-install');
+  fs.mkdirSync(fake, { recursive: true });
+  const ping = path.join(fake, 'ping.exe');
+  fs.copyFileSync(path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'PING.EXE'), ping);
+  const old = spawn(ping, ['-n', '120', '127.0.0.1'], { stdio: 'ignore', windowsHide: true });
+  const oldExit = new Promise<void>((r) => old.once('exit', () => r()));
+  // 이미 끝난 프로세스 번호를 "메인 프로세스"로 준다 (기다릴 것 없음)
+  const gone = spawn(powershell, ['-NoProfile', '-Command', 'exit 0'], { stdio: 'ignore', windowsHide: true });
+  await new Promise<void>((r) => gone.once('exit', () => r()));
+  await sleep(1500);
+  const t0 = Date.now();
+  const helper = runPs(cleanupScript({ pid: gone.pid ?? 1, installDir: fake, logDir: out, waitMainSec: 1, graceSec: 3 }));
+  // 도우미가 시작한 뒤에 켠 프로세스는 남아야 한다
+  await sleep(500);
+  const fresh = spawn(ping, ['-n', '30', '127.0.0.1'], { stdio: 'ignore', windowsHide: true });
+  await helper;
+  const killed = await Promise.race([oldExit.then(() => true), sleep(3000).then(() => false)]);
+  check(killed, `끄기 정리 도우미가 남은 프로세스를 끝냄 (${Date.now() - t0}ms)`);
+  check(fresh.exitCode === null, '끄기 정리 도우미는 끄기 뒤에 켠 프로세스는 두기');
+  fresh.kill();
+  const logFile = fs.readdirSync(out).find((f) => /^studio-.*\.log$/.test(f));
+  if (logFile) log('정리 도우미 기록:', fs.readFileSync(path.join(out, logFile), 'utf8').trim().replace(/\r?\n/g, ' | '));
+}

@@ -14,6 +14,9 @@ import { OverlayServer } from './overlay';
 import { StreamKeyStore } from './streamKey';
 import { LiveResumeStore } from './liveResume';
 import { appLog, initAppLog, logDir } from './appLog';
+import { cleanupScript } from './quitCleanup';
+import { encodePs } from './updateHelper';
+import { spawn } from 'node:child_process';
 import { Projectors, listMonitors, type ProjectorTarget } from './projector';
 import { SelectionOverlays, cleanPayload, type OverlayName } from './selectionOverlay';
 import type { DeviceKind, DisplayRect, EngineSnapshot, OptimizeRequest, RecordOptions, StreamStart, VideoConfig } from '../src/studio/engineSpec';
@@ -437,6 +440,20 @@ ipcMain.on('engine:showFile', (_e, file: string) => {
 
 // ---------------------------------------------------------------- 앱 수명주기
 
+/** 끌 때 남는 엔진 프로세스 정리 도우미 (설치본 윈도우만, quitCleanup.ts) */
+function startCleanupHelper() {
+  if (process.platform !== 'win32' || !app.isPackaged) return;
+  try {
+    const ps = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+    const script = cleanupScript({ pid: process.pid, installDir: path.dirname(process.execPath), logDir: logDir() });
+    const child = spawn(ps, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-EncodedCommand', encodePs(script)], { detached: true, stdio: 'ignore', windowsHide: true });
+    child.once('error', (err) => appLog('warn', '끄기 정리 도우미를 띄우지 못했어요:', err));
+    child.unref();
+  } catch (err) {
+    appLog('warn', '끄기 정리 도우미를 띄우지 못했어요:', err);
+  }
+}
+
 if (!app.requestSingleInstanceLock()) {
   appLog('info', '이미 켜져 있어서 켜져 있는 창을 앞으로 가져오고 끝냅니다');
   app.quit();
@@ -474,7 +491,18 @@ if (!app.requestSingleInstanceLock()) {
   app.on('window-all-closed', () => app.quit());
   // 끌 때 엔진 정리를 기다린다 (최대 4초, 넘으면 엔진 프로세스를 끊는다)
   let engineClosed = false;
+  let quitStarted = false;
   app.on('will-quit', (e) => {
+    if (!quitStarted) {
+      quitStarted = true;
+      appLog('info', '프로그램을 끕니다');
+      startCleanupHelper();
+      // 정리가 어디서 멈춰도 프로그램은 반드시 끝낸다 (작업 관리자에 남지 않게)
+      setTimeout(() => {
+        appLog('warn', '끄기가 10초 넘게 걸려 강제로 끝냅니다');
+        app.exit(0);
+      }, 10_000);
+    }
     overlay.stop();
     // 정상으로 끄면 방송도 끝낸 것 (다음에 이어가기를 묻지 않음)
     liveResume.clear();

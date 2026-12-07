@@ -5,6 +5,7 @@
 import { utilityProcess, type BrowserWindow, type UtilityProcess } from 'electron';
 import type { EnginePaths } from './obsEngine';
 import { appLog } from './appLog';
+import { killTree } from './quitCleanup';
 import type { DeviceKind, DeviceList, DisplayRect, EngineEvent, EngineSnapshot, EngineStatus, OptimizeRequest, OptimizeResult, OutputState, RecordOptions, StreamStart, VideoConfig } from '../src/studio/engineSpec';
 
 type Result = { ok: true } | { ok: false; error: string };
@@ -267,7 +268,8 @@ export class EngineClient {
     const timer = new Promise<'timeout'>((r) => setTimeout(() => r('timeout'), timeoutMs));
     if ((await Promise.race([exited, timer])) === 'timeout') {
       console.warn('[engine] 정리가 늦어 엔진 프로세스를 끊습니다');
-      child.kill();
+      // 엔진 프로세스만 끊으면 그 아래 OBS 엔진 서버(obs64.exe)·브라우저 소스가 남으므로 자식까지 함께 끊는다
+      await killTree(child.pid, () => child.kill());
     }
   }
 }
