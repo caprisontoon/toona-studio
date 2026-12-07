@@ -124,14 +124,6 @@ describe('selectionDraw', () => {
     expect(svg).toContain('270 px');
   });
 
-  it('엔진이 그리는 선택(native)은 회전 손잡이만', () => {
-    const svg = selectionSvg({ canvasW: 1920, canvasH: 1080, sel: { x: 0.25, y: 0.25, w: 0.5, h: 0.5, native: true } }, 960, 540);
-    expect(svg).toContain('<circle');
-    expect(svg).not.toContain('<rect');
-    expect(svg).not.toContain(' px');
-    expect(cleanDrawing({ canvasW: 1, canvasH: 1, sel: { x: 0, y: 0, w: 1, h: 1, native: true } })?.sel?.native).toBe(true);
-  });
-
   it('잠긴 소스는 손잡이 없음', () => {
     const svg = selectionSvg({ canvasW: 1920, canvasH: 1080, sel: { x: 0.25, y: 0.25, w: 0.5, h: 0.5, locked: true } }, 960, 540);
     expect(svg).not.toContain('<circle');

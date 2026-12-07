@@ -239,10 +239,6 @@ export class EngineClient {
   }
 
   /** 시험용: OBS에 실제로 걸린 필터 */
-  uiReport() {
-    return this.call<string[]>('uiReport', []).catch((e) => [`실패 ${String(e)}`]);
-  }
-
   filterReport() {
     return this.call<Record<string, [string, boolean][]>>('filterReport', []).catch(() => ({}) as Record<string, [string, boolean][]>);
   }

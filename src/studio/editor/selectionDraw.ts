@@ -19,8 +19,7 @@ export interface SelectionDrawing {
   canvasW: number;
   canvasH: number;
   hover?: DrawBox | null;
-  /** native: 엔진이 이미 테두리·손잡이·거리 선을 그린다 → 회전 손잡이만 그린다 */
-  sel?: (DrawBox & { locked?: boolean; native?: boolean }) | null;
+  sel?: (DrawBox & { locked?: boolean }) | null;
   group?: DrawBox | null;
   hints?: DrawBox[];
 }
@@ -58,10 +57,7 @@ export function selectionSvg(d: SelectionDrawing, width: number, height: number)
   if (d.hover) out += boxG(d.hover, width, height, (w, h) => rect(w, h, HOVER_COLOR, 2));
   if (d.group)
     out += boxG(d.group, width, height, (w, h) => rect(w, h, SEL_COLOR, 2, true) + `<rect x="${n(w / 2 - 4)}" y="${n(h / 2 - 4)}" width="8" height="8" fill="${SEL_COLOR}"/>`);
-  if (d.sel?.native && !d.sel.locked) {
-    // 엔진 미리보기(OBS 방식)가 빨간 테두리·손잡이 8개·거리 선을 직접 그린다. 회전 손잡이만 덧그린다
-    out += boxG(d.sel, width, height, (_w, h) => rotKnob(h));
-  } else if (d.sel) {
+  if (d.sel) {
     const s = d.sel;
     // 거리 선: 캔버스 픽셀로 계산해 칸 크기로 줄인다
     const kx = width / d.canvasW;
@@ -108,7 +104,7 @@ export function cleanDrawing(v: unknown): SelectionDrawing | null {
     canvasW: d.canvasW,
     canvasH: d.canvasH,
     hover: box(d.hover),
-    sel: sel ? { ...sel, locked: (d.sel as { locked?: unknown }).locked === true, native: (d.sel as { native?: unknown }).native === true } : null,
+    sel: sel ? { ...sel, locked: (d.sel as { locked?: unknown }).locked === true } : null,
     group: box(d.group),
     hints: Array.isArray(d.hints) ? (d.hints.slice(0, 40).map(box).filter(Boolean) as DrawBox[]) : [],
   };

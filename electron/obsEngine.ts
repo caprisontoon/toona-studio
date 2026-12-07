@@ -694,7 +694,7 @@ export class ObsEngine {
         t.visible = hv;
       }
       // (선택 표시는 화면 위 투명한 창이 그린다. OBS에도 알려 두되, 값을 읽지 않고 바뀔 때만 보낸다)
-      // 선택 여부: 엔진이 미리보기에 빨간 테두리·손잡이·가이드선을 그린다. 값을 읽지 않고 바뀔 때만 보낸다
+      // 선택 여부 (엔진 쪽 상태 맞추기). 값을 읽지 않고 바뀔 때만 보낸다
       const sel = src.id === selected;
       if (t.sel !== sel) {
         t.item.selected = sel;
@@ -1525,35 +1525,12 @@ export class ObsEngine {
   // ---------------------------------------------------------------- 미리보기 (OBS 화면을 창 위에 겹친다)
 
   /**
-   * 미리보기 편집 표시 켜기/끄기. 스트림랩스 설치 파일(1.22.5)의 엔진·화면 코드를 분석한 결과:
-   * - setShouldDrawUI: 선택한 항목의 빨간 테두리와 손잡이 (같은 캔버스·잠기지 않음·보이는 영상 소스·선택됨일 때만)
-   * - setDrawGuideLines: 선택한 항목에서 캔버스 변까지 거리 선과 px 글자 (스트림랩스는 기본값 그대로 = 켜짐)
-   * - setDrawRotationHandle: 엔진 회전 손잡이. 스트림랩스는 쓰지 않는다 → 끄고 화면 쪽 회전 손잡이를 쓴다
+   * 엔진이 미리보기에 그리는 선택 표시는 끈다. 화면 위 투명한 창(selectionOverlay.ts)이 빨간 테두리·손잡이·거리 선을 그린다.
+   * 설치 파일 분석(docs/studio/설치파일-분석.md): 엔진도 선택 테두리를 그릴 수 있지만(항목이 같은 캔버스에 붙어 있을 때),
+   * OSN 0.27.41 클라이언트는 테두리 색 함수(setOutlineColor)를 열어 두지 않아 OBS 기본 초록으로만 그려진다 → 빨강을 쓰려고 끈다.
    */
-  /** 미리보기 표시 설정 결과 (엔진 시험에서 확인용) */
-  private uiLog: string[] = [];
-  uiReport() {
-    const n = this.osn.NodeObs;
-    const has = (k: string) => `${k}:${typeof n[k]}`;
-    return [...['OBS_content_setOutlineColor', 'OBS_content_setDrawGuideLines', 'OBS_content_setDrawRotationHandle', 'OBS_content_setCropOutlineColor'].map(has), Object.keys(n).filter((k) => /Color|Theme|Guide/.test(k)).join(','), ...this.uiLog];
-  }
-
-  private setDisplayUI(name: string, on: boolean) {
-    const n = this.osn.NodeObs;
-    n.OBS_content_setShouldDrawUI(name, on);
-    try {
-      n.OBS_content_setDrawGuideLines?.(name, on);
-      n.OBS_content_setDrawRotationHandle?.(name, false);
-      this.uiLog.push(`${name} 테두리 색`);
-      // 선택 테두리 색: 빨강 (화면 SEL_COLOR #ff2b2b와 같게). 기본은 OBS 초록.
-      // 엔진은 다섯 번째 값을 꼭 읽고(빼면 안 됨) '0~1 × 255'로 투명도를 만든다. 0이면 불투명 (설치 파일 분석: docs/studio/설치파일-분석.md)
-      n.OBS_content_setOutlineColor?.(name, 255, 43, 43, 0);
-      // 시험: 자르기 테두리 색 함수 (클라이언트에 이것만 열려 있음)
-      n.OBS_content_setCropOutlineColor?.(name, 255, 43, 43, 0);
-    } catch (e) {
-      this.uiLog.push(`${name} 실패 ${String(e)}`);
-      console.warn('[engine] 미리보기 가이드선 설정 실패', e);
-    }
+  private setDisplayUI(name: string) {
+    this.osn.NodeObs.OBS_content_setShouldDrawUI(name, false);
   }
 
   /**
@@ -1573,7 +1550,7 @@ export class ObsEngine {
         this.pendingVertical = null;
         n.OBS_content_createDisplay(handle, name, 0, false, this.vvideo);
         this.displays.set(name, { handle, rect, dark });
-        this.setDisplayUI(name, true);
+        this.setDisplayUI(name);
         n.OBS_content_setPaddingSize(name, 0);
       } else if (!this.displays.has(name)) {
         const sceneId = name === 'edit' ? this.lastSnapshot?.editSceneId : projector ? scene : undefined;
@@ -1584,8 +1561,7 @@ export class ObsEngine {
           n.OBS_content_createDisplay(handle, name, 0, false, this.video);
           this.displays.set(name, { handle, rect, dark });
         }
-        // 선택 테두리·손잡이·가이드선(캔버스 변까지 px)은 엔진이 그린다 (스트림랩스와 같음). 프로젝터에는 그리지 않는다
-        this.setDisplayUI(name, !projector);
+        this.setDisplayUI(name);
         n.OBS_content_setPaddingSize(name, 0);
       }
       const d = this.displays.get(name);

@@ -434,9 +434,7 @@ function useEngineSelection(orientation: Orientation, editable: boolean, empty: 
       const el = ref.current;
       if (!el) return;
       const r = el.getBoundingClientRect();
-      // 엔진은 고른 소스(잠기지 않은 것)의 빨간 테두리·손잡이·거리 선을 직접 그린다 (스트림랩스와 같은 방식) → 이 창에는 회전 손잡이·마우스 올림·그룹만
-      const d0 = drawRef.current;
-      const d = d0?.sel && !d0.sel.locked ? { ...d0, sel: { ...d0.sel, native: true } } : d0;
+      const d = drawRef.current;
       const hidden = blocked || r.width < 4 || overlapsFloating(r);
       const payload = hidden || !hasDrawing(d) ? null : { region: { x: r.left, y: r.top, width: r.width, height: r.height }, draw: d! };
       const k = JSON.stringify(payload);

@@ -82,17 +82,11 @@ async function captureWindow(win: BrowserWindow, file: string): Promise<string |
   }
 }
 
-/** 빨간 점(선택 테두리 색) 세기. green = OBS 기본 테두리·가이드선 초록 (색이 안 바뀌었는지 보려고) */
-function countRed(file: string) {
-  const img = nativeImage.createFromPath(file);
-  const bmp = img.toBitmap(); // BGRA
+/** OBS 기본 선택 테두리 색(초록) 점 세기 */
+function countGreen(file: string) {
+  const bmp = nativeImage.createFromPath(file).toBitmap(); // BGRA
   let n = 0;
-  let green = 0;
-  for (let i = 0; i < bmp.length; i += 4) {
-    if (bmp[i + 2] > 180 && bmp[i + 1] < 90 && bmp[i] < 90) n++;
-    if (bmp[i + 1] > 150 && bmp[i + 2] < 120 && bmp[i] > 100 && bmp[i] < 200) green++;
-  }
-  log('  색 세기', path.basename(file), '빨강', n, '초록', green);
+  for (let i = 0; i < bmp.length; i += 4) if (bmp[i + 1] > 150 && bmp[i + 2] < 120 && bmp[i] > 100 && bmp[i] < 200) n++;
   return n;
 }
 
@@ -272,21 +266,18 @@ app.whenReady().then(async () => {
   check(!!shot && fs.existsSync(shot), `방송 화면 캡처 ${shot}`);
   dumpImage(shot, 'shot1');
 
-  // 미리보기 선택 표시: 엔진이 미리보기 창에 직접 그린 빨간 테두리·손잡이·가이드선(선택 = img)을 화면 캡처로 확인
+  // 미리보기 선택 표시: 엔진은 선택 테두리를 그리지 않는다 (OSN이 색을 못 바꿔 초록으로만 그림 → 화면 위 창이 빨강으로 그림).
+  // 선택 있을 때와 없을 때 화면 캡처의 초록(OBS 기본 테두리 색) 점 수가 같아야 한다
   {
     const file = await captureWindow(win, path.join(out, 'preview-selection.png'));
-    const red = file ? countRed(file) : -1;
-    // 선택을 풀고 한 번 더 찍어 차이로 본다 (장면 안에 원래 빨간 것이 있어도)
+    const g1 = file ? countGreen(file) : -1;
     engine.sync({ ...snap, selectedSourceId: null });
     await sleep(1000);
     const none = await captureWindow(win, path.join(out, 'preview-noselection.png'));
-    const red0 = none ? countRed(none) : -1;
+    const g0 = none ? countGreen(none) : -1;
     engine.sync(snap);
-    log('미리보기 빨간 점 수: 선택', red, '/ 선택 없음', red0);
-    log('미리보기 표시 설정', await engine.uiReport());
-    check(file !== null && red - red0 > 200, `미리보기에 엔진이 그린 선택 테두리 (빨간 점 ${red} → 선택 없음 ${red0})`);
+    check(file !== null && Math.abs(g1 - g0) < 200, `엔진은 선택 테두리를 그리지 않음 (초록 점 선택 ${g1} / 선택 없음 ${g0})`);
     dumpImage(file, 'preview-selection');
-    dumpImage(none, 'preview-noselection');
   }
 
   // 장면 고치기: 위치 바꾸기·숨기기·순서·삭제

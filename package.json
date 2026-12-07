@@ -2,7 +2,7 @@
   "name": "toona-studio",
   "productName": "ToonationStudio",
   "private": true,
-  "version": "0.4.5",
+  "version": "0.4.6",
   "description": "투네이션 스튜디오 — 투네이션 방송 프로그램 (장면·소스·믹서·투네이션 위젯·송출)",
   "author": "Toonation",
   "license": "GPL-2.0-or-later",
