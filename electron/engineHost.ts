@@ -19,6 +19,18 @@ process.on('unhandledRejection', (err) => post({ type: 'log', level: 'warn', tex
 /** 메인 프로세스가 부를 수 있는 것만 */
 const METHODS = new Set(['start', 'sync', 'setVideo', 'startStream', 'stopStream', 'startRecording', 'stopRecording', 'startReplay', 'stopReplay', 'saveReplay', 'startVirtualCam', 'stopVirtualCam', 'listDevices', 'showDisplay', 'hideDisplay', 'screenshot', 'filterReport', 'itemReport', 'audioReport', 'transitionReport', 'optimize', 'shutdown', 'getStatus']);
 
+let pendingSync: unknown = null;
+function flushSync() {
+  if (pendingSync === null || !engine) return;
+  const snap = pendingSync;
+  pendingSync = null;
+  try {
+    (engine as unknown as { sync(s: unknown): void }).sync(snap);
+  } catch (err) {
+    console.warn('[engine] sync 실패', err);
+  }
+}
+
 port.on('message', async (e: { data: Msg }) => {
   const m = e.data;
   if (m.type === 'init') {
@@ -26,6 +38,15 @@ port.on('message', async (e: { data: Msg }) => {
     return;
   }
   if (m.type !== 'call' || !engine || !METHODS.has(m.method)) return;
+  // 장면 맞추기는 밀려 있으면 마지막 것만 한다 (끄는 중에 쌓이면 엔진 화면이 점점 늦게 따라온다)
+  if (m.method === 'sync') {
+    const first = pendingSync === null;
+    pendingSync = m.args[0];
+    if (first) setImmediate(flushSync);
+    return;
+  }
+  // 다른 일은 앞서 온 장면 맞추기를 먼저 끝낸 뒤에 (순서 지키기)
+  flushSync();
   try {
     const args = [...m.args];
     // 창 핸들은 메시지로 오면서 Uint8Array가 된다 → OSN이 받는 Buffer로

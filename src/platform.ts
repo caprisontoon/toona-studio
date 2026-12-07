@@ -2,6 +2,7 @@
 import type { Donation } from './types';
 import type { LiveStatus } from './api/toonation';
 import type { HttpResult, LoginResult, ServerCall, ServerCommand, ServerEvent, ServerFetch, ServerInfo } from './api/toonaServer';
+import type { SelectionDrawing } from './studio/editor/selectionDraw';
 import type { DeviceKind, DeviceList, DisplayRect, EngineEvent, EngineSnapshot, EngineStatus, OptimizeRequest, OptimizeResult, OverlayState, RecordOptions, StreamStart, VideoConfig } from './studio/engineSpec';
 
 export type UpdateStatus =
@@ -137,7 +138,7 @@ export interface DesktopBridge {
     /** 엔진 화면 위에 선택 테두리 그리기 (null = 지우기). 칸 위치는 창 안 CSS 픽셀, 상자는 칸 기준 비율 */
     selection(
       name: 'main' | 'edit' | 'vertical',
-      payload: { region: { x: number; y: number; width: number; height: number }; boxes: { kind: 'sel' | 'group' | 'hint'; x: number; y: number; w: number; h: number; rot?: number; label?: string; handles?: boolean }[] } | null,
+      payload: { region: { x: number; y: number; width: number; height: number }; draw: SelectionDrawing } | null,
     ): void;
     pickImage(): Promise<string | null>;
     pickMedia(): Promise<string | null>;

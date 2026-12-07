@@ -2,11 +2,12 @@
 // - 기본: 가로(16:9) 화면 하나
 // - 가로/세로 모드: 가로 화면 + 세로(9:16) 화면 나란히. 소스마다 보일 화면을 고른다
 // - 스튜디오 모드: 편집 화면(왼쪽) · [전환] · 방송 화면(오른쪽)
-// 소스를 누르면 선택(테두리 + 손잡이 + 이름표), 끌면 이동, 오른쪽 아래 손잡이로 크기 조절. 방송 화면은 고칠 수 없다.
+// OBS 미리보기처럼: 마우스를 올리면 파란 테두리, 누르면 선택(빨간 테두리 + 손잡이 8개 + 회전 손잡이 + 캔버스 변까지 거리 px).
+// 끌면 이동(가장자리·가운데에 붙음, Ctrl = 안 붙음), 모서리 손잡이는 비율 유지(Shift = 자유), 변 손잡이는 한쪽만. 방송 화면은 고칠 수 없다.
 // 방송 엔진이 켜져 있으면 가로 화면 위에 OBS가 그린 실제 화면(캡처·카메라 포함)을 겹친다 (EngineSurface).
 // OBS 화면은 클릭이 통과하므로 끌기·오른쪽 클릭은 아래 편집 화면이 그대로 받는다.
 import { ArrowRight, Info, Plus, Sparkles, SquareArrowOutUpRight } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { desktop } from '../../platform';
 import { engineStore } from '../engine';
 import { useStore } from '../../state/store';
@@ -16,9 +17,11 @@ import { dataSource } from '../../lib/dataSource';
 import { openSourceMenu } from './SourceMenu';
 import { SBtn } from '../parts';
 import { XfSourceView } from '../XfSourceView';
-import { normRotation, selectionStyle } from '../transform';
+import { cleanTransform, normRotation } from '../transform';
+import { HANDLES, handleCursor, resizeBox, rotateBy, snapMove, type Box, type Handle } from './boxMath';
+import { ROT_KNOB, hasDrawing, selectionSvg, type SelectionDrawing } from './selectionDraw';
 import { transitionLabel } from '../transitions';
-import { activeScene, groupBounds, isWidget, openSettings, programScene, setHighlight, studioStore, transition, updateSource, updateSources, verticalRect, type Rect, type Scene, type StudioSource } from '../store';
+import { activeScene, findSource, groupBounds, isWidget, openSettings, programScene, setHighlight, studioStore, transition, updateSource, updateSources, verticalRect, type Rect, type Scene, type StudioSource } from '../store';
 
 type Orientation = 'horizontal' | 'vertical';
 
@@ -102,6 +105,8 @@ function Fit({ ratio, children }: { ratio: number; children: React.ReactNode }) 
 }
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
+/** 옮길 때 캔버스 가장자리·가운데에 붙는 거리 (화면 픽셀) */
+const SNAP_PX = 10;
 const rectOf = (src: StudioSource, o: Orientation): Rect => (o === 'vertical' ? verticalRect(src) : src);
 const shows = (src: StudioSource, o: Orientation) => src.visible && (src.display ?? 'both') !== (o === 'vertical' ? 'horizontal' : 'vertical');
 
@@ -116,42 +121,85 @@ function Canvas({ scene, orientation, editable, chip }: { scene: Scene; orientat
   const W = orientation === 'vertical' ? 1080 : 1920;
   const H = orientation === 'vertical' ? 1920 : 1080;
 
-  const startDrag = (e: React.PointerEvent, src: StudioSource, mode: 'move' | 'resize') => {
-    e.stopPropagation();
-    if (!editable) return;
-    studioStore.set({ selectedSourceId: src.id, selectedDisplay: orientation });
-    if (highlight && !highlight.sourceIds.includes(src.id)) setHighlight(null);
-    if (src.locked || !ref.current) return;
-    const box = ref.current.getBoundingClientRect();
+  const [hoverId, setHoverId] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const size = useSize(ref);
+
+  /**
+   * 끌기 공통: 마우스 움직임은 화면 한 프레임에 한 번만 반영한다 (매 움직임마다 장면 전체를 다시 보내면 무거움).
+   * step(dx, dy, ev): 누른 곳에서 움직인 거리(캔버스 픽셀)
+   */
+  const dragLoop = (e: React.PointerEvent, step: (dx: number, dy: number, ev: PointerEvent) => void) => {
+    const el = ref.current!.getBoundingClientRect();
+    const k = W / el.width;
     const sx = e.clientX;
     const sy = e.clientY;
-    const start = rectOf(src, orientation);
-    const apply = (r: Rect) => (orientation === 'vertical' ? updateSource(src.id, { v: r }) : updateSource(src.id, r));
+    let last: PointerEvent | null = null;
+    let raf = 0;
+    const run = () => {
+      raf = 0;
+      if (last) step((last.clientX - sx) * k, (last.clientY - sy) * k, last);
+    };
     const move = (ev: PointerEvent) => {
-      const dx = (ev.clientX - sx) / box.width;
-      const dy = (ev.clientY - sy) / box.height;
-      if (mode === 'move') apply({ ...start, x: clamp(start.x + dx, -0.5, 1), y: clamp(start.y + dy, -0.5, 1) });
-      else apply({ ...start, w: clamp(start.w + dx, 0.03, 1.5), h: clamp(start.h + dy, 0.03, 1.5) });
+      last = ev;
+      if (!raf) raf = requestAnimationFrame(run);
     };
     const up = () => {
+      if (raf) cancelAnimationFrame(raf);
+      run();
+      setDragging(false);
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
     };
+    setDragging(true);
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
+    return { k, el };
+  };
+
+  /** 소스 끌기: 옮기기 · 손잡이로 크기 조절(모서리는 비율 유지, Shift = 자유) · 회전 손잡이(Shift = 15도씩) */
+  const startDrag = (e: React.PointerEvent, src: StudioSource, mode: 'move' | 'resize' | 'rotate', handle: Handle = [1, 1]) => {
+    e.stopPropagation();
+    if (!editable || e.button !== 0) return;
+    studioStore.set({ selectedSourceId: src.id, selectedGroupId: null, selectedDisplay: orientation });
+    if (highlight && !highlight.sourceIds.includes(src.id)) setHighlight(null);
+    if (src.locked || !ref.current) return;
+    const r0 = rectOf(src, orientation);
+    const start: Box = { x: r0.x * W, y: r0.y * H, w: r0.w * W, h: r0.h * H };
+    const rot0 = src.xf?.rotation ?? 0;
+    const apply = (b: Box) => {
+      // 가운데가 캔버스에서 너무 멀리 나가지 않게
+      const cx = clamp(b.x + b.w / 2, -0.25 * W, 1.25 * W);
+      const cy = clamp(b.y + b.h / 2, -0.25 * H, 1.25 * H);
+      const r: Rect = { x: (cx - b.w / 2) / W, y: (cy - b.h / 2) / H, w: b.w / W, h: b.h / H };
+      if (orientation === 'vertical') updateSource(src.id, { v: r });
+      else updateSource(src.id, r);
+    };
+    const { k, el } = dragLoop(e, (dx, dy, ev) => {
+      if (mode === 'move') {
+        const moved = { ...start, x: start.x + dx, y: start.y + dy };
+        // Ctrl을 누르면 붙지 않게
+        apply(ev.ctrlKey ? moved : snapMove(moved, rot0, W, H, SNAP_PX * k));
+      } else if (mode === 'resize') {
+        apply(resizeBox(start, rot0, handle, dx, dy, !!handle[0] && !!handle[1] && !ev.shiftKey));
+      } else {
+        const p0 = { x: (e.clientX - el.left) * k, y: (e.clientY - el.top) * k };
+        let deg = rotateBy(start, rot0, p0, { x: p0.x + dx, y: p0.y + dy });
+        if (ev.shiftKey) deg = Math.round(deg / 15) * 15;
+        const cur = findSource(src.id);
+        updateSource(src.id, { xf: cleanTransform({ ...(cur?.xf ?? {}), rotation: normRotation(deg) }) });
+      }
+    });
   };
 
   /** 그룹 옮기기·크기 조절: 그룹 상자 기준으로 잠기지 않은 소스를 같이 움직인다 */
   const startGroupDrag = (e: React.PointerEvent, box0: Rect, mode: 'move' | 'resize') => {
     e.stopPropagation();
-    if (!editable || !ref.current || !groupSel) return;
-    const box = ref.current.getBoundingClientRect();
-    const sx = e.clientX;
-    const sy = e.clientY;
+    if (!editable || !ref.current || !groupSel || e.button !== 0) return;
     const members = scene.sources.filter((x) => x.group === groupSel && !x.locked).map((x) => ({ id: x.id, r: rectOf(x, orientation) }));
-    const move = (ev: PointerEvent) => {
-      const dx = (ev.clientX - sx) / box.width;
-      const dy = (ev.clientY - sy) / box.height;
+    dragLoop(e, (px, py) => {
+      const dx = px / W;
+      const dy = py / H;
       const kx = mode === 'resize' ? Math.max(0.05, (box0.w + dx) / box0.w) : 1;
       const ky = mode === 'resize' ? Math.max(0.05, (box0.h + dy) / box0.h) : 1;
       const patches: Record<string, Partial<StudioSource>> = {};
@@ -163,30 +211,29 @@ function Canvas({ scene, orientation, editable, chip }: { scene: Scene; orientat
         patches[m.id] = orientation === 'vertical' ? { v: r } : r;
       }
       updateSources(patches);
-    };
-    const up = () => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-    };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
+    });
   };
   const group = groupSel ? scene.groups?.find((g) => g.id === groupSel) : undefined;
   const gbox = group ? groupBounds(scene.sources.filter((x) => shows(x, orientation)), group.id, (x) => rectOf(x, orientation)) : null;
 
   const sel = scene.sources.find((x) => x.id === selected && shows(x, orientation));
   const selRect = sel && rectOf(sel, orientation);
+  const selRot = sel ? normRotation(sel.xf?.rotation ?? 0) : 0;
+  const hover = !dragging && hoverId && hoverId !== sel?.id ? scene.sources.find((x) => x.id === hoverId && shows(x, orientation)) : undefined;
 
-  // 엔진 실제 화면이 위에 겹치면 아래 선택 표시가 가려지므로, 같은 상자를 엔진 화면 위 투명한 창에도 그린다
-  const overlayBoxes: OverlayBox[] = [];
-  if (editable) {
-    for (const src of scene.sources)
-      if (highlight?.sourceIds.includes(src.id) && shows(src, orientation) && src.id !== sel?.id) overlayBoxes.push({ kind: 'hint', ...rectOf(src, orientation) });
-    if (group && gbox) overlayBoxes.push({ kind: 'group', ...gbox, label: `그룹 · ${group.name}` });
-    if (sel && selRect)
-      overlayBoxes.push({ kind: 'sel', ...selRect, rot: normRotation(sel.xf?.rotation ?? 0) || undefined, label: `${sel.name} · ${Math.round(selRect.w * W)}×${Math.round(selRect.h * H)}`, handles: !sel.locked });
-  }
-  useEngineSelection(orientation, editable, scene.sources.length === 0, ref, overlayBoxes);
+  // 선택 표시 (OBS 방식): 마우스 올림 파랑, 선택 빨강 + 손잡이 + 거리 선. 편집 화면에 그리고, 엔진 화면이 겹치면 그 위 투명한 창에도 같은 그림
+  const drawing: SelectionDrawing | null = editable
+    ? {
+        canvasW: W,
+        canvasH: H,
+        hover: hover ? { ...rectOf(hover, orientation), rot: normRotation(hover.xf?.rotation ?? 0) || undefined } : null,
+        sel: sel && selRect ? { ...selRect, rot: selRot || undefined, locked: !!sel.locked } : null,
+        group: group && gbox ? gbox : null,
+        hints: highlight ? scene.sources.filter((x) => highlight.sourceIds.includes(x.id) && shows(x, orientation) && x.id !== sel?.id).map((x) => rectOf(x, orientation)) : [],
+      }
+    : null;
+  useEngineSelection(orientation, editable, scene.sources.length === 0, ref, drawing);
+  const svg = drawing && size ? selectionSvg(drawing, size.w, size.h) : '';
   return (
     <div
       ref={ref}
@@ -202,9 +249,12 @@ function Canvas({ scene, orientation, editable, chip }: { scene: Scene; orientat
         return (
           <div
             key={src.id}
-            onPointerDown={(e) => e.button === 0 && startDrag(e, src, 'move')}
+            data-source-id={src.id}
+            onPointerDown={(e) => startDrag(e, src, 'move')}
+            onPointerEnter={() => editable && setHoverId(src.id)}
+            onPointerLeave={() => setHoverId((h) => (h === src.id ? null : h))}
             onContextMenu={(e) => editable && openSourceMenu(e, src, orientation)}
-            className={`absolute ${editable && !src.locked ? 'cursor-move' : ''} ${highlight?.sourceIds.includes(src.id) ? 'outline-2 outline-dashed outline-offset-[3px] outline-brand-bi' : ''}`}
+            className={`absolute ${editable && !src.locked ? 'cursor-move' : ''}`}
             style={{ left: `${r.x * 100}%`, top: `${r.y * 100}%`, width: `${r.w * 100}%`, height: `${r.h * 100}%` }}
           >
             <XfSourceView src={src} />
@@ -212,20 +262,27 @@ function Canvas({ scene, orientation, editable, chip }: { scene: Scene; orientat
         );
       })}
 
-      {/* 선택 표시: 맨 위에 따로 그려 다른 소스에 가리지 않게 */}
-      {sel && selRect && editable && (
-        <div className="absolute pointer-events-none border-2 border-brand-bi" style={{ left: `${selRect.x * 100}%`, top: `${selRect.y * 100}%`, width: `${selRect.w * 100}%`, height: `${selRect.h * 100}%`, ...selectionStyle(sel.xf) }}>
-          <span className="absolute -top-[22px] -left-0.5 h-5 px-2 rounded-t-[4px] bg-brand-bi text-black text-[11px] font-bold leading-5 whitespace-nowrap">
-            {sel.name} · {Math.round(selRect.w * W)}×{Math.round(selRect.h * H)}
-          </span>
-          {!sel.locked && (
-            <>
-              {['-left-[5px] -top-[5px]', '-right-[5px] -top-[5px]', '-left-[5px] -bottom-[5px]'].map((c) => (
-                <span key={c} className={`absolute ${c} w-2 h-2 bg-white border border-brand-bi`} />
-              ))}
-              <span aria-label="크기 조절" onPointerDown={(e) => startDrag(e, sel, 'resize')} className="pointer-events-auto absolute -right-[6px] -bottom-[6px] w-2.5 h-2.5 bg-white border border-brand-bi cursor-nwse-resize" />
-            </>
-          )}
+      {/* 선택 표시 그림 (마우스는 통과) */}
+      {svg && <svg aria-hidden className="absolute inset-0 pointer-events-none overflow-visible" width={size!.w} height={size!.h} dangerouslySetInnerHTML={{ __html: svg }} />}
+
+      {/* 선택한 소스 잡는 곳: 상자 안(옮기기) · 손잡이 8개(크기) · 위 동그라미(회전). 겹친 소스 아래에 있어도 선택한 소스를 잡는다 (OBS와 같음) */}
+      {sel && selRect && editable && !sel.locked && (
+        <div
+          data-testid="selection-box"
+          className="absolute"
+          style={{ left: `${selRect.x * 100}%`, top: `${selRect.y * 100}%`, width: `${selRect.w * 100}%`, height: `${selRect.h * 100}%`, transform: selRot ? `rotate(${selRot}deg)` : undefined }}
+        >
+          <div className="absolute inset-0 cursor-move" onPointerDown={(e) => startDrag(e, sel, 'move')} onContextMenu={(e) => openSourceMenu(e, sel, orientation)} />
+          {HANDLES.map((h) => (
+            <span
+              key={h.join()}
+              aria-label="크기 조절"
+              onPointerDown={(e) => startDrag(e, sel, 'resize', h)}
+              className="absolute w-3.5 h-3.5 -translate-x-1/2 -translate-y-1/2"
+              style={{ left: `${(h[0] + 1) * 50}%`, top: `${(h[1] + 1) * 50}%`, cursor: handleCursor(h, selRot) }}
+            />
+          ))}
+          <span aria-label="회전" onPointerDown={(e) => startDrag(e, sel, 'rotate')} className="absolute left-1/2 w-3.5 h-3.5 -translate-x-1/2 -translate-y-1/2 cursor-grab" style={{ top: -ROT_KNOB }} />
         </div>
       )}
 
@@ -233,14 +290,11 @@ function Canvas({ scene, orientation, editable, chip }: { scene: Scene; orientat
       {group && gbox && editable && (
         <div
           data-testid="group-box"
-          onPointerDown={(e) => e.button === 0 && startGroupDrag(e, gbox, 'move')}
-          className="absolute border-2 border-dashed border-brand-bi cursor-move"
+          onPointerDown={(e) => startGroupDrag(e, gbox, 'move')}
+          className="absolute cursor-move"
           style={{ left: `${gbox.x * 100}%`, top: `${gbox.y * 100}%`, width: `${gbox.w * 100}%`, height: `${gbox.h * 100}%` }}
         >
-          <span className="absolute -top-[22px] -left-0.5 h-5 px-2 rounded-t-[4px] bg-brand-bi text-black text-[11px] font-bold leading-5 whitespace-nowrap">
-            그룹 · {group.name}
-          </span>
-          <span aria-label="그룹 크기 조절" onPointerDown={(e) => startGroupDrag(e, gbox, 'resize')} className="absolute -right-[6px] -bottom-[6px] w-2.5 h-2.5 bg-white border border-brand-bi cursor-nwse-resize" />
+          <span aria-label="그룹 크기 조절" onPointerDown={(e) => startGroupDrag(e, gbox, 'resize')} className="absolute -right-[7px] -bottom-[7px] w-3.5 h-3.5 cursor-nwse-resize" />
         </div>
       )}
 
@@ -307,23 +361,36 @@ function EngineSurface({ name }: { name: 'main' | 'edit' | 'vertical' }) {
   return <div ref={ref} data-testid={`engine-surface-${name}`} className="absolute inset-0 pointer-events-none" />;
 }
 
-type OverlayBox = { kind: 'sel' | 'group' | 'hint'; x: number; y: number; w: number; h: number; rot?: number; label?: string; handles?: boolean };
+/** 칸 크기 (CSS 픽셀) */
+function useSize(ref: React.RefObject<HTMLDivElement | null>) {
+  const [size, setSize] = useState<{ w: number; h: number } | null>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const read = () => setSize((o) => (o && o.w === el.clientWidth && o.h === el.clientHeight ? o : { w: el.clientWidth, h: el.clientHeight }));
+    read();
+    const ro = new ResizeObserver(read);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [ref]);
+  return size;
+}
 
 /**
- * 엔진 실제 화면 위에 선택 테두리 그리기 (electron/selectionOverlay.ts).
+ * 엔진 실제 화면 위에 선택 표시 그리기 (electron/selectionOverlay.ts).
  * 엔진 화면이 겹쳐 있을 때만 보내고, 창·메뉴가 위에 뜨면 지운다. 칸 위치가 바뀌면(창 크기 등) 다시 보낸다.
  */
-function useEngineSelection(orientation: Orientation, editable: boolean, empty: boolean, ref: React.RefObject<HTMLDivElement | null>, boxes: OverlayBox[]) {
+function useEngineSelection(orientation: Orientation, editable: boolean, empty: boolean, ref: React.RefObject<HTMLDivElement | null>, drawing: SelectionDrawing | null) {
   const on = useStore(engineStore, (e) => e.status.state === 'ready' && e.preview === 'engine');
   const studio = useStore(studioStore, (s) => s.studioMode);
   const blocked = useStore(studioStore, (s) => !!(s.settingsTab || s.widgetEditor || s.addSource || s.sourceEditor || s.goLiveOpen || s.statsOpen || s.optimizeOpen || s.contextMenu || s.confirmDeleteId || s.onboarding));
   const name = orientation === 'vertical' ? (studio ? null : 'vertical') : studio ? 'edit' : 'main';
   const active = !!desktop?.engine?.selection && on && editable && !empty && !!name;
-  // 상자는 끌 때마다 바뀌므로 ref로 읽는다 (효과를 다시 돌리면 창이 깜빡인다)
-  const boxesRef = useRef(boxes);
-  boxesRef.current = boxes;
+  // 그림은 끌 때마다 바뀌므로 ref로 읽는다 (효과를 다시 돌리면 창이 깜빡인다)
+  const drawRef = useRef(drawing);
+  drawRef.current = drawing;
   const sendRef = useRef<() => void>(() => undefined);
-  const key = JSON.stringify(boxes);
+  const key = JSON.stringify(drawing);
   useEffect(() => {
     const e = desktop?.engine;
     if (!active || !e || !name) return;
@@ -332,9 +399,9 @@ function useEngineSelection(orientation: Orientation, editable: boolean, empty: 
       const el = ref.current;
       if (!el) return;
       const r = el.getBoundingClientRect();
-      const list = boxesRef.current;
+      const d = drawRef.current;
       const hidden = blocked || r.width < 4 || overlapsFloating(r);
-      const payload = hidden || list.length === 0 ? null : { region: { x: r.left, y: r.top, width: r.width, height: r.height }, boxes: list };
+      const payload = hidden || !hasDrawing(d) ? null : { region: { x: r.left, y: r.top, width: r.width, height: r.height }, draw: d! };
       const k = JSON.stringify(payload);
       if (k === last) return;
       last = k;
@@ -349,7 +416,7 @@ function useEngineSelection(orientation: Orientation, editable: boolean, empty: 
       e.selection(name, null);
     };
   }, [active, name, blocked, ref]);
-  // 상자가 바뀌면 바로 보낸다
+  // 그림이 바뀌면 바로 보낸다
   useEffect(() => sendRef.current(), [key]);
 }
 

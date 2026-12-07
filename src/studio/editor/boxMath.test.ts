@@ -1,0 +1,114 @@
+import { describe, expect, it } from 'vitest';
+import { aabb, handleCursor, resizeBox, rotateBy, snapMove, spacingLines } from './boxMath';
+import { cleanDrawing, hasDrawing, selectionSvg } from './selectionDraw';
+
+const close = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThan(0.01);
+
+describe('boxMath', () => {
+  it('회전한 상자를 감싸는 상자', () => {
+    const a = aabb({ x: 0, y: 0, w: 200, h: 100 }, 90);
+    close(a.x, 50);
+    close(a.y, -50);
+    close(a.w, 100);
+    close(a.h, 200);
+  });
+
+  it('옮길 때 가장자리·가운데에 붙는다', () => {
+    expect(snapMove({ x: 6, y: 300, w: 100, h: 100 }, 0, 1920, 1080, 10)).toMatchObject({ x: 0, y: 300 });
+    expect(snapMove({ x: 1816, y: 975, w: 100, h: 100 }, 0, 1920, 1080, 10)).toMatchObject({ x: 1820, y: 980 });
+    // 가운데
+    expect(snapMove({ x: 905, y: 485, w: 100, h: 100 }, 0, 1920, 1080, 10)).toMatchObject({ x: 910, y: 490 });
+    // 멀면 그대로
+    expect(snapMove({ x: 300, y: 300, w: 100, h: 100 }, 0, 1920, 1080, 10)).toMatchObject({ x: 300, y: 300 });
+  });
+
+  it('오른쪽 아래 모서리: 왼쪽 위는 제자리, 비율 유지', () => {
+    const b = resizeBox({ x: 100, y: 100, w: 200, h: 100 }, 0, [1, 1], 200, 10, true);
+    close(b.x, 100);
+    close(b.y, 100);
+    close(b.w, 400);
+    close(b.h, 200);
+  });
+
+  it('Shift(비율 자유)·변 손잡이', () => {
+    const free = resizeBox({ x: 100, y: 100, w: 200, h: 100 }, 0, [1, 1], 200, 10, false);
+    expect(free).toMatchObject({ x: 100, y: 100, w: 400, h: 110 });
+    const left = resizeBox({ x: 100, y: 100, w: 200, h: 100 }, 0, [-1, 0], -50, 999, true);
+    expect(left).toMatchObject({ x: 50, y: 100, w: 250, h: 100 });
+    const top = resizeBox({ x: 100, y: 100, w: 200, h: 100 }, 0, [0, -1], 999, 30, true);
+    expect(top).toMatchObject({ x: 100, y: 130, w: 200, h: 70 });
+  });
+
+  it('너무 작게는 안 줄어든다', () => {
+    const b = resizeBox({ x: 100, y: 100, w: 200, h: 100 }, 0, [1, 0], -500, 0, false);
+    expect(b.w).toBe(8);
+    expect(b.x).toBe(100);
+  });
+
+  it('회전한 상자: 반대쪽 모서리가 제자리', () => {
+    const start = { x: 0, y: 0, w: 200, h: 100 };
+    // 90도 회전한 상자의 [1,0] 손잡이는 화면 아래쪽을 향한다 → 아래로 끌면 늘어난다
+    const b = resizeBox(start, 90, [1, 0], 0, 50, false);
+    close(b.w, 250);
+    close(b.h, 100);
+    // 고정점(왼쪽 변 가운데 = 회전 후 위쪽)은 그대로
+    const before = { x: 100, y: 50 - 100 };
+    const after = { x: b.x + b.w / 2, y: b.y + b.h / 2 - b.w / 2 };
+    close(after.x, before.x);
+    close(after.y, before.y);
+  });
+
+  it('회전 손잡이', () => {
+    const deg = rotateBy({ x: 0, y: 0, w: 100, h: 100 }, 0, { x: 50, y: -20 }, { x: 120, y: 50 });
+    close(deg, 90);
+  });
+
+  it('거리 선: 캔버스 안에 있는 변만', () => {
+    const l = spacingLines({ x: 540, y: 0, w: 1380, h: 1080 }, 0, 1920, 1080);
+    expect(l.map((x) => x.side)).toEqual(['left']);
+    expect(l[0]).toMatchObject({ px: 540, x1: 0, x2: 540, y1: 540 });
+    const all = spacingLines({ x: 100, y: 100, w: 100, h: 100 }, 0, 1920, 1080);
+    expect(all.map((x) => [x.side, x.px])).toEqual([
+      ['left', 100],
+      ['right', 1720],
+      ['top', 100],
+      ['bottom', 880],
+    ]);
+    // 밖으로 나간 쪽은 없음
+    expect(spacingLines({ x: -50, y: 100, w: 100, h: 100 }, 0, 1920, 1080).some((x) => x.side === 'left')).toBe(false);
+  });
+
+  it('손잡이 마우스 모양', () => {
+    expect(handleCursor([1, 1], 0)).toBe('nwse-resize');
+    expect(handleCursor([1, 0], 0)).toBe('ew-resize');
+    expect(handleCursor([1, 0], 90)).toBe('ns-resize');
+  });
+});
+
+describe('selectionDraw', () => {
+  it('선택은 빨강 + 손잡이 8개 + 회전 손잡이 + 거리 글자, 마우스 올림은 파랑', () => {
+    const svg = selectionSvg({ canvasW: 1920, canvasH: 1080, sel: { x: 0.25, y: 0.25, w: 0.5, h: 0.5 }, hover: { x: 0, y: 0, w: 0.1, h: 0.1 } }, 960, 540);
+    expect(svg).toContain('#ff2b2b');
+    expect(svg).toContain('#3d8bff');
+    expect(svg.match(/width="8"/g)?.length).toBe(8);
+    expect(svg).toContain('<circle');
+    expect(svg).toContain('480 px');
+    expect(svg).toContain('270 px');
+  });
+
+  it('잠긴 소스는 손잡이 없음', () => {
+    const svg = selectionSvg({ canvasW: 1920, canvasH: 1080, sel: { x: 0.25, y: 0.25, w: 0.5, h: 0.5, locked: true } }, 960, 540);
+    expect(svg).not.toContain('<circle');
+  });
+
+  it('받은 값 다듬기', () => {
+    expect(cleanDrawing(null)).toBeNull();
+    expect(cleanDrawing({ canvasW: 'x' })).toBeNull();
+    const d = cleanDrawing({ canvasW: 1920, canvasH: 1080, sel: { x: 0, y: 0, w: 1, h: 'a' }, hover: { x: 0, y: 0, w: 1, h: 1, rot: 'z' }, hints: [{ x: 0, y: 0, w: 1, h: 1 }, 3] });
+    expect(d?.sel).toBeNull();
+    expect(d?.hover).toEqual({ x: 0, y: 0, w: 1, h: 1, rot: undefined });
+    expect(d?.hints).toHaveLength(1);
+    expect(hasDrawing(d)).toBe(true);
+    expect(hasDrawing({ canvasW: 1, canvasH: 1, hints: [] })).toBe(false);
+  });
+});

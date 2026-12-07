@@ -131,18 +131,20 @@ export function initEngine() {
   void e.status().then((status) => engineStore.set({ status }));
   e.onEvent(onEvent);
 
-  // 장면·소스·믹서 → 엔진 (짧게 모아서)
+  // 장면·소스·믹서 → 엔진 (한 프레임 정도 모아서).
+  // 기다리는 동안 또 바뀌어도 타이머를 다시 걸지 않는다: 끄는 동안 계속 미루면 손을 뗄 때까지 엔진 화면이 안 움직인다.
   let snapTimer: ReturnType<typeof setTimeout> | undefined;
   let lastSnapKey = '';
   const pushSnapshot = () => {
-    clearTimeout(snapTimer);
+    if (snapTimer) return;
     snapTimer = setTimeout(() => {
+      snapTimer = undefined;
       const snap = buildSnapshot(studioStore.get());
       const key = JSON.stringify(snap);
       if (key === lastSnapKey) return;
       lastSnapKey = key;
       e.sync(snap);
-    }, 30);
+    }, 16);
   };
 
   // 송출 해상도·fps → 엔진

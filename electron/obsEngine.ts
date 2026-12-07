@@ -160,6 +160,36 @@ interface Tracked {
   vitem?: OsnSceneItem | null;
   vKey?: string;
   vVisible?: boolean;
+  /** 마지막으로 적용한 위치·크기 (바뀐 속성만 OBS에 보내려고) */
+  tr?: Transform;
+  vtr?: Transform;
+  /** 마지막으로 OBS에 알린 선택 여부 */
+  sel?: boolean;
+  /** 자르기를 푼 상태를 OBS에 적용했음 */
+  cropClear?: boolean;
+}
+
+type Transform = ReturnType<typeof planTransform>;
+const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * 항목 위치·크기를 OBS에. OSN 속성 하나하나가 OBS 프로세스와 주고받는 호출이라,
+ * 끄는 중처럼 위치·크기·회전만 바뀌면 그것만 보낸다. 처음이거나 기준점·크기 방식·뒤집기가 바뀌면 모두 보낸다.
+ */
+function applyTransform(it: OsnSceneItem, tr: Transform, prev: Transform | undefined) {
+  if (prev && prev.alignment === tr.alignment && prev.boundsType === tr.boundsType && sameJson(prev.scale, tr.scale)) {
+    if (tr.boundsType && !sameJson(prev.bounds, tr.bounds)) it.bounds = tr.bounds;
+    if (prev.rotation !== tr.rotation) it.rotation = tr.rotation;
+    if (!sameJson(prev.position, tr.position)) it.position = tr.position;
+    return;
+  }
+  // 기준점(가운데) → 크기 방식 → 상자 → 배율(뒤집기 부호) → 회전 → 위치 순서로
+  it.alignment = tr.alignment;
+  it.boundsType = tr.boundsType;
+  if (tr.boundsType) it.bounds = tr.bounds;
+  it.scale = tr.scale;
+  it.rotation = tr.rotation;
+  it.position = tr.position;
 }
 
 interface AudioEntry {
@@ -212,6 +242,9 @@ export class ObsEngine {
   /** 가로/세로 모드의 세로 화면 (videoConfig.vertical이 있을 때만) */
   private vvideo: OsnVideo | null = null;
   /** 마지막으로 쓴 녹화 폴더 (통계 창 디스크 남은 공간) */
+  /** 마지막으로 맞춘 믹서 · 그 뒤 새 항목이 생겼는지 */
+  private mixerKey = '';
+  private itemsAdded = false;
   private lastRecordFolder = '';
   /** 함께 송출: 대상 id → 출력 */
   private extra = new Map<string, { out: OsnOutput; state: OutputState }>();
@@ -579,7 +612,13 @@ export class ObsEngine {
         entry.scene.release();
         this.scenes.delete(id);
       }
-      this.syncMixer(snap.mixer);
+      // 믹서는 바뀌었거나 새 항목(위젯 화면 소리 크기 맞추기)이 생겼을 때만. 소스를 끄는 동안 매번 소리 장치를 건드리지 않게
+      const mixerKey = JSON.stringify(snap.mixer);
+      if (mixerKey !== this.mixerKey || this.itemsAdded) {
+        this.syncMixer(snap.mixer);
+        this.mixerKey = mixerKey;
+        this.itemsAdded = false;
+      }
       // 스튜디오 모드 미리보기 칸이 보는 장면
       const edit = this.displays.get('edit');
       if (edit && edit.scene !== snap.editSceneId) this.reopenEditDisplay();
@@ -613,6 +652,7 @@ export class ObsEngine {
         t = { input, item, settingsKey, type: plan.type, transformKey: '', visible: true, filters: newFilterSet(), crop: null, cropKey: '', overlay: false, volume: 1, fader: null, adv: '', ref: true };
         entry.items.set(src.id, t);
         entry.order = '';
+        this.itemsAdded = true;
       } else if (!t) {
         const input: OsnInput = osn.InputFactory.create(plan.type, obsInputName(src.id), plan.settings);
         // 위젯 소리(TTS·영상 후원)는 방송에 섞고 스트리머도 듣게 한다
@@ -631,6 +671,7 @@ export class ObsEngine {
         t = { input, item, settingsKey, type: plan.type, transformKey: '', visible: true, filters: newFilterSet(), crop: null, cropKey: '', overlay: plan.type === 'browser_source' && plan.fit === 'exact', volume: 1, fader: null, adv: '' };
         entry.items.set(src.id, t);
         entry.order = '';
+        this.itemsAdded = true;
       } else if (t.settingsKey !== settingsKey && !t.ref) {
         t.input.update(plan.settings);
         t.settingsKey = settingsKey;
@@ -638,13 +679,8 @@ export class ObsEngine {
       const tr = planTransform(src, plan);
       const transformKey = JSON.stringify(tr);
       if (t.transformKey !== transformKey) {
-        // 기준점(가운데) → 크기 방식 → 상자 → 배율(뒤집기 부호) → 회전 → 위치 순서로
-        t.item.alignment = tr.alignment;
-        t.item.boundsType = tr.boundsType;
-        if (tr.boundsType) t.item.bounds = tr.bounds;
-        t.item.scale = tr.scale;
-        t.item.rotation = tr.rotation;
-        t.item.position = tr.position;
+        applyTransform(t.item, tr, t.transformKey ? t.tr : undefined);
+        t.tr = tr;
         t.transformKey = transformKey;
       }
       this.syncVertical(entry, t, src, plan);
@@ -655,8 +691,12 @@ export class ObsEngine {
         t.item.visible = hv;
         t.visible = hv;
       }
+      // (선택 표시는 화면 위 투명한 창이 그린다. OBS에도 알려 두되, 값을 읽지 않고 바뀔 때만 보낸다)
       const sel = src.id === selected;
-      if (t.item.selected !== sel) t.item.selected = sel;
+      if (t.sel !== sel) {
+        t.item.selected = sel;
+        t.sel = sel;
+      }
       // 장면에 건 필터는 그 장면을 쓰는 모든 곳에 걸리므로 장면 소스에는 필터를 쓰지 않는다
       if (!t.ref) this.syncFilters(t.input, t.filters, src.filters, src.id);
     }
@@ -705,13 +745,8 @@ export class ObsEngine {
     }
     const key = JSON.stringify(tr);
     if (t.vKey !== key) {
-      const it = t.vitem;
-      it.alignment = tr.alignment;
-      it.boundsType = tr.boundsType;
-      if (tr.boundsType) it.bounds = tr.bounds;
-      it.scale = tr.scale;
-      it.rotation = tr.rotation;
-      it.position = tr.position;
+      applyTransform(t.vitem, tr, t.vKey ? t.vtr : undefined);
+      t.vtr = tr;
       t.vKey = key;
     }
     if (t.vVisible !== src.visible) {
@@ -724,6 +759,8 @@ export class ObsEngine {
    * 자르기: 비율 × 원본 크기(픽셀). 원본 크기를 아직 모르면(캡처가 막 시작됨) 1초마다 다시 해 본다.
    */
   private applyCrop(t: Tracked) {
+    // 자르기가 없고 이미 풀어 둔 항목은 원본 크기를 묻지 않는다 (매번 OBS에 묻는 호출이라)
+    if (!t.crop && t.cropKey === '' && t.cropClear) return;
     const w = t.input.width;
     const h = t.input.height;
     const key = t.crop ? `${JSON.stringify(t.crop)}|${w}x${h}` : '';
@@ -734,6 +771,7 @@ export class ObsEngine {
       t.item.crop = c;
       if (t.vitem) t.vitem.crop = c;
       t.cropKey = key;
+      t.cropClear = !t.crop;
     } catch (e) {
       console.warn('[engine] 자르기 실패', e);
     }
