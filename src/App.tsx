@@ -4,7 +4,7 @@ import { Download } from 'lucide-react';
 import { useStore } from './state/store';
 import { settingsStore } from './state/app';
 import { APP_VERSION } from './state/data';
-import { Toasts } from './components/ui';
+import { Confirm, Toasts } from './components/ui';
 import { desktop, type UpdateStatus } from './platform';
 import { StatusBar, TitleBar, TopNav } from './studio/shell/Shell';
 import { Editor } from './studio/editor/Editor';
@@ -26,7 +26,7 @@ import { CollectionsWindow } from './studio/CollectionsWindow';
 import { useShortcuts } from './studio/shortcuts';
 import { stopStream } from './studio/agent';
 import { SBtn } from './studio/parts';
-import { studioStore } from './studio/store';
+import { setStudioMode, studioStore } from './studio/store';
 import { initEngine } from './studio/engine';
 import { initStreamKey } from './studio/streamKey';
 
@@ -92,6 +92,7 @@ export default function App() {
       {optimizeOpen && <OptimizeWindow />}
       {settingsTab && <SettingsWindow tab={settingsTab} />}
       <DeleteSourceConfirm />
+      <ModeConflictConfirm />
       {confirmClose && (
         <ConfirmCloseWindow
           onClose={() => setConfirmClose(false)}
@@ -104,6 +105,24 @@ export default function App() {
       <UpdatePrompt />
       <Toasts />
     </div>
+  );
+}
+
+/** 스튜디오 모드가 켜진 채로 가로/세로 모드를 켜려 할 때 (스트림랩스: "Studio Mode Enabled" 창과 같음) */
+function ModeConflictConfirm() {
+  const open = useStore(studioStore, (s) => s.modeConflict);
+  if (!open) return null;
+  return (
+    <Confirm
+      confirmLabel="스튜디오 모드 끄기"
+      message="스튜디오 모드가 켜져 있어요"
+      note={'스튜디오 모드에서는 가로/세로 모드를 켤 수 없어요.\n스튜디오 모드를 끈 뒤에 가로/세로 모드를 켜 주세요.'}
+      onCancel={() => studioStore.set({ modeConflict: false })}
+      onConfirm={() => {
+        setStudioMode(false);
+        studioStore.set({ modeConflict: false });
+      }}
+    />
   );
 }
 

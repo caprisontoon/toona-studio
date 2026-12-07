@@ -34,11 +34,12 @@ export function DisplayArea() {
   const same = scene.id === program.id;
   const transitionNow = useStore(studioStore, (s) => s.transition);
 
+  // 스튜디오 모드는 가로 화면 하나만 (가로/세로 모드와 동시에 켤 수 없다, modes.ts)
   if (studio) {
     return (
       <div className="h-full flex items-stretch gap-3 p-3">
         <Labeled label="편집 화면" sub={scene.name}>
-          <Canvases scene={scene} editable dual={dual} />
+          <Canvases scene={scene} editable dual={false} />
         </Labeled>
         <div className="shrink-0 flex flex-col items-center justify-center gap-2">
           <SBtn variant="primary" onClick={transition} disabled={same} aria-label="방송 화면으로 전환">
@@ -50,7 +51,7 @@ export function DisplayArea() {
           </button>
         </div>
         <Labeled label="방송 화면" sub={program.name} live>
-          <Canvases scene={program} editable={false} dual={dual} />
+          <Canvases scene={program} editable={false} dual={false} />
         </Labeled>
       </div>
     );

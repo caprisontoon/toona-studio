@@ -10,6 +10,10 @@ export interface SettingsCtx {
   stream: Pick<StreamSettings, 'resolution' | 'fps' | 'bitrate' | 'encoder'>;
   record: Pick<RecordSettings, 'format' | 'quality' | 'replaySeconds' | 'splitMinutes'>;
   dualOutput: boolean;
+  /** 스튜디오 모드 (가로/세로 모드와 동시에 켤 수 없다, modes.ts) */
+  studioMode?: boolean;
+  /** 방송 중 (가로/세로 모드는 방송 중에 못 바꾼다) */
+  live?: boolean;
   globalHotkeys: boolean;
   scenes: Pick<Scene, 'id' | 'name'>[];
   sceneRules: SceneRules;
@@ -20,6 +24,8 @@ export interface SettingsPatch {
   stream?: Partial<SettingsCtx['stream']>;
   record?: Partial<SettingsCtx['record']>;
   dualOutput?: boolean;
+  /** 가로/세로 모드를 켜려면 스튜디오 모드를 먼저 끈다 */
+  studioMode?: false;
   globalHotkeys?: boolean;
   /** 후원 장면 전환: 켜기/끄기 */
   sceneRulesEnabled?: boolean;
@@ -247,7 +253,13 @@ export function planSettings(text: string, ctx: SettingsCtx): SettingsPlan | nul
   if (/(가로\s*\/?\s*세로|세로)\s*(모드|화면|송출|방송)/.test(t) && onOff(t) !== null) {
     touched = true;
     const on = onOff(t)!;
-    if (on !== ctx.dualOutput) {
+    if (on !== ctx.dualOutput && ctx.live) plan.notes.push('방송 중에는 가로/세로 모드를 바꿀 수 없어요. 방송을 끝낸 뒤에 다시 말해 주세요.');
+    else if (on !== ctx.dualOutput) {
+      // 스튜디오 모드와 동시에 켤 수 없어서 스튜디오 모드를 먼저 끈다 (스트림랩스와 같음)
+      if (on && ctx.studioMode) {
+        plan.patch.studioMode = false;
+        plan.changes.push({ icon: 'display', label: '스튜디오 모드', from: '켜짐', to: '꺼짐' });
+      }
       plan.patch.dualOutput = on;
       plan.changes.push({ icon: 'display', label: '가로/세로 모드', from: ctx.dualOutput ? '켜짐' : '꺼짐', to: on ? '켜짐' : '꺼짐' });
     } else plan.notes.push(`가로/세로 모드는 이미 ${on ? '켜져' : '꺼져'} 있어요.`);

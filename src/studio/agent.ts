@@ -18,6 +18,7 @@ import {
   programScene,
   selectScene,
   setRecord,
+  setStudioMode,
   resLabel,
   setHighlight,
   sid,
@@ -254,11 +255,12 @@ function planSwitchScene(name: string) {
 
 // ------------------------------------------------------------------ 설정 대행 (agentSettings.ts)
 
-const settingsCtx = (s = studioStore.get()) => ({ stream: s.stream, record: s.record, dualOutput: s.dualOutput, globalHotkeys: s.globalHotkeys, scenes: s.scenes, sceneRules: s.sceneRules });
+const settingsCtx = (s = studioStore.get()) => ({ stream: s.stream, record: s.record, dualOutput: s.dualOutput, studioMode: s.studioMode, live: s.live.state !== 'off', globalHotkeys: s.globalHotkeys, scenes: s.scenes, sceneRules: s.sceneRules });
 
 function applySettings(patch: SettingsPatch) {
   if (patch.stream) studioStore.set((s) => ({ stream: { ...s.stream, ...patch.stream } }));
   if (patch.record) setRecord(patch.record);
+  if (patch.studioMode === false) setStudioMode(false);
   if (patch.dualOutput !== undefined) studioStore.set({ dualOutput: patch.dualOutput });
   if (patch.globalHotkeys !== undefined) studioStore.set({ globalHotkeys: patch.globalHotkeys });
   if (patch.addRule) addRule(patch.addRule);

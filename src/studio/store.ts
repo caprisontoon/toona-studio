@@ -244,7 +244,10 @@ export interface StudioState {
   /** 가로/세로 모드에서 선택한 화면 */
   selectedDisplay: 'horizontal' | 'vertical';
   dualOutput: boolean;
+  /** 스튜디오 모드: 가로/세로 모드와 동시에 켤 수 없다 (modes.ts, 스트림랩스와 같음) */
   studioMode: boolean;
+  /** 스튜디오 모드가 켜진 채로 가로/세로 모드를 켜려 할 때 띄우는 창 */
+  modeConflict: boolean;
   /** 편집기 기능 창 배치 (OBS 독처럼, 리모컨 위젯처럼): 창 id → 화면 비율 상자. dock/presets.ts */
   panels: Tiles;
   /** 기능 창 잠그기: 옮기기·크기 조절·닫기를 막는다 (OBS '독 잠그기') */
@@ -543,6 +546,7 @@ export const studioStore = createStore<StudioState>({
   selectedDisplay: 'horizontal',
   dualOutput: saved.dualOutput ?? false,
   studioMode: false,
+  modeConflict: false,
   // 0.4.6까지의 4칸 배치(saved.layout)는 기능 창 배치로 옮긴다
   panels: normalizePanels(saved.panels, saved.layout),
   panelsLocked: saved.panelsLocked === true,
@@ -940,8 +944,9 @@ export function setTransition(patch: Partial<TransitionSettings>) {
   studioStore.set((s) => ({ transition: normalizeTransition({ ...s.transition, ...patch }) }));
 }
 
+/** 스튜디오 모드 켜기/끄기. 가로/세로 모드에서는 켜지 않는다 (화면 알림은 modes.ts requestStudioMode) */
 export function setStudioMode(on: boolean) {
-  studioStore.set((s) => ({ studioMode: on, programSceneId: on ? s.programSceneId : s.activeSceneId }));
+  studioStore.set((s) => (on && s.dualOutput ? {} : { studioMode: on, programSceneId: on ? s.programSceneId : s.activeSceneId }));
 }
 
 export function updateChannel(id: string, patch: Partial<AudioChannel>) {
@@ -1105,6 +1110,8 @@ export function switchCollection(id: string) {
     scenes,
     activeSceneId: active,
     programSceneId: active,
+    // 컬렉션을 바꾸면 스튜디오 모드를 끈다 (스트림랩스와 같음)
+    studioMode: false,
     selectedSourceId: null,
     sourceEditor: null,
     filterEditor: s.filterEditor?.target === 'audio' ? s.filterEditor : null,

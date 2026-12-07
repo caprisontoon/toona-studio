@@ -9,7 +9,8 @@ import { toggleDock } from './Dock';
 import { saveReplay, toggleRecording, toggleReplay, toggleVirtualCam } from './engine';
 import { askDeleteSource } from './editor/SourceMenu';
 import { bindingMap, buildActions, canBeGlobal, comboFromEvent, toAccelerator } from './hotkeys';
-import { duplicateSource, nudgeSource, openSettings, openTransform, selectScene, setStudioMode, studioStore, transition, updateChannel } from './store';
+import { duplicateSource, nudgeSource, openSettings, openTransform, selectScene, studioStore, transition, updateChannel } from './store';
+import { requestStudioMode } from './modes';
 
 /** 지금 장면·믹서로 만든 단축키 목록 */
 export function currentActions(s = studioStore.get()) {
@@ -46,7 +47,7 @@ export function runHotkey(id: string) {
       if (s.studioMode) transition();
       return;
     case 'studioMode':
-      return setStudioMode(!s.studioMode);
+      return void requestStudioMode(!s.studioMode);
     case 'agent':
       return toggleDock('agent');
     case 'settings':

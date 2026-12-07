@@ -9,7 +9,8 @@ import { HeadBtn, MixerPanel, Panel, ScenesPanel, SourcesPanel } from '../editor
 import { DROPPED_WARN } from '../agent';
 import { hasEngine, saveReplay, toggleRecording, toggleReplay, toggleVirtualCam } from '../engine';
 import { SBtn } from '../parts';
-import { openSettings, programScene, activeScene, setStudioMode, setTransition, studioStore, transition } from '../store';
+import { openSettings, programScene, activeScene, setTransition, studioStore, transition } from '../store';
+import { requestStudioMode } from '../modes';
 import { targetLabel } from '../streamTargets';
 import { TRANSITION_META, TRANSITION_TYPES, type TransitionType } from '../transitions';
 import type { PanelId } from './presets';
@@ -102,6 +103,7 @@ function ControlsPanel() {
   const replay = useStore(studioStore, (s) => s.replay);
   const vcam = useStore(studioStore, (s) => s.vcam);
   const studio = useStore(studioStore, (s) => s.studioMode);
+  const dual = useStore(studioStore, (s) => s.dualOutput);
   const row = 'w-full justify-start';
   return (
     <Panel title="제어" testId="panel-controls">
@@ -123,7 +125,7 @@ function ControlsPanel() {
         <SBtn variant={vcam === 'live' ? 'secondary' : 'outline'} className={row} onClick={toggleVirtualCam}>
           <Webcam size={14} /> {vcam === 'live' ? '가상 카메라 끄기' : vcam === 'starting' ? '켜는 중…' : '가상 카메라 켜기'}
         </SBtn>
-        <SBtn variant={studio ? 'secondary' : 'outline'} className={row} aria-pressed={studio} onClick={() => setStudioMode(!studio)}>
+        <SBtn variant={studio ? 'secondary' : 'outline'} className={`${row} ${dual ? 'opacity-45' : ''}`} aria-pressed={studio} aria-disabled={dual || undefined} title={dual ? '가로/세로 모드에서는 쓸 수 없어요' : undefined} onClick={() => requestStudioMode(!studio)}>
           <Columns2 size={14} /> 스튜디오 모드 {studio ? '끄기' : '켜기'}
         </SBtn>
         <SBtn variant="ghost" className={row} onClick={() => openSettings('general')}>

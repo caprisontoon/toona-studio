@@ -12,7 +12,8 @@ import { useStore } from '../../state/store';
 import { DROPPED_WARN, stopStream } from '../agent';
 import { hasEngine, saveReplay, toggleRecording, toggleReplay, toggleVirtualCam } from '../engine';
 import { SBtn } from '../parts';
-import { activeScene, openSettings, setStudioMode, studioStore, type Page } from '../store';
+import { activeScene, openSettings, studioStore, type Page } from '../store';
+import { requestDualOutput, requestStudioMode } from '../modes';
 import { fireTest, TESTS } from '../testWidgets';
 import { ProjectorItems, useMonitors } from '../Projector';
 import { targetLabel } from '../streamTargets';
@@ -30,7 +31,8 @@ export function TitleBar() {
   const btn = 'w-[46px] h-full flex items-center justify-center text-text-secondary hover:text-text hover:bg-surface-raised';
   return (
     <div className={`h-[30px] shrink-0 flex items-center bg-canvas border-b border-line ${desktop ? 'app-drag' : ''}`} onDoubleClick={() => desktop?.window.toggleMaximize()}>
-      <img src={symbol64} alt="" className="w-4 h-4 ml-3 mr-2 rounded-[3px]" draggable={false} />
+      {/* 심볼은 가로로 긴 그림(174×64)이라 높이만 정하고 너비는 비율대로 */}
+      <img src={symbol64} alt="" className="h-3 w-auto ml-3 mr-2 select-none" draggable={false} />
       <span className="text-caption text-text-secondary">투네이션 스튜디오 - {APP_VERSION}</span>
       <span className="flex-1" />
       {desktop && (
@@ -74,8 +76,9 @@ export function TopNav() {
         </button>
       ))}
       <span className="flex-1" />
-      <NavToggle label="가로/세로 모드" icon={<MonitorSmartphone size={16} />} on={dual} onChange={(v) => studioStore.set({ dualOutput: v, page: 'editor' })} />
-      <NavToggle label="스튜디오 모드" icon={<Columns2 size={16} />} on={studio} onChange={(v) => { setStudioMode(v); studioStore.set({ page: 'editor' }); }} />
+      {/* 두 모드는 동시에 켤 수 없다 (modes.ts, 스트림랩스와 같음) */}
+      <NavToggle label="가로/세로 모드" icon={<MonitorSmartphone size={16} />} on={dual} onChange={(v) => { if (requestDualOutput(v)) studioStore.set({ page: 'editor' }); }} />
+      <NavToggle label="스튜디오 모드" icon={<Columns2 size={16} />} on={studio} dimmed={dual} title={dual ? '가로/세로 모드에서는 쓸 수 없어요' : undefined} onChange={(v) => { if (requestStudioMode(v)) studioStore.set({ page: 'editor' }); }} />
       <ProjectorButton />
       <PanelsMenu />
       <span className="w-px h-5 mx-2 bg-line" />
@@ -165,9 +168,10 @@ function PanelsMenu() {
   );
 }
 
-function NavToggle({ label, icon, on, onChange }: { label: string; icon: ReactNode; on: boolean; onChange: (v: boolean) => void }) {
+/** dimmed: 지금은 쓸 수 없음 (누르면 이유를 알린다, 스트림랩스 사이드바처럼) */
+function NavToggle({ label, icon, on, onChange, dimmed = false, title }: { label: string; icon: ReactNode; on: boolean; onChange: (v: boolean) => void; dimmed?: boolean; title?: string }) {
   return (
-    <button role="switch" aria-checked={on} aria-label={label} title={label} onClick={() => onChange(!on)} className="h-8 px-2 rounded-control flex items-center gap-2 text-text-secondary hover:text-text hover:bg-surface-raised">
+    <button role="switch" aria-checked={on} aria-label={label} aria-disabled={dimmed || undefined} title={title ?? label} onClick={() => onChange(!on)} className={`h-8 px-2 rounded-control flex items-center gap-2 text-text-secondary hover:text-text hover:bg-surface-raised ${dimmed ? 'opacity-45' : ''}`}>
       <span className={on ? 'text-link' : ''}>{icon}</span>
       <span className="text-caption font-semibold">{label}</span>
       <span className={`relative w-8 h-[18px] rounded-pill transition-colors ${on ? 'bg-brand' : 'bg-line-control'}`}>
