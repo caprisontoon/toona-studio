@@ -1,47 +1,54 @@
-// 위쪽 메뉴 [레이아웃] (스트림랩스 레이아웃 편집기): 배치 모양을 고르고, 오른쪽 요소를 칸에 끌어다 놓는다.
-import { GripVertical, RotateCcw } from 'lucide-react';
-import { useState } from 'react';
+// 위쪽 메뉴 [레이아웃]: 기능 창 배치. 기본 배치 모양을 고르거나, 기능 창을 켜고 끈다.
+// 자세한 자리는 편집기에서 기능 창 머리줄을 끌어 옮기고, 창 사이 경계를 끌어 크기를 바꾼다 (OBS 독 · 리모컨 위젯과 같음).
+import { Lock, LockOpen, RotateCcw } from 'lucide-react';
 import { useStore } from '../state/store';
 import { SBtn } from './parts';
-import { LAYOUTS, studioStore, type ElementId, type LayoutId } from './store';
+import { studioStore } from './store';
+import { PANELS } from './dock/panels';
+import { PANEL_IDS, PRESETS, PRESET_IDS, isFixedPanel, presetTiles, type PanelId, type PresetId } from './dock/presets';
+import { closePanel, openPanel } from './dock/TileCanvas';
+import type { Rect, Tiles } from './dock/types';
 
-const ELEMENTS: { id: ElementId; label: string; desc: string }[] = [
-  { id: 'display', label: '미리보기', desc: '방송 화면 (가로/세로 · 스튜디오 모드)' },
-  { id: 'scenes', label: '장면', desc: '장면 목록' },
-  { id: 'sources', label: '소스', desc: '지금 장면의 소스' },
-  { id: 'mixer', label: '오디오 믹서', desc: '소리 크기 · 음소거' },
-];
-const label = (id: ElementId | null) => ELEMENTS.find((e) => e.id === id)?.label ?? '빈 칸';
+/** 배치 모양 작은 그림 */
+export function TilesThumb({ tiles, className = '' }: { tiles: Tiles; className?: string }) {
+  return (
+    <div className={`relative aspect-[16/10] ${className}`}>
+      {(Object.entries(tiles) as [PanelId, Rect][]).map(([id, r]) => (
+        <span
+          key={id}
+          title={PANELS[id]?.title}
+          className={`absolute rounded-[3px] flex items-center justify-center overflow-hidden text-[9px] font-semibold ${id === 'display' ? 'bg-brand/30 text-link' : 'bg-surface-sunken border border-line text-text-tertiary'}`}
+          style={{ left: `calc(${r.x * 100}% + 1.5px)`, top: `calc(${r.y * 100}% + 1.5px)`, width: `calc(${r.w * 100}% - 3px)`, height: `calc(${r.h * 100}% - 3px)` }}
+        >
+          <span className="truncate px-0.5">{PANELS[id]?.title}</span>
+        </span>
+      ))}
+    </div>
+  );
+}
 
-/** 배치 모양별 칸 위치 (CSS grid-area: 행 시작 / 열 시작 / 행 끝 / 열 끝), 6×6 격자 */
-const SHAPES: Record<LayoutId, string[]> = {
-  default: ['1/1/5/7', '5/1/7/3', '5/3/7/5', '5/5/7/7'],
-  classic: ['1/3/7/7', '1/1/3/3', '3/1/5/3', '5/1/7/3'],
-  sidebar: ['1/1/7/5', '1/5/3/7', '3/5/5/7', '5/5/7/7'],
-  pyramid: ['1/1/5/7', '5/1/7/4', '5/4/6/7', '6/4/7/7'],
+const samePreset = (a: Tiles, id: PresetId) => {
+  const b = presetTiles(id);
+  const ka = Object.keys(a).sort();
+  const kb = Object.keys(b).sort();
+  return ka.join() === kb.join() && ka.every((k) => ['x', 'y', 'w', 'h'].every((p) => Math.abs((a[k] as Rect)[p as keyof Rect] - (b[k] as Rect)[p as keyof Rect]) < 1e-3));
 };
 
 export function LayoutPage() {
-  const layout = useStore(studioStore, (s) => s.layout);
-  const [drag, setDrag] = useState<ElementId | null>(null);
-  const [over, setOver] = useState<number | null>(null);
-  const choose = (id: LayoutId) => studioStore.set({ layout: { id, slots: id === layout.id ? layout.slots : [...LAYOUTS[id].defaults] } });
-  /** 칸에 요소 놓기: 같은 요소가 다른 칸에 있으면 두 칸을 바꾼다 */
-  const place = (slot: number, el: ElementId | null) => {
-    const slots = [...layout.slots];
-    const prev = slots.indexOf(el);
-    if (el && prev >= 0) slots[prev] = slots[slot];
-    slots[slot] = el;
-    studioStore.set({ layout: { ...layout, slots } });
-  };
+  const tiles = useStore(studioStore, (s) => s.panels);
+  const locked = useStore(studioStore, (s) => s.panelsLocked);
+  const toggle = (id: PanelId) => (tiles[id] ? closePanel(id) : openPanel(id));
   return (
     <div className="h-full flex flex-col">
       <header className="shrink-0 h-16 px-5 flex items-center gap-4 border-b border-line">
         <div className="min-w-0 flex-1">
           <h1 className="text-[1.125rem] font-bold text-text">레이아웃</h1>
-          <p className="text-caption text-text-tertiary">편집기 화면의 배치를 고르고, 오른쪽 요소를 원하는 칸에 끌어다 놓아요</p>
+          <p className="text-caption text-text-tertiary">기능 창을 켜고 끄거나 기본 배치를 골라요. 편집기에서 창 머리줄을 끌어 옮기고, 창 사이 경계를 끌어 크기를 바꿔요.</p>
         </div>
-        <SBtn variant="ghost" onClick={() => studioStore.set({ layout: { id: layout.id, slots: [...LAYOUTS[layout.id].defaults] } })}>
+        <SBtn variant="ghost" aria-pressed={locked} onClick={() => studioStore.set({ panelsLocked: !locked })}>
+          {locked ? <Lock size={14} /> : <LockOpen size={14} />} {locked ? '기능 창 잠김' : '기능 창 잠그기'}
+        </SBtn>
+        <SBtn variant="ghost" onClick={() => studioStore.set({ panels: presetTiles('default'), placingPanel: null })}>
           <RotateCcw size={14} /> 기본 배치로
         </SBtn>
         <SBtn variant="primary" onClick={() => studioStore.set({ page: 'editor' })}>
@@ -51,85 +58,52 @@ export function LayoutPage() {
       <div className="flex-1 min-h-0 flex">
         <div className="flex-1 min-w-0 overflow-y-auto p-5 space-y-5">
           <section>
-            <h2 className="mb-2 text-body font-bold text-text">배치 모양</h2>
-            <div className="grid grid-cols-4 gap-3 max-w-[880px]">
-              {(Object.keys(LAYOUTS) as LayoutId[]).map((id) => (
-                <button key={id} aria-pressed={layout.id === id} onClick={() => choose(id)} data-testid={`layout-${id}`} className={`text-left rounded-card border p-2.5 bg-surface transition-colors ${layout.id === id ? 'border-brand ring-1 ring-brand' : 'border-line hover:border-line-control'}`}>
-                  <div className="grid grid-cols-6 grid-rows-6 gap-1 aspect-[16/10]">
-                    {SHAPES[id].map((area, i) => (
-                      <span key={i} style={{ gridArea: area }} className={`rounded-[3px] ${i === 0 ? 'bg-brand/30' : 'bg-surface-sunken border border-line'}`} />
-                    ))}
-                  </div>
-                  <div className="mt-2 text-body font-bold text-text">{LAYOUTS[id].name}</div>
-                  <div className="text-micro text-text-tertiary">{LAYOUTS[id].desc}</div>
-                </button>
-              ))}
+            <h2 className="mb-2 text-body font-bold text-text">지금 배치</h2>
+            <div className="max-w-[560px] p-2 rounded-card bg-surface border border-line">
+              <TilesThumb tiles={tiles} />
             </div>
           </section>
           <section>
-            <h2 className="mb-2 text-body font-bold text-text">칸 배치 · {LAYOUTS[layout.id].name}</h2>
-            <div className="grid grid-cols-6 grid-rows-6 gap-2 h-[380px] max-w-[880px] p-2 rounded-card bg-surface-sunken border border-line">
-              {SHAPES[layout.id].map((area, i) => (
-                <div
-                  key={i}
-                  style={{ gridArea: area }}
-                  data-testid={`slot-${i}`}
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    setOver(i);
-                  }}
-                  onDragLeave={() => setOver((v) => (v === i ? null : v))}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    const el = (e.dataTransfer.getData('text/plain') || drag) as ElementId | null;
-                    if (el) place(i, el);
-                    setOver(null);
-                    setDrag(null);
-                  }}
-                  className={`min-h-0 rounded-control border-2 flex flex-col items-center justify-center gap-1.5 transition-colors ${over === i ? 'border-brand bg-brand-tint' : layout.slots[i] ? 'border-line bg-surface' : 'border-dashed border-line-control bg-transparent'}`}
-                >
-                  <span className="text-micro text-text-tertiary">칸 {i + 1}</span>
-                  <select aria-label={`칸 ${i + 1}`} value={layout.slots[i] ?? ''} onChange={(e) => place(i, (e.target.value || null) as ElementId | null)} className="h-8 px-2 rounded-control bg-surface-raised border border-line text-body font-semibold text-text">
-                    <option value="">빈 칸</option>
-                    {ELEMENTS.map((el) => (
-                      <option key={el.id} value={el.id}>
-                        {el.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              ))}
+            <h2 className="mb-1 text-body font-bold text-text">기본 배치 모양</h2>
+            <p className="mb-2 text-caption text-text-tertiary">고르면 지금 배치 대신 이 모양으로 바뀌어요. 그 뒤에 편집기에서 자유롭게 고쳐요.</p>
+            <div className="grid grid-cols-5 gap-3 max-w-[1000px]">
+              {PRESET_IDS.map((id) => {
+                const on = samePreset(tiles, id);
+                return (
+                  <button key={id} aria-pressed={on} onClick={() => studioStore.set({ panels: presetTiles(id), placingPanel: null })} data-testid={`layout-${id}`} className={`text-left rounded-card border p-2.5 bg-surface transition-colors ${on ? 'border-brand ring-1 ring-brand' : 'border-line hover:border-line-control'}`}>
+                    <TilesThumb tiles={presetTiles(id)} />
+                    <div className="mt-2 text-body font-bold text-text">{PRESETS[id].name}</div>
+                    <div className="text-micro text-text-tertiary">{PRESETS[id].desc}</div>
+                  </button>
+                );
+              })}
             </div>
-            <p className="mt-2 text-caption text-text-tertiary">요소를 이미 다른 칸에 놓았다면 두 칸이 서로 바뀌어요. 아래 줄 높이는 편집기에서 손잡이를 끌어 바꿔요.</p>
           </section>
         </div>
-        <aside className="w-[300px] shrink-0 border-l border-line bg-surface p-4 overflow-y-auto">
-          <h2 className="mb-2 text-body font-bold text-text">요소</h2>
-          <ul className="space-y-2">
-            {ELEMENTS.map((el) => {
-              const at = layout.slots.indexOf(el.id);
+        <aside className="w-[320px] shrink-0 border-l border-line bg-surface p-4 overflow-y-auto">
+          <h2 className="mb-1 text-body font-bold text-text">기능 창</h2>
+          <p className="mb-2 text-micro text-text-tertiary">켜면 편집기 가운데에 떠요. 머리줄을 끌어 놓을 곳의 화살표에 놓으면 들어가요.</p>
+          <ul className="space-y-1.5">
+            {PANEL_IDS.map((id) => {
+              const meta = PANELS[id];
+              const Icon = meta.icon;
+              const on = !!tiles[id];
+              const fixed = isFixedPanel(id);
               return (
-                <li
-                  key={el.id}
-                  draggable
-                  onDragStart={(e) => {
-                    e.dataTransfer.setData('text/plain', el.id);
-                    setDrag(el.id);
-                  }}
-                  onDragEnd={() => setDrag(null)}
-                  className="flex items-center gap-2 rounded-control border border-line bg-surface-raised px-2.5 py-2 cursor-grab active:cursor-grabbing"
-                >
-                  <GripVertical size={14} className="shrink-0 text-text-tertiary" />
-                  <div className="flex-1 min-w-0">
-                    <div className="text-body font-semibold text-text">{el.label}</div>
-                    <div className="text-micro text-text-tertiary truncate">{el.desc}</div>
-                  </div>
-                  <span className={`text-micro font-semibold ${at >= 0 ? 'text-link' : 'text-text-tertiary'}`}>{at >= 0 ? `칸 ${at + 1}` : '안 씀'}</span>
+                <li key={id}>
+                  <label className={`flex items-center gap-2.5 rounded-control border px-2.5 py-2 ${on ? 'border-brand-tint-line bg-brand-tint' : 'border-line bg-surface-raised'} ${fixed || locked ? 'opacity-70' : 'cursor-pointer'}`}>
+                    <Icon size={16} className={`shrink-0 ${on ? 'text-link' : 'text-text-tertiary'}`} />
+                    <span className="flex-1 min-w-0">
+                      <span className="block text-body font-semibold text-text">{meta.title}</span>
+                      <span className="block text-micro text-text-tertiary truncate">{fixed ? '늘 보여요 (닫을 수 없어요)' : meta.desc}</span>
+                    </span>
+                    <input type="checkbox" aria-label={`${meta.title} 기능 창`} checked={on} disabled={fixed || locked} onChange={() => toggle(id)} className="w-4 h-4 accent-[var(--color-brand,#3d8bff)]" />
+                  </label>
                 </li>
               );
             })}
           </ul>
-          <p className="mt-3 text-micro text-text-tertiary">지금 배치: {layout.slots.map((s, i) => `${i + 1}.${label(s)}`).join(' · ')}</p>
+          {locked && <p className="mt-3 text-micro text-text-tertiary">기능 창이 잠겨 있어요. 위의 [기능 창 잠김]을 누르면 다시 옮기고 켜고 끌 수 있어요.</p>}
         </aside>
       </div>
     </div>

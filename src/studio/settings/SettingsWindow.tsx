@@ -14,7 +14,7 @@ import { SBtn, Seg, Tag, inputCls } from '../parts';
 import { ChildWindow } from '../Window';
 import { captureState, currentActions } from '../shortcuts';
 import { FIXED_KEYS, RESERVED, canBeGlobal, comboFromEvent, conflictOf, keyOf, showKey, type HotkeyAction, type HotkeyGroup } from '../hotkeys';
-import { CHANNEL_META, LAYOUTS, bitrateRange, setHotkey, setRecord, studioStore, type SettingsTab, type StreamSettings } from '../store';
+import { CHANNEL_META, bitrateRange, setHotkey, setRecord, studioStore, type SettingsTab, type StreamSettings } from '../store';
 import { ChannelDeviceSelect } from '../ChannelWindow';
 import { engineStore, hasEngine, setPreviewMode, useDevices, useEngineNotice } from '../engine';
 import { ENCODER_LABEL, pickEncoder } from '../engineSpec';
@@ -90,7 +90,7 @@ const setStream = (patch: Partial<StreamSettings>) => studioStore.set((s) => ({ 
 // ------------------------------------------------------------------ 일반
 
 function General() {
-  const layout = useStore(studioStore, (s) => s.layout.id);
+  const panelCount = useStore(studioStore, (s) => Object.keys(s.panels).length);
   const [reset, setReset] = useState(false);
   return (
     <div>
@@ -102,7 +102,7 @@ function General() {
           시작 안내 다시 보기
         </SBtn>
       </Row>
-      <Row label="편집기 배치" desc={`지금: ${LAYOUTS[layout].name} · 위쪽 메뉴 [레이아웃]에서 바꿔요.`}>
+      <Row label="편집기 배치" desc={`지금 기능 창 ${panelCount}개 · 위쪽 메뉴 [기능 창]·[레이아웃]에서 켜고 끄고, 편집기에서 끌어 옮겨요.`}>
         <SBtn size="sm" onClick={() => studioStore.set({ settingsTab: null, page: 'layout' })}>레이아웃 열기</SBtn>
       </Row>
       <Row label="장면·소스 처음 상태로" desc="장면·소스·오디오·위젯 설정을 처음 상태로 되돌려요. 투네이션 계정 설정은 그대로예요.">

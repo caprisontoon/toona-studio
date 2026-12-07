@@ -1,7 +1,7 @@
 // 창 틀 (스트림랩스 데스크톱 1.22 배치):
 // 제목줄(심볼 · 프로그램 이름 · 버전 · 창 버튼) / 위쪽 메뉴(편집기 · 레이아웃 · 위젯 | 가로/세로 · 스튜디오 모드 · 설정 · 계정) /
 // 아래 상태 줄(성능 · 알림 문구 | 테스트 위젯 · 가상 카메라 · 리플레이 · 녹화 · 라이브 하기)
-import { Bell, Circle, Copy, Gauge, History, MonitorUp, Save, Webcam, LayoutGrid, MonitorSmartphone, Minus, Puzzle, Settings, Square, Video, X, Columns2, UserRound, FlaskConical, Radio } from 'lucide-react';
+import { Bell, Circle, Copy, Gauge, History, MonitorUp, Save, Webcam, LayoutGrid, MonitorSmartphone, Minus, Puzzle, Settings, Square, Video, X, Columns2, UserRound, FlaskConical, Radio, Check, PanelsTopLeft } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import symbol64 from '../../assets/brand/toonation-symbol-64.png';
 import { APP_VERSION } from '../../state/data';
@@ -16,6 +16,9 @@ import { activeScene, openSettings, setStudioMode, studioStore, type Page } from
 import { fireTest, TESTS } from '../testWidgets';
 import { ProjectorItems, useMonitors } from '../Projector';
 import { targetLabel } from '../streamTargets';
+import { PANELS } from '../dock/panels';
+import { PANEL_IDS, isFixedPanel, presetTiles } from '../dock/presets';
+import { closePanel, openPanel } from '../dock/TileCanvas';
 
 export function TitleBar() {
   const [max, setMax] = useState(false);
@@ -74,6 +77,7 @@ export function TopNav() {
       <NavToggle label="가로/세로 모드" icon={<MonitorSmartphone size={16} />} on={dual} onChange={(v) => studioStore.set({ dualOutput: v, page: 'editor' })} />
       <NavToggle label="스튜디오 모드" icon={<Columns2 size={16} />} on={studio} onChange={(v) => { setStudioMode(v); studioStore.set({ page: 'editor' }); }} />
       <ProjectorButton />
+      <PanelsMenu />
       <span className="w-px h-5 mx-2 bg-line" />
       <button aria-label="설정" title="설정" onClick={() => openSettings('general')} className="w-8 h-8 rounded-control flex items-center justify-center text-text-secondary hover:text-text hover:bg-surface-raised">
         <Settings size={17} />
@@ -112,6 +116,50 @@ function ProjectorButton() {
         <div className="px-3 pt-1 pb-1 text-micro font-bold text-text-tertiary truncate">편집 중인 장면 · {scene.name}</div>
         <ProjectorItems label={scene.name} sceneId={scene.id} monitors={monitors} onPick={close} />
         {!desktop && <p className="px-3 pt-1.5 pb-1 text-micro text-text-tertiary">웹 화면에서는 프로젝터를 띄우지 않아요. 설치형 프로그램에서 방송 엔진 화면을 보여 줘요.</p>}
+      </Popover>
+    </>
+  );
+}
+
+/** [기능 창] 메뉴 (OBS '독' 메뉴): 기능 창 켜고 끄기 · 잠그기 · 기본 배치로 */
+function PanelsMenu() {
+  const [open, setOpen] = useState(false);
+  const btn = useRef<HTMLButtonElement>(null);
+  const tiles = useStore(studioStore, (s) => s.panels);
+  const locked = useStore(studioStore, (s) => s.panelsLocked);
+  const pick = (fn: () => void) => {
+    setOpen(false);
+    fn();
+  };
+  const item = 'w-full px-3 py-1.5 flex items-center gap-2 text-left text-body text-text hover:bg-surface-raised disabled:opacity-50 disabled:hover:bg-transparent';
+  return (
+    <>
+      <button ref={btn} aria-label="기능 창" aria-haspopup="menu" aria-expanded={open} title="기능 창: 장면·소스·믹서·제어 같은 창을 켜고 끄고 잠가요" onClick={() => setOpen((v) => !v)} className="h-8 px-2 rounded-control flex items-center gap-1.5 text-caption font-semibold text-text-secondary hover:text-text hover:bg-surface-raised">
+        <PanelsTopLeft size={16} /> 기능 창
+      </button>
+      <Popover anchor={btn.current} open={open} onClose={() => setOpen(false)} align="right" className="w-64 py-1">
+        <div role="menu" aria-label="기능 창">
+          <button role="menuitemcheckbox" aria-checked={locked} onClick={() => pick(() => studioStore.set({ panelsLocked: !locked }))} className={item}>
+            <span className="w-4 shrink-0 text-link">{locked && <Check size={14} />}</span> 기능 창 잠그기
+          </button>
+          <button role="menuitem" disabled={locked} onClick={() => pick(() => studioStore.set({ panels: presetTiles('default'), placingPanel: null, page: 'editor' }))} className={item}>
+            <span className="w-4 shrink-0" /> 기본 배치로
+          </button>
+          <button role="menuitem" onClick={() => pick(() => studioStore.set({ page: 'layout' }))} className={item}>
+            <span className="w-4 shrink-0" /> 배치 모양 고르기…
+          </button>
+          <div className="my-1 border-t border-line" />
+          {PANEL_IDS.map((id) => {
+            const on = !!tiles[id];
+            const fixed = isFixedPanel(id);
+            return (
+              <button key={id} role="menuitemcheckbox" aria-checked={on} disabled={fixed || locked} onClick={() => pick(() => (on ? closePanel(id) : openPanel(id)))} className={item}>
+                <span className="w-4 shrink-0 text-link">{on && <Check size={14} />}</span> {PANELS[id].title}
+              </button>
+            );
+          })}
+          {locked && <p className="px-3 pt-1.5 pb-1 text-micro text-text-tertiary">잠겨 있어요. [기능 창 잠그기]를 다시 누르면 켜고 끌 수 있어요.</p>}
+        </div>
       </Popover>
     </>
   );

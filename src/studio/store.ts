@@ -7,6 +7,8 @@ import { cleanTransform, type SourceTransform } from './transform';
 import { normalizeTransition, type TransitionSettings } from './transitions';
 import { normalizeTargets, type StreamTarget } from './streamTargets';
 import { normalizeSceneRules, type SceneRules } from './sceneRules';
+import { normalizePanels, type PanelId } from './dock/presets';
+import type { Tiles } from './dock/types';
 import { bitrateRangeFor, nestedSceneId, normalizeRecord, sceneReaches, type MonitorMode, type RecordOptions } from './engineSpec';
 export { nestedSceneId, sceneReaches };
 
@@ -211,13 +213,10 @@ export interface AgentNotice {
   text: string;
 }
 
-/** 편집기 요소 (레이아웃 편집기에서 칸에 배치) */
-export type ElementId = 'display' | 'scenes' | 'sources' | 'mixer';
-export type LayoutId = 'default' | 'classic' | 'sidebar' | 'pyramid';
-export interface EditorLayout {
-  id: LayoutId;
-  /** 칸 번호 → 요소 */
-  slots: (ElementId | null)[];
+/** 0.4.6까지의 편집기 배치 (4칸 모양). 저장된 값을 기능 창 배치로 옮길 때만 읽는다 */
+interface LegacyLayout {
+  id: string;
+  slots: (string | null)[];
 }
 
 export type Page = 'editor' | 'layout' | 'widgets';
@@ -246,9 +245,12 @@ export interface StudioState {
   selectedDisplay: 'horizontal' | 'vertical';
   dualOutput: boolean;
   studioMode: boolean;
-  layout: EditorLayout;
-  /** 편집기 아래 줄(장면·소스·믹서) 높이 px */
-  bottomHeight: number;
+  /** 편집기 기능 창 배치 (OBS 독처럼, 리모컨 위젯처럼): 창 id → 화면 비율 상자. dock/presets.ts */
+  panels: Tiles;
+  /** 기능 창 잠그기: 옮기기·크기 조절·닫기를 막는다 (OBS '독 잠그기') */
+  panelsLocked: boolean;
+  /** 추가하려고 가운데 띄운 기능 창 (끌어서 놓을 곳에 놓는다, 저장하지 않음) */
+  placingPanel: PanelId | null;
   /** 위젯 설정 (계정 단위: 같은 위젯 소스는 모두 같은 설정, 스트림랩스와 같다) */
   widgetSettings: Record<WidgetKind, WidgetOptions>;
   live: LiveState;
@@ -455,23 +457,16 @@ const talk: Scene = {
 const waiting: Scene = { id: 'scene-wait', name: '방송 대기 화면', sources: [makeSource('text', { x: 0.25, y: 0.45, w: 0.5, h: 0.1 }), makeSource('image', { x: 0, y: 0, w: 1, h: 1 })] };
 waiting.sources[0].options = { ...waiting.sources[0].options, text: '잠시 후 방송이 시작됩니다' };
 
-export const LAYOUTS: Record<LayoutId, { name: string; desc: string; slots: number; defaults: ElementId[] }> = {
-  default: { name: '기본', desc: '미리보기 · 아래 3칸', slots: 4, defaults: ['display', 'scenes', 'sources', 'mixer'] },
-  classic: { name: '왼쪽 열', desc: '왼쪽 세로 3칸 · 큰 미리보기', slots: 4, defaults: ['display', 'scenes', 'sources', 'mixer'] },
-  sidebar: { name: '오른쪽 열', desc: '큰 미리보기 · 오른쪽 세로 3칸', slots: 4, defaults: ['display', 'scenes', 'sources', 'mixer'] },
-  pyramid: { name: '피라미드', desc: '미리보기 · 넓은 1칸 · 2칸', slots: 4, defaults: ['display', 'sources', 'scenes', 'mixer'] },
-};
-
 /**
  * 장면·소스·오디오·송출 설정·배치·위젯 설정을 이 PC(localStorage)에 남긴다.
  * 스트림 키는 여기에 남기지 않는다 (기억하기는 메인 프로세스가 윈도우 보안 저장소로 암호화해 저장, src/studio/streamKey.ts).
  */
 const SAVE_KEY = 'toona.studio';
-type Saved = Pick<StudioState, 'scenes' | 'activeSceneId' | 'mixer' | 'stream' | 'record' | 'hotkeys' | 'globalHotkeys' | 'sceneRules' | 'layout' | 'bottomHeight' | 'widgetSettings' | 'dualOutput' | 'transition' | 'collections' | 'collectionId' | 'collectionData'>;
-function loadSaved(): Partial<Saved> {
+type Saved = Pick<StudioState, 'scenes' | 'activeSceneId' | 'mixer' | 'stream' | 'record' | 'hotkeys' | 'globalHotkeys' | 'sceneRules' | 'panels' | 'panelsLocked' | 'widgetSettings' | 'dualOutput' | 'transition' | 'collections' | 'collectionId' | 'collectionData'>;
+function loadSaved(): Partial<Saved> & { layout?: LegacyLayout } {
   try {
     const raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(SAVE_KEY);
-    const v = raw ? (JSON.parse(raw) as Partial<Saved>) : {};
+    const v = raw ? (JSON.parse(raw) as Partial<Saved> & { layout?: LegacyLayout }) : {};
     return Array.isArray(v.scenes) && v.scenes.length && Array.isArray(v.mixer) ? v : {};
   } catch {
     return {};
@@ -504,12 +499,6 @@ const saved = (() => {
   if (v.collectionData) v.collectionData = Object.fromEntries(Object.entries(v.collectionData).map(([id, d]) => [id, { ...d, scenes: migrateWidgetSources(d.scenes ?? []) }]));
   return v;
 })();
-
-/** 저장된 배치가 지금 칸 수·요소와 맞는지 (0.1.x의 미니 피드 칸이 남아 있으면 기본 배치로) */
-function validLayout(l: EditorLayout | undefined): l is EditorLayout {
-  const ok: (ElementId | null)[] = ['display', 'scenes', 'sources', 'mixer', null];
-  return !!l && l.id in LAYOUTS && l.slots.length === LAYOUTS[l.id].slots && l.slots.every((x) => ok.includes(x));
-}
 
 /** 첫 실행 안내를 본 적 있는지 */
 export const ONBOARDED_KEY = 'toona.studio.onboarded';
@@ -554,8 +543,10 @@ export const studioStore = createStore<StudioState>({
   selectedDisplay: 'horizontal',
   dualOutput: saved.dualOutput ?? false,
   studioMode: false,
-  layout: validLayout(saved.layout) ? saved.layout : { id: 'default', slots: [...LAYOUTS.default.defaults] },
-  bottomHeight: saved.bottomHeight ?? 240,
+  // 0.4.6까지의 4칸 배치(saved.layout)는 기능 창 배치로 옮긴다
+  panels: normalizePanels(saved.panels, saved.layout),
+  panelsLocked: saved.panelsLocked === true,
+  placingPanel: null,
   widgetSettings: Object.fromEntries(Object.entries(DEFAULT_WIDGET_SETTINGS).map(([k, v]) => [k, { ...v, ...saved.widgetSettings?.[k as WidgetKind] }])) as Record<WidgetKind, WidgetOptions>,
   live: { state: 'off' },
   targetStatus: {},
@@ -624,7 +615,7 @@ export const studioStore = createStore<StudioState>({
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 let lastSaved: Saved | null = null;
-const SAVED_KEYS: (keyof Saved)[] = ['scenes', 'activeSceneId', 'mixer', 'stream', 'record', 'hotkeys', 'globalHotkeys', 'sceneRules', 'layout', 'bottomHeight', 'widgetSettings', 'dualOutput', 'transition', 'collections', 'collectionId', 'collectionData'];
+const SAVED_KEYS: (keyof Saved)[] = ['scenes', 'activeSceneId', 'mixer', 'stream', 'record', 'hotkeys', 'globalHotkeys', 'sceneRules', 'panels', 'panelsLocked', 'widgetSettings', 'dualOutput', 'transition', 'collections', 'collectionId', 'collectionData'];
 studioStore.subscribe(() => {
   const s = studioStore.get();
   if (lastSaved && SAVED_KEYS.every((k) => lastSaved![k] === s[k])) return;

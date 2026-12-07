@@ -1,7 +1,7 @@
-// 편집기 아래 칸: 장면 · 소스 · 믹서 (스트림랩스 SceneSelector / SourceSelector / Mixer 배치).
+// 편집기 기능 창: 장면 · 소스 · 믹서 (스트림랩스 SceneSelector / SourceSelector / Mixer 배치). 그 밖의 기능 창은 dock/panels.tsx.
 // 칸마다 머리줄(굵은 제목 + 오른쪽 아이콘 버튼)과 목록 상자로 되어 있다.
-import { Blend, Check, ChevronDown, ChevronRight, Copy, Folder, FolderOpen, FileUp, FolderCog, Eye, EyeOff, GripVertical, Lock, LockOpen, Monitor, MonitorUp, MoreHorizontal, Pencil, Plus, Settings, Settings2, SlidersHorizontal, Smartphone, Trash2, Volume2, VolumeX } from 'lucide-react';
-import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Blend, Check, ChevronDown, ChevronRight, Copy, Folder, FolderOpen, FileUp, FolderCog, Eye, EyeOff, GripVertical, Lock, LockOpen, Monitor, MonitorUp, MoreHorizontal, Pencil, Plus, Settings, Settings2, SlidersHorizontal, Smartphone, Trash2, Volume2, VolumeX, X } from 'lucide-react';
+import { Fragment, createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useStore } from '../../state/store';
 import { engineStore } from '../engine';
 import { Popover } from '../../components/ui';
@@ -42,19 +42,41 @@ import {
   type StudioSource,
 } from '../store';
 
+/**
+ * 기능 창 틀이 넘겨 주는 것 (dock/TileCanvas.tsx): 머리줄을 끌면 창 옮기기, [닫기] 버튼.
+ * 기능 창 밖(예: 시험)에서 쓰면 없음 → 그냥 칸 머리줄.
+ */
+export const TileContext = createContext<{ onHeaderPointerDown?: (e: React.PointerEvent) => void; onClose?: () => void; title?: string } | null>(null);
+
+/** 머리줄 안의 버튼·입력을 누를 때는 창 옮기기를 시작하지 않는다 */
+const fromControl = (e: React.PointerEvent) => !!(e.target as HTMLElement).closest('button, a, input, select, textarea, label, [role="menu"]');
+
 /** 칸 머리줄 + 목록 상자 */
 export function Panel({ title, actions, children, collapsible, testId }: { title: ReactNode; actions?: ReactNode; children: ReactNode; collapsible?: boolean; testId?: string }) {
   const [open, setOpen] = useState(true);
+  const tile = useContext(TileContext);
+  const drag = tile?.onHeaderPointerDown;
   return (
     <section data-testid={testId} className="h-full min-h-0 min-w-0 flex flex-col">
-      <header className="h-9 shrink-0 flex items-center gap-1.5 px-1">
+      <header
+        data-tile-header={drag ? '' : undefined}
+        onPointerDown={drag ? (e) => !fromControl(e) && drag(e) : undefined}
+        className={`h-9 shrink-0 flex items-center gap-1.5 px-1 select-none ${drag ? 'cursor-grab active:cursor-grabbing' : ''}`}
+      >
         {collapsible && (
           <button aria-label={open ? '접기' : '펼치기'} onClick={() => setOpen((v) => !v)} className="text-text-tertiary hover:text-text">
             <ChevronDown size={14} className={open ? '' : '-rotate-90'} />
           </button>
         )}
         <h2 className="text-[0.9375rem] font-bold text-text whitespace-nowrap">{title}</h2>
-        <div className="flex-1 flex items-center justify-end gap-0.5">{actions}</div>
+        <div className="flex-1 flex items-center justify-end gap-0.5">
+          {actions}
+          {tile?.onClose && (
+            <HeadBtn label={`${tile.title ?? ''} 기능 창 닫기`} onClick={tile.onClose}>
+              <X size={15} />
+            </HeadBtn>
+          )}
+        </div>
       </header>
       {open && <div className="flex-1 min-h-0 rounded-control bg-surface border border-line overflow-hidden flex flex-col">{children}</div>}
     </section>
