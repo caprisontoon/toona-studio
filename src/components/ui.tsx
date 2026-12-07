@@ -14,7 +14,7 @@ export function Modal({ title, onClose, children, width = 'max-w-md', footer }: 
   const close = useCallback(() => onClose(), [onClose]);
   const ref = useOutsideClick<HTMLDivElement>(close);
   return (
-    <div className="fixed inset-0 z-modal flex items-center justify-center bg-scrim p-4">
+    <div data-modal className="fixed inset-0 z-modal flex items-center justify-center bg-scrim p-4">
       <div ref={ref} role="dialog" aria-modal className={`pop w-full ${width} max-h-[90vh] flex flex-col rounded-card bg-surface border border-line text-text shadow-float overflow-hidden`}>
         {title !== undefined && (
           <div className="flex items-center gap-2 pl-4 pr-2 h-11 shrink-0 border-b border-line">
@@ -34,7 +34,7 @@ export function Modal({ title, onClose, children, width = 'max-w-md', footer }: 
 /** 확인·알림창: 모달과 같은 표면, 버튼은 오른쪽 아래 가로 배치 */
 function AlertShell({ children, onBackdrop }: { children: ReactNode; onBackdrop?: () => void }) {
   return (
-    <div className="fixed inset-0 z-alert flex items-center justify-center bg-scrim p-4" onPointerDown={(e) => onBackdrop && e.target === e.currentTarget && onBackdrop()}>
+    <div data-modal className="fixed inset-0 z-alert flex items-center justify-center bg-scrim p-4" onPointerDown={(e) => onBackdrop && e.target === e.currentTarget && onBackdrop()}>
       <div role="alertdialog" className="pop w-[340px] max-w-full rounded-card bg-surface border border-line shadow-float p-5 text-left">{children}</div>
     </div>
   );

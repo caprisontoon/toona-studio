@@ -456,9 +456,15 @@ function useEngineSelection(orientation: Orientation, editable: boolean, empty: 
   useEffect(() => sendRef.current(), [key]);
 }
 
-/** 이 칸 위에 떠 있는 메뉴·팝오버·알림이 있는지 */
+/**
+ * 이 칸 위에 떠 있는 메뉴·팝오버·알림·창이 있는지.
+ * 엔진 화면은 웹 화면보다 위에 그려지는 창이라, 겹치면 숨겨야 그 아래 창이 보이고 눌린다.
+ * 확인 창(alertdialog)·업데이트 알림처럼 화면 전체를 덮는 창(data-modal)도 포함한다.
+ * (0.5.0까지 alertdialog가 빠져 있어서, 업데이트 알림이 엔진 화면 뒤에 숨고 반투명 막만 보여 아무것도 못 누르는 일이 있었다)
+ */
+export const FLOATING_SELECTOR = '[role="status"], [role="menu"], [role="dialog"], [role="alertdialog"], [role="alert"], [data-floating], [data-modal]';
 function overlapsFloating(r: DOMRect) {
-  for (const el of document.querySelectorAll('[role="status"], [role="menu"], [role="dialog"], [role="alert"], [data-floating]')) {
+  for (const el of document.querySelectorAll(FLOATING_SELECTOR)) {
     const b = el.getBoundingClientRect();
     if (b.width && b.height && b.left < r.right && b.right > r.left && b.top < r.bottom && b.bottom > r.top) return true;
   }

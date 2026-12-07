@@ -158,7 +158,7 @@ function UpdatePrompt() {
   }, []);
   if (!desktop?.updates || live || !(s.state === 'available' || s.state === 'downloading' || s.state === 'downloaded')) return null;
   return (
-    <div className="fixed inset-0 z-alert flex items-center justify-center bg-scrim p-4">
+    <div data-modal className="fixed inset-0 z-alert flex items-center justify-center bg-scrim p-4">
       <div role="alertdialog" aria-label="업데이트" className="pop w-[380px] max-w-full rounded-card bg-surface border border-line shadow-float p-5 text-text">
         {s.state === 'available' ? (
           <>
