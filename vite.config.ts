@@ -2,6 +2,7 @@ import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import { execSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 // 설치된 앱이 어느 빌드인지 정보 화면에서 확인할 수 있도록 커밋과 빌드 날짜를 넣는다.
 function buildId(): string {
@@ -20,7 +21,14 @@ process.env.VITE_APP_VERSION ??= JSON.parse(readFileSync(new URL('./package.json
 // base: './' — Electron(file://)과 웹 서버 하위 경로(toon.at/widget/controller/...) 모두에서 동작하도록 상대 경로로 빌드한다.
 export default defineConfig({
   base: './',
-  plugins: [react()],
+  // JSX를 만들 때 화면 문구를 고른 언어로 바꾼다 (src/i18n/jsx-runtime.ts, 설정 › 일반 › 언어)
+  plugins: [react({ jsxImportSource: '@toona-i18n' })],
+  resolve: {
+    alias: {
+      '@toona-i18n/jsx-runtime': fileURLToPath(new URL('./src/i18n/jsx-runtime.ts', import.meta.url)),
+      '@toona-i18n/jsx-dev-runtime': fileURLToPath(new URL('./src/i18n/jsx-dev-runtime.ts', import.meta.url)),
+    },
+  },
   server: { port: 3000, host: '0.0.0.0' },
   build: { outDir: 'dist', emptyOutDir: true },
   test: { environment: 'node', include: ['src/**/*.test.ts', 'electron/**/*.test.ts'] },

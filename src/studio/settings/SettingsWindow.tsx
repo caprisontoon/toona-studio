@@ -12,6 +12,7 @@ import { desktop, openUrl, type AppInfo, type UpdateStatus } from '../../platfor
 import { Confirm, Toggle } from '../../components/ui';
 import { SBtn, Seg, Tag, inputCls } from '../parts';
 import { ChildWindow } from '../Window';
+import { LANGUAGES, isLang } from '../../i18n';
 import { captureState, currentActions } from '../shortcuts';
 import { FIXED_KEYS, RESERVED, canBeGlobal, comboFromEvent, conflictOf, keyOf, showKey, type HotkeyAction, type HotkeyGroup } from '../hotkeys';
 import { CHANNEL_META, bitrateRange, setHotkey, setRecord, studioStore, type SettingsTab, type StreamSettings } from '../store';
@@ -92,8 +93,18 @@ const setStream = (patch: Partial<StreamSettings>) => studioStore.set((s) => ({ 
 function General() {
   const panelCount = useStore(studioStore, (s) => Object.keys(s.panels).length);
   const [reset, setReset] = useState(false);
+  const language = useStore(settingsStore, (s) => s.language);
   return (
     <div>
+      <Row label="언어" desc="화면에 보이는 글자의 언어예요. 장면 이름·후원 메시지처럼 직접 입력한 내용은 바뀌지 않아요.">
+        <select aria-label="언어" value={language} onChange={(e) => isLang(e.target.value) && settingsStore.set({ language: e.target.value })} className={`${inputCls} w-44`}>
+          {LANGUAGES.map((l) => (
+            <option key={l.id} value={l.id} lang={l.id}>
+              {l.label}
+            </option>
+          ))}
+        </select>
+      </Row>
       <Row label="방송 중에 창을 닫을 때 확인" desc="방송 중에 X를 누르면 방송을 끝내고 닫을지 먼저 물어봐요.">
         <Tag tone="success">항상 켜짐</Tag>
       </Row>
