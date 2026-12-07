@@ -1870,6 +1870,12 @@ export class ObsEngine {
     step('소리 정리', () => {
       for (const id of [...this.audio.keys()]) this.releaseAudio(id);
     });
+    // 전환 효과가 방송 장면을 붙잡고 있으면 장면 항목이 안 지워져 화면 정리가 실패한다 (스트림랩스도 전환을 먼저 정리)
+    step('전환 정리', () => {
+      this.osn.Global.setOutputSource(0, null);
+      this.transition?.release();
+      this.transition = null;
+    });
     step('장면 정리', () => {
       this.dropTbar();
       for (const r of this.retired) {
