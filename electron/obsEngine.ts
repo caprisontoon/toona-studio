@@ -1536,6 +1536,9 @@ export class ObsEngine {
     try {
       n.OBS_content_setDrawGuideLines?.(name, on);
       n.OBS_content_setDrawRotationHandle?.(name, false);
+      // 선택 테두리 색: 빨강 (화면 SEL_COLOR #ff2b2b와 같게). 기본은 OBS 초록.
+      // 엔진은 다섯 번째 값을 꼭 읽고(빼면 안 됨) '0~1 × 255'로 투명도를 만든다. 0이면 불투명 (설치 파일 분석: docs/studio/설치파일-분석.md)
+      n.OBS_content_setOutlineColor?.(name, 255, 43, 43, 0);
     } catch (e) {
       console.warn('[engine] 미리보기 가이드선 설정 실패', e);
     }

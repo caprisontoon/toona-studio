@@ -53,24 +53,69 @@ export function aabb(b: Box, rot: number): Box {
 }
 
 /**
- * 옮길 때 스냅: 상자(회전했으면 감싸는 상자)의 왼쪽·오른쪽·가운데가 캔버스 왼쪽·오른쪽·가운데에서 thr 픽셀 안이면 붙인다.
- * 세로도 같다. 가장 가까운 것 하나만.
+ * 옮길 때 스냅 (OBS 미리보기 GetSnapOffset · GetSourceSnapOffset과 같은 규칙, 기본 설정 그대로):
+ * - 화면 가장자리: 왼쪽 → 없으면 오른쪽 (위 → 없으면 아래)
+ * - 다른 소스: 화면 가장자리에 안 붙은 방향만, 다른 소스의 맞은편 변에 붙는다 (내 오른쪽 ↔ 그 왼쪽, 내 왼쪽 ↔ 그 오른쪽).
+ *   다른 축으로 겹쳐 있어야 한다 (옆에 나란히 있을 때만)
+ * - 가운데 붙기는 OBS 기본값처럼 끔 (center = true면 켬)
+ * 회전했으면 감싸는 상자로 본다. thr = 캔버스 픽셀.
  */
-export function snapMove(b: Box, rot: number, W: number, H: number, thr: number): Box {
+export function snapMove(b: Box, rot: number, W: number, H: number, thr: number, others: Box[] = [], center = false): Box {
   const a = aabb(b, rot);
-  const pick = (cands: number[]) => {
-    let best = 0;
-    let bestAbs = thr;
-    for (const d of cands)
-      if (Math.abs(d) <= bestAbs) {
-        best = d;
-        bestAbs = Math.abs(d);
-      }
-    return best;
-  };
-  const dx = pick([-a.x, W - (a.x + a.w), W / 2 - (a.x + a.w / 2)]);
-  const dy = pick([-a.y, H - (a.y + a.h), H / 2 - (a.y + a.h / 2)]);
+  const r = a.x + a.w;
+  const btm = a.y + a.h;
+  let dx = 0;
+  let dy = 0;
+  if (Math.abs(a.x) < thr) dx = -a.x;
+  else if (Math.abs(W - r) < thr) dx = W - r;
+  if (center && Math.abs(W - a.w) > thr && Math.abs(W / 2 - (a.x + a.w / 2)) < thr) dx = W / 2 - (a.x + a.w / 2);
+  if (Math.abs(a.y) < thr) dy = -a.y;
+  else if (Math.abs(H - btm) < thr) dy = H - btm;
+  if (center && Math.abs(H - a.h) > thr && Math.abs(H / 2 - (a.y + a.h / 2)) < thr) dy = H / 2 - (a.y + a.h / 2);
+  let sx: number | null = null;
+  let sy: number | null = null;
+  const nearer = (cur: number | null, d: number) => (Math.abs(d) < thr && (cur === null || Math.abs(d) < Math.abs(cur)) ? d : cur);
+  for (const o of others) {
+    const or = o.x + o.w;
+    const ob = o.y + o.h;
+    if (!dx && a.y < ob && btm > o.y) {
+      sx = nearer(sx, o.x - r);
+      sx = nearer(sx, or - a.x);
+    }
+    if (!dy && a.x < or && r > o.x) {
+      sy = nearer(sy, o.y - btm);
+      sy = nearer(sy, ob - a.y);
+    }
+  }
+  if (sx !== null) dx = sx;
+  if (sy !== null) dy = sy;
   return { ...b, x: b.x + dx, y: b.y + dy };
+}
+
+/** 점이 (회전한) 상자 안에 있는지 */
+export function hitBox(b: Box, rot: number, px: number, py: number) {
+  const cx = b.x + b.w / 2;
+  const cy = b.y + b.h / 2;
+  const p = rotatePoint(px - cx, py - cy, -rot);
+  return Math.abs(p.x) <= b.w / 2 && Math.abs(p.y) <= b.h / 2;
+}
+
+/**
+ * 겹친 소스 돌아가며 고르기 (스트림랩스 editor.handleMouseUp): 이미 고른 소스를 움직이지 않고 누르면 그 자리에 겹친 다음(아래) 소스를 고른다.
+ * ids: 그 자리에 있는 소스들, 위에서 아래 순서
+ */
+export function nextAtPoint(ids: string[], current: string | null) {
+  if (ids.length < 2 || !current) return null;
+  const i = ids.indexOf(current);
+  return i < 0 ? null : ids[(i + 1) % ids.length];
+}
+
+/** 회전 붙기 (OBS RotateItem): Shift = 15도마다(7.5도 안), Ctrl = 안 붙음, 그 밖에는 45도마다 5도 안이면 붙는다 */
+export function snapRotation(deg: number, shift: boolean, ctrl: boolean) {
+  if (shift) return Math.round(deg / 15) * 15;
+  if (ctrl) return deg;
+  const near = Math.round(deg / 45) * 45;
+  return Math.abs(deg - near) < 5 ? near : deg;
 }
 
 /**

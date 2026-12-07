@@ -19,7 +19,8 @@ export interface SelectionDrawing {
   canvasW: number;
   canvasH: number;
   hover?: DrawBox | null;
-  sel?: (DrawBox & { locked?: boolean }) | null;
+  /** native: 엔진이 이미 테두리·손잡이·거리 선을 그린다 → 회전 손잡이만 그린다 */
+  sel?: (DrawBox & { locked?: boolean; native?: boolean }) | null;
   group?: DrawBox | null;
   hints?: DrawBox[];
 }
@@ -46,6 +47,9 @@ function boxG(b: DrawBox, width: number, height: number, inner: (w: number, h: n
 const rect = (w: number, h: number, color: string, sw: number, dash = false) =>
   `<rect x="${n(-w / 2)}" y="${n(-h / 2)}" width="${n(w)}" height="${n(h)}" fill="none" stroke="${color}" stroke-width="${sw}"${dash ? ' stroke-dasharray="6 4"' : ''}/>`;
 
+const rotKnob = (h: number) =>
+  `<line x1="0" y1="${n(-h / 2)}" x2="0" y2="${n(-h / 2 - ROT_KNOB)}" stroke="${SEL_COLOR}" stroke-width="2"/><circle cx="0" cy="${n(-h / 2 - ROT_KNOB)}" r="4.5" fill="${SEL_COLOR}"/>`;
+
 /** SVG 조각 (바깥 <svg>는 쓰는 쪽이 감싼다). width·height = 칸 크기(CSS 픽셀) */
 export function selectionSvg(d: SelectionDrawing, width: number, height: number): string {
   if (!(width > 0 && height > 0)) return '';
@@ -54,7 +58,10 @@ export function selectionSvg(d: SelectionDrawing, width: number, height: number)
   if (d.hover) out += boxG(d.hover, width, height, (w, h) => rect(w, h, HOVER_COLOR, 2));
   if (d.group)
     out += boxG(d.group, width, height, (w, h) => rect(w, h, SEL_COLOR, 2, true) + `<rect x="${n(w / 2 - 4)}" y="${n(h / 2 - 4)}" width="8" height="8" fill="${SEL_COLOR}"/>`);
-  if (d.sel) {
+  if (d.sel?.native && !d.sel.locked) {
+    // 엔진 미리보기(OBS 방식)가 빨간 테두리·손잡이 8개·거리 선을 직접 그린다. 회전 손잡이만 덧그린다
+    out += boxG(d.sel, width, height, (_w, h) => rotKnob(h));
+  } else if (d.sel) {
     const s = d.sel;
     // 거리 선: 캔버스 픽셀로 계산해 칸 크기로 줄인다
     const kx = width / d.canvasW;
@@ -75,7 +82,7 @@ export function selectionSvg(d: SelectionDrawing, width: number, height: number)
       let g = rect(w, h, SEL_COLOR, 2);
       if (!s.locked) {
         const r = HANDLE_PX / 2;
-        g += `<line x1="0" y1="${n(-h / 2)}" x2="0" y2="${n(-h / 2 - ROT_KNOB)}" stroke="${SEL_COLOR}" stroke-width="2"/><circle cx="0" cy="${n(-h / 2 - ROT_KNOB)}" r="4.5" fill="${SEL_COLOR}"/>`;
+        g += rotKnob(h);
         for (const [hx, hy] of HANDLES) g += `<rect x="${n((hx * w) / 2 - r)}" y="${n((hy * h) / 2 - r)}" width="${HANDLE_PX}" height="${HANDLE_PX}" fill="${SEL_COLOR}"/>`;
       }
       return g;
@@ -101,7 +108,7 @@ export function cleanDrawing(v: unknown): SelectionDrawing | null {
     canvasW: d.canvasW,
     canvasH: d.canvasH,
     hover: box(d.hover),
-    sel: sel ? { ...sel, locked: (d.sel as { locked?: unknown }).locked === true } : null,
+    sel: sel ? { ...sel, locked: (d.sel as { locked?: unknown }).locked === true, native: (d.sel as { native?: unknown }).native === true } : null,
     group: box(d.group),
     hints: Array.isArray(d.hints) ? (d.hints.slice(0, 40).map(box).filter(Boolean) as DrawBox[]) : [],
   };

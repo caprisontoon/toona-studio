@@ -3,7 +3,8 @@
 // - 가로/세로 모드: 가로 화면 + 세로(9:16) 화면 나란히. 소스마다 보일 화면을 고른다
 // - 스튜디오 모드: 편집 화면(왼쪽) · [전환] · 방송 화면(오른쪽)
 // OBS 미리보기처럼: 마우스를 올리면 파란 테두리, 누르면 선택(빨간 테두리 + 손잡이 8개 + 회전 손잡이 + 캔버스 변까지 거리 px).
-// 끌면 이동(가장자리·가운데에 붙음, Ctrl = 안 붙음), 모서리 손잡이는 비율 유지(Shift = 자유), 변 손잡이는 한쪽만. 방송 화면은 고칠 수 없다.
+// 끌면 이동(화면 가장자리·다른 소스 변에 붙음, Ctrl = 안 붙음), 모서리 손잡이는 비율 유지(Shift = 자유), 변 손잡이는 한쪽만,
+// 회전은 45도 근처에서 붙음(Shift = 15도씩). 붙기·회전 규칙은 OBS 소스와 스트림랩스 설치 파일 분석 결과를 따랐다. 방송 화면은 고칠 수 없다.
 // 방송 엔진이 켜져 있으면 가로 화면 위에 OBS가 그린 실제 화면(캡처·카메라 포함)을 겹친다 (EngineSurface).
 // OBS 화면은 클릭이 통과하므로 끌기·오른쪽 클릭은 아래 편집 화면이 그대로 받는다.
 import { ArrowRight, Info, Plus, Sparkles, SquareArrowOutUpRight } from 'lucide-react';
@@ -18,7 +19,7 @@ import { openSourceMenu } from './SourceMenu';
 import { SBtn } from '../parts';
 import { XfSourceView } from '../XfSourceView';
 import { cleanTransform, normRotation } from '../transform';
-import { HANDLES, handleCursor, resizeBox, rotateBy, snapMove, type Box, type Handle } from './boxMath';
+import { HANDLES, aabb, handleCursor, hitBox, nextAtPoint, resizeBox, rotateBy, snapMove, snapRotation, type Box, type Handle } from './boxMath';
 import { ROT_KNOB, hasDrawing, selectionSvg, type SelectionDrawing } from './selectionDraw';
 import { transitionLabel } from '../transitions';
 import { activeScene, findSource, groupBounds, isWidget, openSettings, programScene, setHighlight, studioStore, transition, updateSource, updateSources, verticalRect, type Rect, type Scene, type StudioSource } from '../store';
@@ -105,7 +106,7 @@ function Fit({ ratio, children }: { ratio: number; children: React.ReactNode }) 
 }
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
-/** 옮길 때 캔버스 가장자리·가운데에 붙는 거리 (화면 픽셀) */
+/** 옮길 때 붙는 거리 (화면 픽셀, OBS 기본값 10) */
 const SNAP_PX = 10;
 const rectOf = (src: StudioSource, o: Orientation): Rect => (o === 'vertical' ? verticalRect(src) : src);
 const shows = (src: StudioSource, o: Orientation) => src.visible && (src.display ?? 'both') !== (o === 'vertical' ? 'horizontal' : 'vertical');
@@ -129,24 +130,29 @@ function Canvas({ scene, orientation, editable, chip }: { scene: Scene; orientat
    * 끌기 공통: 마우스 움직임은 화면 한 프레임에 한 번만 반영한다 (매 움직임마다 장면 전체를 다시 보내면 무거움).
    * step(dx, dy, ev): 누른 곳에서 움직인 거리(캔버스 픽셀)
    */
-  const dragLoop = (e: React.PointerEvent, step: (dx: number, dy: number, ev: PointerEvent) => void) => {
+  const dragLoop = (e: React.PointerEvent, step: (dx: number, dy: number, ev: PointerEvent) => void, onClick?: () => void) => {
     const el = ref.current!.getBoundingClientRect();
     const k = W / el.width;
     const sx = e.clientX;
     const sy = e.clientY;
     let last: PointerEvent | null = null;
     let raf = 0;
+    // 3px 넘게 움직여야 끌기로 본다 (그 전에는 누르기)
+    let moved = false;
     const run = () => {
       raf = 0;
-      if (last) step((last.clientX - sx) * k, (last.clientY - sy) * k, last);
+      if (last && moved) step((last.clientX - sx) * k, (last.clientY - sy) * k, last);
     };
     const move = (ev: PointerEvent) => {
       last = ev;
+      if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 3) return;
+      moved = true;
       if (!raf) raf = requestAnimationFrame(run);
     };
     const up = () => {
       if (raf) cancelAnimationFrame(raf);
       run();
+      if (!moved) onClick?.();
       setDragging(false);
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
@@ -161,12 +167,25 @@ function Canvas({ scene, orientation, editable, chip }: { scene: Scene; orientat
   const startDrag = (e: React.PointerEvent, src: StudioSource, mode: 'move' | 'resize' | 'rotate', handle: Handle = [1, 1]) => {
     e.stopPropagation();
     if (!editable || e.button !== 0) return;
+    const wasSelected = selected === src.id;
     studioStore.set({ selectedSourceId: src.id, selectedGroupId: null, selectedDisplay: orientation });
     if (highlight && !highlight.sourceIds.includes(src.id)) setHighlight(null);
-    if (src.locked || !ref.current) return;
+    if (!ref.current) return;
+    // 잠긴 소스는 움직이지 않는다. 고른 채로 다시 누르면 겹친 다음 소스로
+    if (src.locked) {
+      if (wasSelected && mode === 'move') selectBelow(e, src.id);
+      return;
+    }
     const r0 = rectOf(src, orientation);
     const start: Box = { x: r0.x * W, y: r0.y * H, w: r0.w * W, h: r0.h * H };
     const rot0 = src.xf?.rotation ?? 0;
+    // 붙을 수 있는 다른 소스 (보이는 것, 감싸는 상자)
+    const others = scene.sources
+      .filter((x) => x.id !== src.id && shows(x, orientation))
+      .map((x) => {
+        const r = rectOf(x, orientation);
+        return aabb({ x: r.x * W, y: r.y * H, w: r.w * W, h: r.h * H }, x.xf?.rotation ?? 0);
+      });
     const apply = (b: Box) => {
       // 가운데가 캔버스에서 너무 멀리 나가지 않게
       const cx = clamp(b.x + b.w / 2, -0.25 * W, 1.25 * W);
@@ -178,18 +197,34 @@ function Canvas({ scene, orientation, editable, chip }: { scene: Scene; orientat
     const { k, el } = dragLoop(e, (dx, dy, ev) => {
       if (mode === 'move') {
         const moved = { ...start, x: start.x + dx, y: start.y + dy };
-        // Ctrl을 누르면 붙지 않게
-        apply(ev.ctrlKey ? moved : snapMove(moved, rot0, W, H, SNAP_PX * k));
+        // Ctrl을 누르면 붙지 않게 (OBS·스트림랩스와 같음)
+        apply(ev.ctrlKey ? moved : snapMove(moved, rot0, W, H, SNAP_PX * k, others));
       } else if (mode === 'resize') {
         apply(resizeBox(start, rot0, handle, dx, dy, !!handle[0] && !!handle[1] && !ev.shiftKey));
       } else {
         const p0 = { x: (e.clientX - el.left) * k, y: (e.clientY - el.top) * k };
-        let deg = rotateBy(start, rot0, p0, { x: p0.x + dx, y: p0.y + dy });
-        if (ev.shiftKey) deg = Math.round(deg / 15) * 15;
+        const deg = snapRotation(rotateBy(start, rot0, p0, { x: p0.x + dx, y: p0.y + dy }), ev.shiftKey, ev.ctrlKey);
         const cur = findSource(src.id);
         updateSource(src.id, { xf: cleanTransform({ ...(cur?.xf ?? {}), rotation: normRotation(deg) }) });
       }
-    });
+    }, mode === 'move' && wasSelected ? () => selectBelow(e, src.id) : undefined);
+  };
+
+  /** 고른 소스를 누르기만 했을 때: 그 자리에 겹친 다음 소스를 고른다 (스트림랩스와 같음) */
+  const selectBelow = (e: React.PointerEvent, current: string) => {
+    const el = ref.current?.getBoundingClientRect();
+    if (!el) return;
+    const px = ((e.clientX - el.left) / el.width) * W;
+    const py = ((e.clientY - el.top) / el.height) * H;
+    const ids = scene.sources
+      .filter((x) => shows(x, orientation))
+      .filter((x) => {
+        const r = rectOf(x, orientation);
+        return hitBox({ x: r.x * W, y: r.y * H, w: r.w * W, h: r.h * H }, x.xf?.rotation ?? 0, px, py);
+      })
+      .map((x) => x.id);
+    const next = nextAtPoint(ids, current);
+    if (next) studioStore.set({ selectedSourceId: next, selectedGroupId: null, selectedDisplay: orientation });
   };
 
   /** 그룹 옮기기·크기 조절: 그룹 상자 기준으로 잠기지 않은 소스를 같이 움직인다 */
@@ -399,7 +434,9 @@ function useEngineSelection(orientation: Orientation, editable: boolean, empty: 
       const el = ref.current;
       if (!el) return;
       const r = el.getBoundingClientRect();
-      const d = drawRef.current;
+      // 엔진은 고른 소스(잠기지 않은 것)의 빨간 테두리·손잡이·거리 선을 직접 그린다 (스트림랩스와 같은 방식) → 이 창에는 회전 손잡이·마우스 올림·그룹만
+      const d0 = drawRef.current;
+      const d = d0?.sel && !d0.sel.locked ? { ...d0, sel: { ...d0.sel, native: true } } : d0;
       const hidden = blocked || r.width < 4 || overlapsFloating(r);
       const payload = hidden || !hasDrawing(d) ? null : { region: { x: r.left, y: r.top, width: r.width, height: r.height }, draw: d! };
       const k = JSON.stringify(payload);

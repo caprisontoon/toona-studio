@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aabb, handleCursor, resizeBox, rotateBy, snapMove, spacingLines } from './boxMath';
+import { aabb, handleCursor, resizeBox, rotateBy, snapMove, snapRotation, spacingLines, hitBox, nextAtPoint } from './boxMath';
 import { cleanDrawing, hasDrawing, selectionSvg } from './selectionDraw';
 
 const close = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThan(0.01);
@@ -13,13 +13,41 @@ describe('boxMath', () => {
     close(a.h, 200);
   });
 
-  it('옮길 때 가장자리·가운데에 붙는다', () => {
+  it('옮길 때 가장자리에 붙는다 (OBS 기본: 가운데는 안 붙음)', () => {
     expect(snapMove({ x: 6, y: 300, w: 100, h: 100 }, 0, 1920, 1080, 10)).toMatchObject({ x: 0, y: 300 });
     expect(snapMove({ x: 1816, y: 975, w: 100, h: 100 }, 0, 1920, 1080, 10)).toMatchObject({ x: 1820, y: 980 });
-    // 가운데
-    expect(snapMove({ x: 905, y: 485, w: 100, h: 100 }, 0, 1920, 1080, 10)).toMatchObject({ x: 910, y: 490 });
-    // 멀면 그대로
+    expect(snapMove({ x: 905, y: 485, w: 100, h: 100 }, 0, 1920, 1080, 10)).toMatchObject({ x: 905, y: 485 });
+    expect(snapMove({ x: 905, y: 485, w: 100, h: 100 }, 0, 1920, 1080, 10, [], true)).toMatchObject({ x: 910, y: 490 });
     expect(snapMove({ x: 300, y: 300, w: 100, h: 100 }, 0, 1920, 1080, 10)).toMatchObject({ x: 300, y: 300 });
+  });
+
+  it('다른 소스 맞은편 변에 붙는다 (옆에 나란히 있을 때만)', () => {
+    const other = { x: 500, y: 300, w: 200, h: 200 };
+    // 내 오른쪽(495)이 그 왼쪽(500)에 붙음
+    expect(snapMove({ x: 395, y: 350, w: 100, h: 100 }, 0, 1920, 1080, 10, [other])).toMatchObject({ x: 400 });
+    // 내 왼쪽(706)이 그 오른쪽(700)에 붙음
+    expect(snapMove({ x: 706, y: 350, w: 100, h: 100 }, 0, 1920, 1080, 10, [other])).toMatchObject({ x: 700 });
+    // 세로로 겹치지 않으면 안 붙음
+    expect(snapMove({ x: 395, y: 800, w: 100, h: 100 }, 0, 1920, 1080, 10, [other])).toMatchObject({ x: 395 });
+    // 아래 변에 붙음
+    expect(snapMove({ x: 550, y: 504, w: 100, h: 100 }, 0, 1920, 1080, 10, [other])).toMatchObject({ y: 500 });
+  });
+
+  it('점이 상자 안에 있는지 · 겹친 소스 돌아가며 고르기', () => {
+    expect(hitBox({ x: 0, y: 0, w: 200, h: 100 }, 0, 150, 50)).toBe(true);
+    expect(hitBox({ x: 0, y: 0, w: 200, h: 100 }, 90, 180, 50)).toBe(false);
+    expect(hitBox({ x: 0, y: 0, w: 200, h: 100 }, 90, 100, -40)).toBe(true);
+    expect(nextAtPoint(['a', 'b', 'c'], 'a')).toBe('b');
+    expect(nextAtPoint(['a', 'b', 'c'], 'c')).toBe('a');
+    expect(nextAtPoint(['a'], 'a')).toBeNull();
+    expect(nextAtPoint(['a', 'b'], 'x')).toBeNull();
+  });
+
+  it('회전 붙기', () => {
+    expect(snapRotation(43, false, false)).toBe(45);
+    expect(snapRotation(38, false, false)).toBe(38);
+    expect(snapRotation(38, true, false)).toBe(45);
+    expect(snapRotation(43, false, true)).toBe(43);
   });
 
   it('오른쪽 아래 모서리: 왼쪽 위는 제자리, 비율 유지', () => {
@@ -94,6 +122,14 @@ describe('selectionDraw', () => {
     expect(svg).toContain('<circle');
     expect(svg).toContain('480 px');
     expect(svg).toContain('270 px');
+  });
+
+  it('엔진이 그리는 선택(native)은 회전 손잡이만', () => {
+    const svg = selectionSvg({ canvasW: 1920, canvasH: 1080, sel: { x: 0.25, y: 0.25, w: 0.5, h: 0.5, native: true } }, 960, 540);
+    expect(svg).toContain('<circle');
+    expect(svg).not.toContain('<rect');
+    expect(svg).not.toContain(' px');
+    expect(cleanDrawing({ canvasW: 1, canvasH: 1, sel: { x: 0, y: 0, w: 1, h: 1, native: true } })?.sel?.native).toBe(true);
   });
 
   it('잠긴 소스는 손잡이 없음', () => {
