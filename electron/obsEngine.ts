@@ -1509,8 +1509,8 @@ export class ObsEngine {
           n.OBS_content_createDisplay(handle, name, 0, false, this.video);
           this.displays.set(name, { handle, rect, dark });
         }
-        // 프로젝터에는 선택 테두리 같은 편집 표시를 그리지 않는다
-        n.OBS_content_setShouldDrawUI(name, !projector);
+        // 엔진은 선택 테두리를 그리지 않는다: 테두리·이름표는 화면 위 투명한 창(selectionOverlay.ts)이 그린다 (두 번 그려지지 않게)
+        n.OBS_content_setShouldDrawUI(name, false);
         n.OBS_content_setPaddingSize(name, 0);
       }
       const d = this.displays.get(name);

@@ -134,6 +134,11 @@ export interface DesktopBridge {
     devices(kind: DeviceKind): Promise<DeviceList>;
     /** OBS 미리보기를 이 자리에 (null이면 숨김) */
     display(name: 'main' | 'edit' | 'vertical', rect: DisplayRect | null, dark: boolean): void;
+    /** 엔진 화면 위에 선택 테두리 그리기 (null = 지우기). 칸 위치는 창 안 CSS 픽셀, 상자는 칸 기준 비율 */
+    selection(
+      name: 'main' | 'edit' | 'vertical',
+      payload: { region: { x: number; y: number; width: number; height: number }; boxes: { kind: 'sel' | 'group' | 'hint'; x: number; y: number; w: number; h: number; rot?: number; label?: string; handles?: boolean }[] } | null,
+    ): void;
     pickImage(): Promise<string | null>;
     pickMedia(): Promise<string | null>;
     showFile(file: string): void;

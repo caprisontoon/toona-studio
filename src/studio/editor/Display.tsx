@@ -16,7 +16,7 @@ import { dataSource } from '../../lib/dataSource';
 import { openSourceMenu } from './SourceMenu';
 import { SBtn } from '../parts';
 import { XfSourceView } from '../XfSourceView';
-import { selectionStyle } from '../transform';
+import { normRotation, selectionStyle } from '../transform';
 import { transitionLabel } from '../transitions';
 import { activeScene, groupBounds, isWidget, openSettings, programScene, setHighlight, studioStore, transition, updateSource, updateSources, verticalRect, type Rect, type Scene, type StudioSource } from '../store';
 
@@ -176,6 +176,17 @@ function Canvas({ scene, orientation, editable, chip }: { scene: Scene; orientat
 
   const sel = scene.sources.find((x) => x.id === selected && shows(x, orientation));
   const selRect = sel && rectOf(sel, orientation);
+
+  // 엔진 실제 화면이 위에 겹치면 아래 선택 표시가 가려지므로, 같은 상자를 엔진 화면 위 투명한 창에도 그린다
+  const overlayBoxes: OverlayBox[] = [];
+  if (editable) {
+    for (const src of scene.sources)
+      if (highlight?.sourceIds.includes(src.id) && shows(src, orientation) && src.id !== sel?.id) overlayBoxes.push({ kind: 'hint', ...rectOf(src, orientation) });
+    if (group && gbox) overlayBoxes.push({ kind: 'group', ...gbox, label: `그룹 · ${group.name}` });
+    if (sel && selRect)
+      overlayBoxes.push({ kind: 'sel', ...selRect, rot: normRotation(sel.xf?.rotation ?? 0) || undefined, label: `${sel.name} · ${Math.round(selRect.w * W)}×${Math.round(selRect.h * H)}`, handles: !sel.locked });
+  }
+  useEngineSelection(orientation, editable, scene.sources.length === 0, ref, overlayBoxes);
   return (
     <div
       ref={ref}
@@ -294,6 +305,52 @@ function EngineSurface({ name }: { name: 'main' | 'edit' | 'vertical' }) {
     };
   }, [name, blocked]);
   return <div ref={ref} data-testid={`engine-surface-${name}`} className="absolute inset-0 pointer-events-none" />;
+}
+
+type OverlayBox = { kind: 'sel' | 'group' | 'hint'; x: number; y: number; w: number; h: number; rot?: number; label?: string; handles?: boolean };
+
+/**
+ * 엔진 실제 화면 위에 선택 테두리 그리기 (electron/selectionOverlay.ts).
+ * 엔진 화면이 겹쳐 있을 때만 보내고, 창·메뉴가 위에 뜨면 지운다. 칸 위치가 바뀌면(창 크기 등) 다시 보낸다.
+ */
+function useEngineSelection(orientation: Orientation, editable: boolean, empty: boolean, ref: React.RefObject<HTMLDivElement | null>, boxes: OverlayBox[]) {
+  const on = useStore(engineStore, (e) => e.status.state === 'ready' && e.preview === 'engine');
+  const studio = useStore(studioStore, (s) => s.studioMode);
+  const blocked = useStore(studioStore, (s) => !!(s.settingsTab || s.widgetEditor || s.addSource || s.sourceEditor || s.goLiveOpen || s.statsOpen || s.optimizeOpen || s.contextMenu || s.confirmDeleteId || s.onboarding));
+  const name = orientation === 'vertical' ? (studio ? null : 'vertical') : studio ? 'edit' : 'main';
+  const active = !!desktop?.engine?.selection && on && editable && !empty && !!name;
+  // 상자는 끌 때마다 바뀌므로 ref로 읽는다 (효과를 다시 돌리면 창이 깜빡인다)
+  const boxesRef = useRef(boxes);
+  boxesRef.current = boxes;
+  const sendRef = useRef<() => void>(() => undefined);
+  const key = JSON.stringify(boxes);
+  useEffect(() => {
+    const e = desktop?.engine;
+    if (!active || !e || !name) return;
+    let last = '';
+    const send = () => {
+      const el = ref.current;
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      const list = boxesRef.current;
+      const hidden = blocked || r.width < 4 || overlapsFloating(r);
+      const payload = hidden || list.length === 0 ? null : { region: { x: r.left, y: r.top, width: r.width, height: r.height }, boxes: list };
+      const k = JSON.stringify(payload);
+      if (k === last) return;
+      last = k;
+      e.selection(name, payload);
+    };
+    sendRef.current = send;
+    send();
+    const t = setInterval(send, 150);
+    return () => {
+      clearInterval(t);
+      sendRef.current = () => undefined;
+      e.selection(name, null);
+    };
+  }, [active, name, blocked, ref]);
+  // 상자가 바뀌면 바로 보낸다
+  useEffect(() => sendRef.current(), [key]);
 }
 
 /** 이 칸 위에 떠 있는 메뉴·팝오버·알림이 있는지 */

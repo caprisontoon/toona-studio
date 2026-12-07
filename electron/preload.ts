@@ -93,6 +93,7 @@ contextBridge.exposeInMainWorld('toona', {
     stopRecording: () => ipcRenderer.send('engine:stopRecording'),
     devices: (kind: string) => ipcRenderer.invoke('engine:devices', kind),
     display: (name: string, rect: unknown, dark: boolean) => ipcRenderer.send('engine:display', name, rect, dark),
+    selection: (name: string, payload: unknown) => ipcRenderer.send('engine:selection', name, payload),
     pickImage: () => ipcRenderer.invoke('engine:pickImage'),
     pickMedia: () => ipcRenderer.invoke('engine:pickMedia'),
     showFile: (file: string) => ipcRenderer.send('engine:showFile', file),

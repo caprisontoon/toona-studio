@@ -14,6 +14,7 @@ import { OverlayServer } from './overlay';
 import { StreamKeyStore } from './streamKey';
 import { appLog, initAppLog, logDir } from './appLog';
 import { Projectors, listMonitors, type ProjectorTarget } from './projector';
+import { SelectionOverlays, cleanPayload, type OverlayName } from './selectionOverlay';
 import type { DeviceKind, DisplayRect, EngineSnapshot, OptimizeRequest, RecordOptions, StreamStart, VideoConfig } from '../src/studio/engineSpec';
 
 const DEV_URL = process.env.VITE_DEV_SERVER_URL;
@@ -299,6 +300,13 @@ ipcMain.on('engine:display', (e, name: 'main' | 'edit' | 'vertical', rect: Displ
   if (!win || !['main', 'edit', 'vertical'].includes(name)) return;
   if (rect && rect.width > 0 && rect.height > 0) engine.showDisplay(win, name, rect, dark);
   else engine.hideDisplay(name);
+});
+// 미리보기 선택 표시: 엔진 화면 위에 투명한 창으로 선택 테두리를 그린다 (selectionOverlay.ts)
+const overlays = new SelectionOverlays();
+ipcMain.on('engine:selection', (e, name: OverlayName, payload: unknown) => {
+  const win = senderWindow(e);
+  if (!win || !['main', 'edit', 'vertical'].includes(name)) return;
+  overlays.update(win, name, cleanPayload(payload));
 });
 // 전역 단축키: 화면이 준 목록으로 다시 등록하고, 눌리면 화면에 동작 id를 알린다. 등록 못 한 키 이름을 돌려준다
 ipcMain.handle('hotkeys:setGlobal', (_e, list: { accelerator: string; id: string }[]) => {
