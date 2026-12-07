@@ -82,12 +82,17 @@ async function captureWindow(win: BrowserWindow, file: string): Promise<string |
   }
 }
 
-/** 빨간 점(선택 테두리 색) 세기 */
+/** 빨간 점(선택 테두리 색) 세기. green = OBS 기본 테두리·가이드선 초록 (색이 안 바뀌었는지 보려고) */
 function countRed(file: string) {
   const img = nativeImage.createFromPath(file);
   const bmp = img.toBitmap(); // BGRA
   let n = 0;
-  for (let i = 0; i < bmp.length; i += 4) if (bmp[i + 2] > 180 && bmp[i + 1] < 90 && bmp[i] < 90) n++;
+  let green = 0;
+  for (let i = 0; i < bmp.length; i += 4) {
+    if (bmp[i + 2] > 180 && bmp[i + 1] < 90 && bmp[i] < 90) n++;
+    if (bmp[i + 1] > 150 && bmp[i + 2] < 120 && bmp[i] > 100 && bmp[i] < 200) green++;
+  }
+  log('  색 세기', path.basename(file), '빨강', n, '초록', green);
   return n;
 }
 
@@ -280,6 +285,7 @@ app.whenReady().then(async () => {
     log('미리보기 빨간 점 수: 선택', red, '/ 선택 없음', red0);
     check(file !== null && red - red0 > 200, `미리보기에 엔진이 그린 선택 테두리 (빨간 점 ${red} → 선택 없음 ${red0})`);
     dumpImage(file, 'preview-selection');
+    dumpImage(none, 'preview-noselection');
   }
 
   // 장면 고치기: 위치 바꾸기·숨기기·순서·삭제
