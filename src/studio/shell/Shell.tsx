@@ -13,7 +13,7 @@ import { DROPPED_WARN, stopStream } from '../agent';
 import { hasEngine, saveReplay, toggleRecording, toggleReplay, toggleVirtualCam } from '../engine';
 import { SBtn } from '../parts';
 import { activeScene, openSettings, studioStore, type Page } from '../store';
-import { requestDualOutput, requestStudioMode } from '../modes';
+import { MODE_MESSAGES, outputsBusy, requestDualOutput, requestStudioMode } from '../modes';
 import { fireTest, TESTS } from '../testWidgets';
 import { ProjectorItems, useMonitors } from '../Projector';
 import { targetLabel } from '../streamTargets';
@@ -62,6 +62,8 @@ export function TopNav() {
   const page = useStore(studioStore, (s) => s.page);
   const dual = useStore(studioStore, (s) => s.dualOutput);
   const studio = useStore(studioStore, (s) => s.studioMode);
+  // 방송·녹화·리플레이 버퍼·가상 카메라 중에는 가로/세로 모드를 못 바꾼다 (modes.ts)
+  const dualLock = useStore(studioStore, (s) => (s.live.state !== 'off' ? MODE_MESSAGES.dualWhileLive : outputsBusy(s) ? MODE_MESSAGES.dualWhileOutput : null));
   const user = useData((d) => (d.session.phase === 'ready' ? d.session.user : undefined));
   return (
     <nav aria-label="메뉴" className="h-11 shrink-0 flex items-center gap-1 px-2 bg-canvas border-b border-line">
@@ -77,7 +79,7 @@ export function TopNav() {
       ))}
       <span className="flex-1" />
       {/* 두 모드는 동시에 켤 수 없다 (modes.ts, 스트림랩스와 같음) */}
-      <NavToggle label="가로/세로 모드" icon={<MonitorSmartphone size={16} />} on={dual} onChange={(v) => { if (requestDualOutput(v)) studioStore.set({ page: 'editor' }); }} />
+      <NavToggle label="가로/세로 모드" icon={<MonitorSmartphone size={16} />} on={dual} dimmed={!!dualLock} title={dualLock ?? undefined} onChange={(v) => { if (requestDualOutput(v)) studioStore.set({ page: 'editor' }); }} />
       <NavToggle label="스튜디오 모드" icon={<Columns2 size={16} />} on={studio} dimmed={dual} title={dual ? '가로/세로 모드에서는 쓸 수 없어요' : undefined} onChange={(v) => { if (requestStudioMode(v)) studioStore.set({ page: 'editor' }); }} />
       <ProjectorButton />
       <PanelsMenu />
@@ -325,11 +327,13 @@ function TargetPill() {
   const targets = useStore(studioStore, (s) => s.stream.targets);
   const ref = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
-  const ids = Object.keys(status);
+  // 기본 송출('main')을 맨 위에
+  const ids = Object.keys(status).sort((a, b) => Number(b === 'main') - Number(a === 'main'));
   if (!ids.length) return null;
   const liveN = ids.filter((id) => status[id].state === 'live').length;
   const bad = ids.some((id) => status[id].state === 'off' || status[id].state === 'reconnecting');
   const label = (id: string) => {
+    if (id === 'main') return '기본 송출';
     const i = targets.findIndex((t) => t.id === id);
     return i >= 0 ? targetLabel(targets[i], i) : '함께 송출';
   };

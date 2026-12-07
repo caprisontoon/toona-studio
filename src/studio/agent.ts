@@ -7,8 +7,9 @@ import { engineProblem, engineStore, recordStats, runOptimize } from './engine';
 import { ENCODER_IDS, optimizeToSettings } from './engineSpec';
 import { diagnose, planSettings, streamChanges, type SettingChange, type SettingsPatch, type SettingsPlan } from './agentSettings';
 import { addRule, setSceneRules } from './donationScenes';
-import { planTargets } from './streamTargets';
+import { goLiveCheck, planTargets } from './streamTargets';
 import { targetKeys } from './streamKey';
+import { outputsBusy } from './modes';
 import {
   activeScene,
   addScene,
@@ -255,7 +256,7 @@ function planSwitchScene(name: string) {
 
 // ------------------------------------------------------------------ 설정 대행 (agentSettings.ts)
 
-const settingsCtx = (s = studioStore.get()) => ({ stream: s.stream, record: s.record, dualOutput: s.dualOutput, studioMode: s.studioMode, live: s.live.state !== 'off', globalHotkeys: s.globalHotkeys, scenes: s.scenes, sceneRules: s.sceneRules });
+const settingsCtx = (s = studioStore.get()) => ({ stream: s.stream, record: s.record, dualOutput: s.dualOutput, studioMode: s.studioMode, live: s.live.state !== 'off', outputs: outputsBusy(s), globalHotkeys: s.globalHotkeys, scenes: s.scenes, sceneRules: s.sceneRules });
 
 function applySettings(patch: SettingsPatch) {
   if (patch.stream) studioStore.set((s) => ({ stream: { ...s.stream, ...patch.stream } }));
@@ -428,6 +429,12 @@ let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 export function startStream() {
   const st = studioStore.get();
   if (!streamReady() || st.live.state !== 'off') return false;
+  // 시작 전 검사 (라이브 하기 창 말고 단축키·에이전트로 시작해도 같은 규칙)
+  const check = goLiveCheck(planTargets(st.stream.targets, targetKeys.get(), st.dualOutput).start, { dual: st.dualOutput, bitrate: st.stream.bitrate, encoder: st.stream.encoder });
+  if (check.block) {
+    api.toast(check.block, 'error', 8000);
+    return false;
+  }
   if (desktop?.engine) {
     const problem = engineProblem();
     if (problem) {
@@ -485,7 +492,7 @@ export function startStream() {
       if (studioStore.get().live.state !== 'live') return;
       studioStore.set((st) => ({
         stats: { ...st.stats, dropped: Math.max(128, st.stats.dropped) },
-        notice: { id: sid('n'), title: '끊긴 프레임이 늘고 있어요', text: '최근 1분 동안 128프레임이 끊겼어요. 비트레이트를 6,000kbps로 낮추는 계획을 만들어 둘까요?' },
+        notice: { id: sid('n'), title: '인터넷 끊김이 많아요', text: '최근 10초 중 3번, 보낸 화면의 5% 넘게 끊겼어요. 유선 인터넷으로 바꾸거나 비트레이트를 낮춰 보세요. (웹 화면: 흉내)', actions: ['optimize', 'bitrate'] },
       }));
     }, 8000);
   }, 1500);

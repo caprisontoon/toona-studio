@@ -62,3 +62,28 @@ export function planTargets(targets: StreamTarget[], keys: Record<string, string
   });
   return { start, skipped };
 }
+
+/**
+ * 방송 시작 전 검사 (프리즘 라이브의 시작 전 검사를 우리 구조에 맞게, docs/studio/프리즘라이브-분석.md §2).
+ * - block: 이것이 있으면 방송을 시작하지 않는다
+ * - warnings: 시작은 되지만 알려 줄 것
+ * 해상도 상한(1080p) 검사는 넣지 않는다: 우리 송출 화질은 가로 1920×1080 · 세로 1080×1920이 최대다.
+ */
+export function goLiveCheck(start: Pick<StreamTargetStart, 'canvas'>[], o: { dual: boolean; bitrate: number; encoder: string }) {
+  let block: string | null = null;
+  const warnings: string[] = [];
+  // 가로/세로 모드인데 세로로 보낼 곳이 없으면 세로 화면을 헛되이 만든다 → 막고 고치는 법을 알려 준다
+  if (o.dual && !start.some((t) => t.canvas === 'vertical'))
+    block = '가로/세로 모드가 켜져 있지만 세로 화면을 보낼 곳이 없어요. 설정 › 송출 › 함께 송출에 [세로] 대상을 넣거나, 가로로만 보내려면 가로/세로 모드를 꺼 주세요.';
+  // 우리는 보낼 곳마다 따로 압축해서 따로 올린다 → 압축 부담과 올리는 양이 곳 수만큼 늘어난다
+  const outputs = 1 + start.length;
+  if (outputs > 1) {
+    if (o.encoder === 'x264') warnings.push(`소프트웨어 인코더로 ${outputs}곳에 보내면 컴퓨터가 많이 바빠져요. 하드웨어 인코더를 쓰거나 [자동 최적화]를 해 보세요.`);
+    const mbps = Math.round((o.bitrate * outputs) / 100) / 10;
+    if (mbps > UPLOAD_WARN_MBPS) warnings.push(`${outputs}곳에 보내면 인터넷으로 올리는 양이 모두 약 ${mbps}Mbps예요. 인터넷 올리기 속도가 이보다 넉넉한지 확인해 주세요.`);
+  }
+  return { block, warnings };
+}
+
+/** 올리는 양 합계가 이보다 크면 알린다 (Mbps) */
+export const UPLOAD_WARN_MBPS = 20;

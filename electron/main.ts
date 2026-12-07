@@ -12,6 +12,7 @@ import { setupUpdater } from './updater';
 import { EngineClient } from './engineClient';
 import { OverlayServer } from './overlay';
 import { StreamKeyStore } from './streamKey';
+import { LiveResumeStore } from './liveResume';
 import { appLog, initAppLog, logDir } from './appLog';
 import { Projectors, listMonitors, type ProjectorTarget } from './projector';
 import { SelectionOverlays, cleanPayload, type OverlayName } from './selectionOverlay';
@@ -193,7 +194,11 @@ function createMain() {
       });
   });
   // 윈도우 종료·로그아웃으로 꺼지는 경우 (이때는 정상 종료 기록을 못 남길 수도 있다)
-  main.on('session-end', () => appLog('info', '윈도우 종료·로그아웃으로 프로그램을 끕니다'));
+  main.on('session-end', () => {
+    appLog('info', '윈도우 종료·로그아웃으로 프로그램을 끕니다');
+    // 윈도우를 끄면서 끝난 방송은 일부러 끝낸 것으로 본다 (다음에 이어가기를 묻지 않음)
+    liveResume.clear();
+  });
   main.on('unresponsive', () => appLog('warn', '화면이 응답하지 않음'));
   main.on('responsive', () => appLog('info', '화면이 다시 응답함'));
   main.on('closed', () => {
@@ -289,7 +294,11 @@ ipcMain.on('app:reload', () => main && load(main));
 
 const overlay = new OverlayServer(path.join(__dirname, '../dist'));
 const engine = new EngineClient(
-  (ev) => main?.webContents.send('engine:event', ev),
+  (ev) => {
+    // 방송이 끝나면 이어가기 정보를 지운다 (엔진이 멈춰 끊긴 경우만 남긴다)
+    if (ev.type === 'stream' && ev.state === 'off' && !ev.crashed) liveResume.clear();
+    main?.webContents.send('engine:event', ev);
+  },
   () => ({
     osnDirs: [process.env.TOONA_OSN_DIR ?? '', app.isPackaged ? path.join(process.resourcesPath, 'obs-studio-node') : '', path.join(app.getAppPath(), 'vendor', 'obs-studio-node')],
     dataDir: path.join(app.getPath('userData'), 'obs'),
@@ -326,12 +335,35 @@ const keyId = (id: unknown) => (typeof id === 'string' && id ? id : undefined);
 ipcMain.handle('streamKey:status', (_e, id?: string) => streamKey.status(keyId(id)));
 ipcMain.handle('streamKey:save', (_e, key: string, id?: string) => streamKey.save(key, keyId(id)));
 ipcMain.handle('streamKey:clear', (_e, id?: string) => streamKey.clear(keyId(id)));
-ipcMain.handle('engine:startStream', (_e, opts: StreamStart) => {
+ipcMain.handle('engine:startStream', async (_e, opts: StreamStart) => {
   const key = (typeof opts.key === 'string' ? opts.key.trim() : '') || streamKey.load();
   if (key.length < 8) return { ok: false, error: '스트림 키가 없어요. 설정 › 방송에서 스트림 키를 넣어 주세요.' };
   // 함께 송출: 입력한 키가 없으면 그 대상에 기억해 둔 키 (키는 화면으로 돌려주지 않는다)
   const targets = (Array.isArray(opts.targets) ? opts.targets : []).map((t) => ({ ...t, key: (typeof t.key === 'string' ? t.key.trim() : '') || streamKey.load(keyId(t.id)) }));
-  return engine.startStream({ ...opts, key, targets });
+  const full = { ...opts, key, targets };
+  const r = await engine.startStream(full);
+  // 튕긴 뒤 이어가기: 송출 정보를 암호화해 둔다 (정상으로 끝나면 지움)
+  if (r.ok) liveResume.save({ startedAt: Date.now(), opts: full });
+  // 답보다 '끝남' 신호가 먼저 온 경우 (바로 실패) 남기지 않는다
+  if (r.ok && !engine.isStreaming()) liveResume.clear();
+  return r;
+});
+// 튕긴 뒤 방송 이어가기 (liveResume.ts): 화면은 요약만 받고, 키는 메인 프로세스에서만 쓴다
+const liveResume = new LiveResumeStore(() => app.getPath('userData'), () => streamKey.available());
+ipcMain.handle('live:resumeInfo', () => (engine.isStreaming() ? null : liveResume.info()));
+ipcMain.handle('live:resume', async () => {
+  const s = liveResume.load();
+  if (!s) return { ok: false, error: '이어갈 방송 정보가 없어요. [라이브 하기]로 새로 시작해 주세요.' };
+  if (engine.isStreaming()) return { ok: false, error: '이미 방송 중이에요.' };
+  appLog('info', `[이어가기] 지난 방송을 이어서 보냅니다 (함께 송출 ${s.opts.targets?.length ?? 0}곳)`);
+  const r = await engine.startStream(s.opts);
+  if (r.ok && engine.isStreaming()) liveResume.save(s);
+  else liveResume.clear();
+  return r.ok ? { ok: true, startedAt: s.startedAt } : r;
+});
+ipcMain.handle('live:resumeDismiss', () => {
+  appLog('info', '[이어가기] 지난 방송을 이어가지 않음');
+  liveResume.clear();
 });
 ipcMain.on('engine:stopStream', () => engine.stopStream());
 ipcMain.handle('engine:startRecording', (_e, opts: RecordOptions) => engine.startRecording(opts));
@@ -444,6 +476,8 @@ if (!app.requestSingleInstanceLock()) {
   let engineClosed = false;
   app.on('will-quit', (e) => {
     overlay.stop();
+    // 정상으로 끄면 방송도 끝낸 것 (다음에 이어가기를 묻지 않음)
+    liveResume.clear();
     if (engineClosed) return;
     e.preventDefault();
     void engine.shutdown().finally(() => {

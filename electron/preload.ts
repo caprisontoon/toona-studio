@@ -70,6 +70,11 @@ contextBridge.exposeInMainWorld('toona', {
     onStatus: (cb: (s: unknown) => void) => on('update:status', cb),
   },
   // 스트림 키 기억하기: 저장·지우기·저장 여부만 (저장된 키는 화면으로 오지 않는다)
+  live: {
+    resumeInfo: () => ipcRenderer.invoke('live:resumeInfo'),
+    resume: () => ipcRenderer.invoke('live:resume'),
+    resumeDismiss: () => ipcRenderer.invoke('live:resumeDismiss'),
+  },
   streamKey: {
     status: (id?: string) => ipcRenderer.invoke('streamKey:status', id),
     save: (key: string, id?: string) => ipcRenderer.invoke('streamKey:save', key, id),

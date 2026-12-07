@@ -126,7 +126,7 @@ export function StatsWindow() {
               </thead>
               <tbody className="text-text">
                 {(outputs.length ? outputs : [{ id: 'main', kbps: stats.kbps, dropped: stats.dropped, total: 0 }]).map((o) => {
-                  const st = o.id === 'main' ? (live ? 'live' : 'off') : (targetStatus[o.id]?.state ?? 'off');
+                  const st = o.id === 'main' ? (targetStatus.main?.state ?? (live ? 'live' : 'off')) : (targetStatus[o.id]?.state ?? 'off');
                   return (
                     <tr key={o.id} className="border-t border-line-subtle">
                       <td className="py-1.5">{label(o.id)}</td>

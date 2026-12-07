@@ -14,6 +14,8 @@ export interface SettingsCtx {
   studioMode?: boolean;
   /** 방송 중 (가로/세로 모드는 방송 중에 못 바꾼다) */
   live?: boolean;
+  /** 녹화·리플레이 버퍼·가상 카메라 중 (가로/세로 모드를 못 바꾼다) */
+  outputs?: boolean;
   globalHotkeys: boolean;
   scenes: Pick<Scene, 'id' | 'name'>[];
   sceneRules: SceneRules;
@@ -254,6 +256,7 @@ export function planSettings(text: string, ctx: SettingsCtx): SettingsPlan | nul
     touched = true;
     const on = onOff(t)!;
     if (on !== ctx.dualOutput && ctx.live) plan.notes.push('방송 중에는 가로/세로 모드를 바꿀 수 없어요. 방송을 끝낸 뒤에 다시 말해 주세요.');
+    else if (on !== ctx.dualOutput && ctx.outputs) plan.notes.push('녹화·리플레이 버퍼·가상 카메라를 쓰는 중에는 가로/세로 모드를 바꿀 수 없어요. 끈 뒤에 다시 말해 주세요.');
     else if (on !== ctx.dualOutput) {
       // 스튜디오 모드와 동시에 켤 수 없어서 스튜디오 모드를 먼저 끈다 (스트림랩스와 같음)
       if (on && ctx.studioMode) {

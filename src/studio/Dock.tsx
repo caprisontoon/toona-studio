@@ -1,6 +1,6 @@
 // 오른쪽 도크: [AI 에이전트]. 맨 오른쪽 세로 막대의 아이콘으로 열고 닫는다 (Ctrl+K = 에이전트).
 // 방송 중 에이전트가 먼저 거는 알림(끊긴 프레임 등)은 도크가 닫혀 있어도 오른쪽 아래 카드로 보인다.
-import { Sparkles, TriangleAlert, X } from 'lucide-react';
+import { Gauge, Sparkles, TriangleAlert, X } from 'lucide-react';
 import { useStore } from '../state/store';
 import { AgentPanel } from './AgentPanel';
 import { dismissNotice, focusAgent, noticeToPlan } from './agent';
@@ -65,17 +65,31 @@ export function NoticeCard() {
         <div className="flex-1 min-w-0">
           <div className="text-body font-bold text-text">{notice.title}</div>
           <p className="mt-1 text-caption text-text-secondary leading-relaxed">{notice.text}</p>
-          <div className="mt-2.5 flex gap-2">
-            <SBtn
-              size="sm"
-              variant="primary"
-              onClick={() => {
-                noticeToPlan();
-                studioStore.set({ dock: { open: true, tab: 'agent' } });
-              }}
-            >
-              <Sparkles size={13} /> 계획 보기
-            </SBtn>
+          <div className="mt-2.5 flex flex-wrap gap-2">
+            {(notice.actions ?? ['bitrate']).includes('optimize') && (
+              <SBtn
+                size="sm"
+                variant="primary"
+                onClick={() => {
+                  dismissNotice();
+                  studioStore.set({ optimizeOpen: true });
+                }}
+              >
+                <Gauge size={13} /> 자동 최적화
+              </SBtn>
+            )}
+            {(notice.actions ?? ['bitrate']).includes('bitrate') && (
+              <SBtn
+                size="sm"
+                variant={(notice.actions ?? ['bitrate']).includes('optimize') ? 'secondary' : 'primary'}
+                onClick={() => {
+                  noticeToPlan();
+                  studioStore.set({ dock: { open: true, tab: 'agent' } });
+                }}
+              >
+                <Sparkles size={13} /> 비트레이트 낮추기
+              </SBtn>
+            )}
             <SBtn size="sm" variant="ghost" onClick={dismissNotice}>
               괜찮아요
             </SBtn>

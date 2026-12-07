@@ -69,7 +69,8 @@ export type OptimizeResult =
 /** 엔진 → 화면 알림 */
 export type EngineEvent =
   | { type: 'status'; status: EngineStatus }
-  | { type: 'stream'; state: OutputState; error?: string }
+  /** crashed: 엔진이 멈춰 끊김 (튕긴 뒤 이어가기 정보를 지우지 않는다, electron/liveResume.ts) */
+  | { type: 'stream'; state: OutputState; error?: string; crashed?: boolean }
   /** 함께 송출(동시 송출) 대상 하나의 상태 */
   | { type: 'target'; id: string; state: OutputState; error?: string }
   | { type: 'recording'; state: OutputState; error?: string; file?: string }
@@ -140,7 +141,7 @@ export interface StreamTargetStart {
 
 export interface StreamStart {
   server: string;
-  /** 스트림 키: 메인 프로세스 메모리에만 두고 저장·기록하지 않는다 */
+  /** 스트림 키: 메인 프로세스에만 둔다. 기록하지 않고, 튕긴 뒤 이어가기용으로만 safeStorage로 암호화해 둔다 (liveResume.ts) */
   key: string;
   encoder: StreamSettings['encoder'];
   bitrate: number;

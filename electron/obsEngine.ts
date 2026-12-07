@@ -261,7 +261,15 @@ export class ObsEngine {
   private overlayBase = '';
   private stream: OsnOutput | null = null;
   private recording: OsnOutput | null = null;
+  /** 송출 전체 상태 (기본 송출 + 함께 송출 중 하나라도 나가면 방송 중, 프리즘 라이브처럼) */
   private streamState: OutputState = 'off';
+  /** 기본 송출(설정 › 방송)만의 상태 */
+  private mainState: OutputState = 'off';
+  private mainError: string | undefined;
+  /** 함께 송출이 있는 방송 (기본 송출 상태도 대상처럼 'main'으로 알린다) */
+  private multi = false;
+  /** 사용자가 [방송 종료]를 눌렀음 (이때 끝나는 건 오류로 알리지 않는다) */
+  private userStopping = false;
   private recordingState: OutputState = 'off';
   /** 리플레이 버퍼 (설정용 녹화·송출 객체를 같이 들고 있다: OSN 단순 리플레이 버퍼가 인코더를 거기서 가져간다) */
   private replay: { rb: OsnOutput; rec: OsnOutput; str: OsnOutput } | null = null;
@@ -885,13 +893,16 @@ export class ObsEngine {
   startStream(opts: StreamStart): { ok: true } | { ok: false; error: string } {
     if (!this.ready() || !this.video) return { ok: false, error: '방송 엔진이 준비되지 않았어요.' };
     // 연결 실패로 끝나 아직 정리 전인 출력은 지금 정리한다
-    if (this.streamState === 'off' && this.stream) this.releaseStream();
+    if (this.mainState === 'off' && this.stream) this.releaseStream();
     for (const [id, x] of this.extra)
       if (x.state === 'off') {
         this.extra.delete(id);
         this.releaseOutput(x.out);
       }
     if (this.streamState !== 'off' || this.extra.size) return { ok: false, error: '이미 방송 중이에요.' };
+    this.userStopping = false;
+    this.mainError = undefined;
+    this.multi = (opts.targets ?? []).length > 0;
     try {
       this.applyVideoIfIdle();
       const stream = this.makeStream(opts, this.video, 'main');
@@ -900,14 +911,16 @@ export class ObsEngine {
         if (this.stream === stream) this.onStreamSignal(s);
       };
       this.stream = stream;
-      this.setStream('starting');
+      this.setMain('starting');
       stream.start();
     } catch (e) {
       this.releaseStream();
-      this.setStream('off', e instanceof Error ? e.message : String(e));
+      this.multi = false;
+      this.setMain('off', e instanceof Error ? e.message : String(e));
       return { ok: false, error: e instanceof Error ? e.message : String(e) };
     }
-    // 함께 송출: 하나가 실패해도 나머지는 계속 (대상마다 상태를 따로 알린다)
+    // 함께 송출: 하나가 실패해도 나머지는 계속 (대상마다 상태를 따로 알린다).
+    // 기본 송출이 실패해도 함께 송출은 계속하고, 모두 끊겨야 방송이 끝난다 (프리즘 라이브와 같음)
     const seen = new Set<string>();
     for (const t of (opts.targets ?? []).slice(0, MAX_TARGETS)) {
       if (!t || typeof t.id !== 'string' || seen.has(t.id)) continue;
@@ -943,20 +956,26 @@ export class ObsEngine {
 
   private startTarget(t: StreamTargetStart, opts: StreamStart) {
     const video = t.canvas === 'vertical' ? this.vvideo : this.video;
-    if (!video) return this.emit({ type: 'target', id: t.id, state: 'off', error: '세로 화면이 없어요. 위쪽 메뉴에서 [가로/세로 모드]를 켜 주세요.' });
-    if (!t.server || !t.key) return this.emit({ type: 'target', id: t.id, state: 'off', error: '서버 주소나 스트림 키가 비어 있어요.' });
+    if (!video) return this.emitTarget(t.id, 'off', '세로 화면이 없어요. 위쪽 메뉴에서 [가로/세로 모드]를 켜 주세요.');
+    if (!t.server || !t.key) return this.emitTarget(t.id, 'off', '서버 주소나 스트림 키가 비어 있어요.');
     let out: OsnOutput | null = null;
     try {
       out = this.makeStream({ server: t.server, key: t.key, encoder: opts.encoder, bitrate: opts.bitrate }, video, `t${this.extra.size + 1}`);
       out.signalHandler = (s) => this.onTargetSignal(t.id, s);
       this.extra.set(t.id, { out, state: 'starting' });
-      this.emit({ type: 'target', id: t.id, state: 'starting' });
+      this.emitTarget(t.id, 'starting');
       out.start();
     } catch (e) {
       this.extra.delete(t.id);
       if (out) this.releaseOutput(out);
-      this.emit({ type: 'target', id: t.id, state: 'off', error: e instanceof Error ? e.message : String(e) });
+      this.emitTarget(t.id, 'off', e instanceof Error ? e.message : String(e));
     }
+  }
+
+  /** 대상 하나의 상태를 알리고 전체 상태를 다시 따진다 */
+  private emitTarget(id: string, state: OutputState, error?: string) {
+    this.emit({ type: 'target', id, state, error });
+    this.recomputeStream();
   }
 
   private onTargetSignal(id: string, s: { type: string; signal: string; code: number; error: string }) {
@@ -964,7 +983,7 @@ export class ObsEngine {
     if (!x) return;
     const set = (state: OutputState, error?: string) => {
       x.state = state;
-      this.emit({ type: 'target', id, state, error });
+      this.emitTarget(id, state, error);
     };
     switch (s.signal) {
       case 'start':
@@ -983,6 +1002,7 @@ export class ObsEngine {
           if (now !== x || now.state !== 'off') return;
           this.extra.delete(id);
           this.releaseOutput(x.out);
+          this.recomputeStream();
           this.applyVideoIfIdle();
         }, 3000);
         break;
@@ -991,6 +1011,7 @@ export class ObsEngine {
         this.extra.delete(id);
         this.releaseOutput(x.out);
         if (x.state !== 'off') set('off');
+        else this.recomputeStream();
         this.applyVideoIfIdle();
         break;
     }
@@ -1001,27 +1022,30 @@ export class ObsEngine {
     for (const [id, x] of this.extra) {
       if (x.state === 'off' || x.state === 'stopping') continue;
       x.state = 'stopping';
-      this.emit({ type: 'target', id, state: 'stopping' });
+      this.emitTarget(id, 'stopping');
       try {
         x.out.stop();
       } catch {
         this.extra.delete(id);
         this.releaseOutput(x.out);
-        this.emit({ type: 'target', id, state: 'off' });
+        this.emitTarget(id, 'off');
       }
     }
   }
 
   stopStream() {
+    this.userStopping = true;
     this.stopTargets();
-    if (!this.stream || this.streamState === 'off') return;
-    this.setStream('stopping');
-    try {
-      this.stream.stop();
-    } catch {
-      this.releaseStream();
-      this.setStream('off');
+    if (this.stream && this.mainState !== 'off') {
+      this.setMain('stopping');
+      try {
+        this.stream.stop();
+      } catch {
+        this.releaseStream();
+        this.setMain('off');
+      }
     }
+    this.recomputeStream();
   }
 
   private onStreamSignal(s: { type: string; signal: string; code: number; error: string }) {
@@ -1029,37 +1053,55 @@ export class ObsEngine {
       case 'start':
       case 'activate':
       case 'reconnect_success':
-        this.setStream('live');
+        this.setMain('live');
         break;
       case 'reconnect':
-        this.setStream('reconnecting');
+        this.setMain('reconnecting');
         break;
       case 'stop': {
-        this.setStream('off', s.code ? outputErrorText(s.code, s.error) : undefined);
+        this.setMain('off', s.code ? outputErrorText(s.code, s.error) : undefined);
         // 연결에 실패하면 deactivate 신호가 오지 않는다 → 잠시 뒤에도 남아 있으면 직접 정리
         // (안 그러면 '방송 중'으로 여겨져 해상도·세로 화면 바꾸기가 계속 미뤄진다)
         const out = this.stream;
         setTimeout(() => {
-          if (!out || this.stream !== out || this.streamState !== 'off') return;
+          if (!out || this.stream !== out || this.mainState !== 'off') return;
           this.releaseStream();
-          this.stopTargets();
           this.applyVideoIfIdle();
         }, 3000);
         break;
       }
       case 'deactivate':
         this.releaseStream();
-        if (this.streamState !== 'off') this.setStream('off');
-        // 기본 송출이 끝나면(실패 포함) 함께 송출도 끝낸다
-        this.stopTargets();
+        if (this.mainState !== 'off') this.setMain('off');
+        // 함께 송출은 계속한다 (모두 끊기면 방송 끝, recomputeStream)
         this.applyVideoIfIdle();
         break;
     }
   }
 
-  private setStream(state: OutputState, error?: string) {
-    this.streamState = state;
-    this.emit({ type: 'stream', state, error });
+  /** 기본 송출 상태 바꾸기: 함께 송출이 있으면 대상처럼 'main'으로도 알린다 */
+  private setMain(state: OutputState, error?: string) {
+    this.mainState = state;
+    if (error) this.mainError = error;
+    if (this.multi) this.emit({ type: 'target', id: 'main', state, error });
+    this.recomputeStream();
+  }
+
+  /** 전체 송출 상태: 하나라도 나가면 방송 중, 모두 꺼져야 끝 */
+  private recomputeStream() {
+    const states = [this.mainState, ...[...this.extra.values()].map((x) => x.state)];
+    let next: OutputState;
+    if (states.every((x) => x === 'off')) next = 'off';
+    else if (this.userStopping) next = 'stopping';
+    else if (states.includes('live')) next = 'live';
+    else if (states.includes('reconnecting')) next = 'reconnecting';
+    else if (states.includes('starting')) next = 'starting';
+    else next = 'stopping';
+    if (next === this.streamState) return;
+    this.streamState = next;
+    // 사용자가 끈 게 아니면 기본 송출 오류를 같이 알린다 (모두 끊겼을 때만)
+    this.emit({ type: 'stream', state: next, error: next === 'off' && !this.userStopping ? this.mainError : undefined });
+    if (next === 'off') this.multi = false;
   }
 
   private releaseStream() {
@@ -1674,7 +1716,7 @@ export class ObsEngine {
         console.warn(`[engine] 끄기 실패 (${name})`, e);
       }
     };
-    if (this.streamState !== 'off') step('송출 멈추기', () => this.stream?.stop(true));
+    if (this.mainState !== 'off') step('송출 멈추기', () => this.stream?.stop(true));
     if (this.extra.size) step('함께 송출 멈추기', () => this.extra.forEach((x) => x.out.stop(true)));
     if (this.recordingState !== 'off') step('녹화 멈추기', () => this.recording?.stop(true));
     if (this.replayState !== 'off') step('리플레이 버퍼 멈추기', () => this.replay?.rb.stop(true));

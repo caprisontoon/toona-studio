@@ -11,7 +11,8 @@ import { SearchBox, Showcase } from './widgets/Showcase';
 import { startStream, stopStream } from './agent';
 import { hasEngine, useDevices, useEngineNotice } from './engine';
 import { targetKeys, updateTarget } from './streamKey';
-import { planTargets, targetLabel } from './streamTargets';
+import { goLiveCheck, planTargets, targetLabel } from './streamTargets';
+import { requestDualOutput } from './modes';
 import { desktop } from '../platform';
 import { KIND_META, activeScene, addSource, bitrateRange, canNestScene, findSource, isWidget, openFilters, openSettings, resLabel, streamReady, studioStore, updateSource, type SourceKind, type StreamSettings } from './store';
 
@@ -232,7 +233,10 @@ function GoLive({ onClose }: { onClose: () => void }) {
   const engineNotice = useEngineNotice();
   const s = useStore(studioStore, (x) => x.stream);
   const dual = useStore(studioStore, (x) => x.dualOutput);
-  const ready = streamReady(s);
+  const keys = useStore(targetKeys, (k) => k);
+  // 시작 전 검사: 막을 것(block)과 알릴 것(warnings) (streamTargets.ts goLiveCheck)
+  const check = goLiveCheck(planTargets(s.targets, keys, dual).start, { dual, bitrate: s.bitrate, encoder: s.encoder });
+  const ready = streamReady(s) && !check.block;
   const [lo, hi] = bitrateRange(s);
   const set = (patch: Partial<StreamSettings>) => studioStore.set((x) => ({ stream: { ...x.stream, ...patch } }));
   const go = () => {
@@ -302,7 +306,31 @@ function GoLive({ onClose }: { onClose: () => void }) {
           </dl>
         </section>
         <GoLiveTargets dual={dual} />
-        {!ready && <p className="text-caption text-danger">방송 플랫폼의 스트림 키를 넣어야 방송을 시작할 수 있어요.</p>}
+        {check.warnings.map((w) => (
+          <div key={w} data-testid="golive-warning" className="flex items-start gap-2 rounded-control border border-warning-line bg-warning-tint px-3 py-2 text-caption text-text-secondary">
+            <TriangleAlert size={15} className="shrink-0 mt-0.5 text-warning" />
+            <span className="flex-1">{w}</span>
+          </div>
+        ))}
+        {check.block && (
+          <div data-testid="golive-block" className="flex items-start gap-2 rounded-control border border-danger-line bg-danger-tint px-3 py-2 text-caption text-danger-text">
+            <TriangleAlert size={15} className="shrink-0 mt-0.5" />
+            <div className="flex-1">
+              <p>{check.block}</p>
+              {dual && (
+                <div className="mt-2 flex gap-2">
+                  <SBtn size="sm" onClick={() => openSettings('stream')}>
+                    함께 송출 설정
+                  </SBtn>
+                  <SBtn size="sm" onClick={() => requestDualOutput(false)}>
+                    가로/세로 모드 끄기
+                  </SBtn>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+        {!streamReady(s) && <p className="text-caption text-danger">방송 플랫폼의 스트림 키를 넣어야 방송을 시작할 수 있어요.</p>}
       </div>
     </ChildWindow>
   );
@@ -313,8 +341,7 @@ function GoLiveTargets({ dual }: { dual: boolean }) {
   const targets = useStore(studioStore, (x) => x.stream.targets);
   const keys = useStore(targetKeys, (k) => k);
   const vres = useStore(studioStore, (x) => x.stream.verticalResolution);
-  const { start, skipped } = planTargets(targets, keys, dual);
-  const hasVertical = start.some((t) => t.canvas === 'vertical');
+  const { skipped } = planTargets(targets, keys, dual);
   return (
     <section className="space-y-2">
       <div className="flex items-center gap-2">
@@ -341,7 +368,6 @@ function GoLiveTargets({ dual }: { dual: boolean }) {
           })}
         </ul>
       )}
-      {dual && !hasVertical && <p className="text-caption text-text-tertiary">가로/세로 모드가 켜져 있지만 세로 화면을 보낼 곳이 없어요. 함께 송출에 [세로] 대상을 추가하면 세로 방송도 같이 나가요.</p>}
     </section>
   );
 }

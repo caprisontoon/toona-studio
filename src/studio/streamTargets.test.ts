@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeTargets, planTargets, type StreamTarget } from './streamTargets';
+import { goLiveCheck, normalizeTargets, planTargets, type StreamTarget } from './streamTargets';
 import { horizontalVisible, planInput, planVertical, type EngineSource } from './engineSpec';
 
 const t = (p: Partial<StreamTarget>): StreamTarget => ({ id: 't1', name: '', server: 'rtmp://example.test/live', canvas: 'horizontal', enabled: true, keySaved: false, ...p });
@@ -51,5 +51,21 @@ describe('세로 화면 항목', () => {
     expect(horizontalVisible(src({ display: 'vertical' }))).toBe(false);
     expect(horizontalVisible(src({ display: 'both' }))).toBe(true);
     expect(horizontalVisible(src({ visible: false }))).toBe(false);
+  });
+});
+
+describe('방송 시작 전 검사 (goLiveCheck)', () => {
+  const o = { dual: false, bitrate: 6000, encoder: 'auto' };
+  it('가로/세로 모드인데 세로로 보낼 곳이 없으면 막는다', () => {
+    expect(goLiveCheck([], { ...o, dual: true }).block).toContain('세로 화면을 보낼 곳이 없어요');
+    expect(goLiveCheck([{ canvas: 'horizontal' }], { ...o, dual: true }).block).not.toBeNull();
+    expect(goLiveCheck([{ canvas: 'vertical' }], { ...o, dual: true }).block).toBeNull();
+    expect(goLiveCheck([], o).block).toBeNull();
+  });
+  it('여러 곳에 보낼 때: 소프트웨어 인코더·올리는 양 합계를 알린다', () => {
+    expect(goLiveCheck([], { ...o, encoder: 'x264' }).warnings).toEqual([]);
+    expect(goLiveCheck([{ canvas: 'horizontal' }], { ...o, encoder: 'x264' }).warnings.join()).toContain('소프트웨어 인코더');
+    expect(goLiveCheck([{ canvas: 'horizontal' }, { canvas: 'horizontal' }, { canvas: 'vertical' }], { ...o, bitrate: 6000 }).warnings.join()).toContain('약 24Mbps');
+    expect(goLiveCheck([{ canvas: 'horizontal' }], { ...o, bitrate: 6000 }).warnings).toEqual([]);
   });
 });

@@ -441,6 +441,15 @@ app.whenReady().then(async () => {
   check(!!tv && tv.type === 'target' && !!tv.error, `세로 대상 실패 처리: ${tv && tv.type === 'target' ? tv.error : '신호 없음'}`);
   check(!!th && th.type === 'target' && !!th.error, `가로 대상 실패 처리: ${th && th.type === 'target' ? th.error : '신호 없음'}`);
   check(events.slice(ev0).some((e) => e.type === 'target' && e.id === 'tv' && e.state === 'starting'), '세로 대상 연결 시도');
+  // 기본 송출이 실패해도 함께 송출은 계속하고, 모두 끊긴 뒤에야 방송이 끝난다 (프리즘 라이브와 같음)
+  {
+    const evs = events.slice(ev0);
+    const mainOff = evs.findIndex((e) => e.type === 'target' && e.id === 'main' && e.state === 'off');
+    const streamOff = evs.findIndex((e) => e.type === 'stream' && e.state === 'off');
+    const lastTargetOff = Math.max(evs.indexOf(tv!), evs.indexOf(th!));
+    check(mainOff >= 0 && !!(evs[mainOff] as { error?: string }).error, '기본 송출 실패도 대상처럼 알림');
+    check(streamOff > lastTargetOff && streamOff > mainOff, `모두 끊긴 뒤에 방송 끝 (기본 ${mainOff} · 대상 ${lastTargetOff} · 끝 ${streamOff})`);
+  }
   await sleep(4000);
   // 세로 화면 없애기: 세로 항목이 모두 빠진다
   engine.setVideo({ width: 1280, height: 720, fps: 30 });

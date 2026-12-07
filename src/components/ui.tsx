@@ -44,14 +44,14 @@ function AlertShell({ children, onBackdrop }: { children: ReactNode; onBackdrop?
  * 확인 창. 되돌릴 수 없는 동작(삭제·차단·종료·로그아웃 등)은 danger로 [확인] 자리를 위험 버튼으로 바꾸고,
  * confirmLabel에 동작 이름을 쓴다 (토큰 문서 §5, HANDOFF-01b).
  */
-export function Confirm({ message, note, confirmLabel, danger, onConfirm, onCancel }: { message: ReactNode; note?: ReactNode; confirmLabel?: string; danger?: boolean; onConfirm: () => void; onCancel: () => void }) {
+export function Confirm({ message, note, confirmLabel, cancelLabel, danger, backdropCancel = true, onConfirm, onCancel }: { message: ReactNode; note?: ReactNode; confirmLabel?: string; cancelLabel?: string; danger?: boolean; /** 바깥을 누르면 취소 (끄면 버튼으로만 닫힘) */ backdropCancel?: boolean; onConfirm: () => void; onCancel: () => void }) {
   const t = useT();
   return (
-    <AlertShell onBackdrop={onCancel}>
+    <AlertShell onBackdrop={backdropCancel ? onCancel : undefined}>
       <p className="text-[0.9375rem] font-semibold text-text whitespace-pre-line">{message}</p>
       {note && <p className="mt-1.5 text-body text-text-secondary whitespace-pre-line">{note}</p>}
       <div className="mt-5 flex justify-end gap-2">
-        <Button variant="secondary" onClick={onCancel}>{t('취소')}</Button>
+        <Button variant="secondary" onClick={onCancel}>{cancelLabel ?? t('취소')}</Button>
         <Button variant={danger ? 'danger' : 'primary'} onClick={onConfirm}>{confirmLabel ?? t('확인')}</Button>
       </div>
     </AlertShell>

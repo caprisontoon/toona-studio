@@ -27,7 +27,7 @@ import { useShortcuts } from './studio/shortcuts';
 import { stopStream } from './studio/agent';
 import { SBtn } from './studio/parts';
 import { setStudioMode, studioStore } from './studio/store';
-import { initEngine } from './studio/engine';
+import { acceptResume, dismissResume, initEngine } from './studio/engine';
 import { initStreamKey } from './studio/streamKey';
 
 export default function App() {
@@ -93,6 +93,7 @@ export default function App() {
       {settingsTab && <SettingsWindow tab={settingsTab} />}
       <DeleteSourceConfirm />
       <ModeConflictConfirm />
+      <ResumeConfirm />
       {confirmClose && (
         <ConfirmCloseWindow
           onClose={() => setConfirmClose(false)}
@@ -122,6 +123,26 @@ function ModeConflictConfirm() {
         setStudioMode(false);
         studioStore.set({ modeConflict: false });
       }}
+    />
+  );
+}
+
+/** 튕긴 뒤 방송 이어가기 (프리즘 라이브와 같음): 지난 방송이 갑자기 끊겼으면 같은 설정으로 다시 보낼지 묻는다 */
+function ResumeConfirm() {
+  const offer = useStore(studioStore, (s) => s.resumeOffer);
+  if (!offer) return null;
+  const at = new Date(offer.startedAt);
+  const time = `${at.getMonth() + 1}월 ${at.getDate()}일 ${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
+  const extra = offer.targets.length ? ` (함께 송출 ${offer.targets.length}곳 포함)` : '';
+  return (
+    <Confirm
+      confirmLabel="방송 이어가기"
+      cancelLabel="이어가지 않기"
+      backdropCancel={false}
+      message="방송을 이어갈까요?"
+      note={`${time}에 시작한 방송이 갑자기 끊겼어요 (프로그램이나 방송 엔진이 꺼짐).\n같은 설정${extra}으로 바로 다시 보내고, 방송 시간도 이어서 세요.`}
+      onCancel={dismissResume}
+      onConfirm={() => void acceptResume()}
     />
   );
 }

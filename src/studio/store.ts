@@ -211,6 +211,8 @@ export interface AgentNotice {
   id: string;
   title: string;
   text: string;
+  /** 카드 버튼: optimize = [자동 최적화], bitrate = [비트레이트 낮추기 계획] (없으면 bitrate) */
+  actions?: ('optimize' | 'bitrate')[];
 }
 
 /** 0.4.6까지의 편집기 배치 (4칸 모양). 저장된 값을 기능 창 배치로 옮길 때만 읽는다 */
@@ -248,6 +250,8 @@ export interface StudioState {
   studioMode: boolean;
   /** 스튜디오 모드가 켜진 채로 가로/세로 모드를 켜려 할 때 띄우는 창 */
   modeConflict: boolean;
+  /** 튕긴 뒤 방송 이어가기 묻기 (electron/liveResume.ts 요약, 저장하지 않음) */
+  resumeOffer: { startedAt: number; targets: { id: string; canvas: 'horizontal' | 'vertical' }[] } | null;
   /** 편집기 기능 창 배치 (OBS 독처럼, 리모컨 위젯처럼): 창 id → 화면 비율 상자. dock/presets.ts */
   panels: Tiles;
   /** 기능 창 잠그기: 옮기기·크기 조절·닫기를 막는다 (OBS '독 잠그기') */
@@ -547,6 +551,7 @@ export const studioStore = createStore<StudioState>({
   dualOutput: saved.dualOutput ?? false,
   studioMode: false,
   modeConflict: false,
+  resumeOffer: null,
   // 0.4.6까지의 4칸 배치(saved.layout)는 기능 창 배치로 옮긴다
   panels: normalizePanels(saved.panels, saved.layout),
   panelsLocked: saved.panelsLocked === true,

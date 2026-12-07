@@ -106,6 +106,12 @@ export interface DesktopBridge {
     onStatus(cb: (s: UpdateStatus) => void): () => void;
   };
   /** 방송 엔진 (OBS, electron/obsEngine.ts) */
+  /** 튕긴 뒤 방송 이어가기 (electron/liveResume.ts). 화면은 요약만 받는다 (키·서버 주소 없음) */
+  live: {
+    resumeInfo(): Promise<{ startedAt: number; targets: { id: string; canvas: 'horizontal' | 'vertical' }[] } | null>;
+    resume(): Promise<{ ok: true; startedAt: number } | { ok: false; error: string }>;
+    resumeDismiss(): Promise<void>;
+  };
   /** 스트림 키 기억하기 (윈도우 보안 저장소로 암호화). 저장된 키는 화면으로 돌려주지 않는다 */
   streamKey: {
     /** id: 함께 송출 대상 (없으면 기본 송출) */

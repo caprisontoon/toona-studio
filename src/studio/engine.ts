@@ -12,6 +12,7 @@ import { useStore } from '../state/store';
 import { parseResolution, type DeviceKind, type DeviceList, type EngineEvent, type EngineSnapshot, type EngineStats, type EngineStatus, type OptimizeResult, type OverlayState, estimateSettings } from './engineSpec';
 import { isWidget, sid, studioStore, verticalRect, type StudioState } from './store';
 import { targetLabel } from './streamTargets';
+import { DropWatch, dropAlertText } from './dropWatch';
 
 export interface EngineUi {
   status: EngineStatus;
@@ -120,9 +121,8 @@ function buildOverlay(s: StudioState): OverlayState {
 // ------------------------------------------------------------------ 연결
 
 let started = false;
-/** 끊긴 프레임 기록 (최근 1분 사이 늘어난 수로 경고) */
-let droppedHistory: { t: number; dropped: number }[] = [];
-let lastDropNotice = 0;
+/** 방송 중 끊김 판정 (dropWatch.ts: 1%/5%, 10번 중 3번, 60초 쉬기) */
+const dropWatch = new DropWatch();
 
 export function initEngine() {
   const e = desktop?.engine;
@@ -181,9 +181,13 @@ export function initEngine() {
     pushOverlay();
   });
   dataStore.subscribe(pushOverlay);
-  // 엔진이 다시 준비되면 처음부터 다시 보낸다
+  // 엔진이 다시 준비되면 처음부터 다시 보낸다. 준비될 때마다 이어갈 방송이 있는지 묻는다 (켤 때·엔진이 멈췄다 다시 켜졌을 때)
+  let wasReady = false;
   engineStore.subscribe(() => {
-    if (engineStore.get().status.state === 'ready' && !lastSnapKey) pushSnapshot();
+    const ready = engineStore.get().status.state === 'ready';
+    if (ready && !lastSnapKey) pushSnapshot();
+    if (ready && !wasReady) void checkResume();
+    wasReady = ready;
   });
   pushVideo();
   pushSnapshot();
@@ -201,8 +205,9 @@ function onEvent(ev: EngineEvent) {
       if (ev.state === 'starting') studioStore.set({ live: { state: 'starting' } });
       else if (ev.state === 'live') {
         if (live.state !== 'live') {
-          studioStore.set({ live: { state: 'live', since: Date.now() } });
-          droppedHistory = [];
+          studioStore.set({ live: { state: 'live', since: resumeSince ?? Date.now() } });
+          resumeSince = null;
+          dropWatch.reset();
           api.toast('방송을 시작했어요');
         } else api.toast('방송 서버에 다시 연결했어요');
       } else if (ev.state === 'reconnecting') api.toast('방송 서버와 연결이 끊겨 다시 연결하는 중이에요…', 'error', 5000);
@@ -216,10 +221,14 @@ function onEvent(ev: EngineEvent) {
     case 'target': {
       const s = studioStore.get();
       const i = s.stream.targets.findIndex((t) => t.id === ev.id);
-      const name = i >= 0 ? targetLabel(s.stream.targets[i], i) : '함께 송출';
+      // 'main' = 기본 송출 (함께 송출이 있을 때 엔진이 대상처럼 알린다)
+      const name = ev.id === 'main' ? '기본 송출' : i >= 0 ? targetLabel(s.stream.targets[i], i) : '함께 송출';
       const prev = s.targetStatus[ev.id];
-      studioStore.set({ targetStatus: { ...s.targetStatus, [ev.id]: { state: ev.state, error: ev.error ?? (ev.state === 'off' ? prev?.error : undefined) } } });
-      if (ev.error) api.toast(`「${name}」 송출: ${ev.error}`, 'error', 8000);
+      const next = { ...s.targetStatus, [ev.id]: { state: ev.state, error: ev.error ?? (ev.state === 'off' ? prev?.error : undefined) } };
+      studioStore.set({ targetStatus: next });
+      // 한 곳이 끊겨도 다른 곳이 나가고 있으면 방송은 계속된다 (engine: 모두 끊겨야 끝)
+      const others = Object.entries(next).some(([id, t]) => id !== ev.id && (t.state === 'live' || t.state === 'starting' || t.state === 'reconnecting'));
+      if (ev.error) api.toast(`「${name}」 송출: ${ev.error}${others ? ' · 다른 곳으로는 계속 보내요' : ''}`, 'error', 8000);
       else if (ev.state === 'reconnecting') api.toast(`「${name}」 연결이 끊겨 다시 연결하는 중이에요…`, 'error', 5000);
       break;
     }
@@ -255,7 +264,7 @@ function onEvent(ev: EngineEvent) {
       const s = studioStore.get();
       studioStore.set({ stats: { fps: ev.stats.fps, kbps: ev.stats.kbps, cpu: ev.stats.cpu, dropped: ev.stats.dropped } });
       recordStats(ev.stats);
-      if (s.live.state === 'live') watchDropped(ev.stats.dropped);
+      if (s.live.state === 'live') watchDrops(ev.stats);
       break;
     }
     case 'levels':
@@ -267,18 +276,53 @@ function onEvent(ev: EngineEvent) {
   }
 }
 
-/** 최근 1분 사이 끊긴 프레임이 50개 넘게 늘면 에이전트가 먼저 알린다 (5분에 한 번까지) */
-function watchDropped(dropped: number) {
-  const now = Date.now();
-  droppedHistory.push({ t: now, dropped });
-  droppedHistory = droppedHistory.filter((h) => now - h.t <= 60_000);
-  const delta = dropped - droppedHistory[0].dropped;
-  if (delta < 50 || now - lastDropNotice < 5 * 60_000) return;
-  lastDropNotice = now;
-  const bitrate = studioStore.get().stream.bitrate;
-  studioStore.set({
-    notice: { id: sid('n'), title: '끊긴 프레임이 늘고 있어요', text: `최근 1분 동안 ${delta.toLocaleString()}프레임이 끊겼어요. 비트레이트를 ${Math.max(1500, Math.round((bitrate * 0.75) / 500) * 500).toLocaleString()}kbps로 낮추는 계획을 만들어 둘까요?` },
-  });
+/** 끊김 판정: 경고는 기록만, 오류는 원인·해결법과 [자동 최적화]가 있는 알림 카드 (프리즘 라이브와 같은 규칙) */
+export function watchDrops(stats: EngineStats) {
+  const fps = studioStore.get().stream.fps;
+  for (const a of dropWatch.push(stats, fps, Date.now())) {
+    const { title, text } = dropAlertText(a, fps);
+    if (a.level === 1) {
+      desktop?.app.log('warn', `[끊김] 경고: ${title} (최근 10초 중 ${a.hits}번)`);
+      continue;
+    }
+    desktop?.app.log('warn', `[끊김] 오류: ${title} (최근 10초 중 ${a.hits}번)`);
+    studioStore.set({ notice: { id: sid('n'), title, text, actions: a.kind === 'network' ? ['optimize', 'bitrate'] : ['optimize'] } });
+  }
+}
+
+// ------------------------------------------------------------------ 튕긴 뒤 방송 이어가기 (electron/liveResume.ts)
+
+/** 이어간 방송의 원래 시작 시각 (방송 시간이 이어지게) */
+let resumeSince: number | null = null;
+
+/** 엔진이 준비되면: 지난 방송이 갑자기 끊겼으면 이어갈지 묻는다 */
+export async function checkResume() {
+  const live = desktop?.live;
+  if (!live || studioStore.get().live.state !== 'off') return;
+  const info = await live.resumeInfo();
+  if (info && studioStore.get().live.state === 'off') studioStore.set({ resumeOffer: info });
+}
+
+/** [방송 이어가기]: 저장된 같은 설정(키는 메인 프로세스에만)으로 다시 보낸다 */
+export async function acceptResume() {
+  const offer = studioStore.get().resumeOffer;
+  const live = desktop?.live;
+  studioStore.set({ resumeOffer: null });
+  if (!offer || !live) return;
+  resumeSince = offer.startedAt;
+  studioStore.set({ live: { state: 'starting' }, targetStatus: Object.fromEntries(offer.targets.map((t) => [t.id, { state: 'starting' as const }])) });
+  const r = await live.resume();
+  if (!r.ok) {
+    resumeSince = null;
+    studioStore.set({ live: { state: 'off' }, targetStatus: {} });
+    api.toast(r.error, 'error', 8000);
+  }
+}
+
+/** [이어가지 않기]: 저장된 송출 정보를 지운다 */
+export function dismissResume() {
+  studioStore.set({ resumeOffer: null });
+  void desktop?.live.resumeDismiss();
 }
 
 // ------------------------------------------------------------------ 녹화

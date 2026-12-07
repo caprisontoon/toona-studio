@@ -39,6 +39,11 @@ export class EngineClient {
     return this.status;
   }
 
+  /** 송출 중 (시작·다시 연결·끝내는 중 포함) */
+  isStreaming() {
+    return this.stream !== 'off';
+  }
+
   isBusy() {
     return this.stream !== 'off' || this.recording !== 'off' || this.replay !== 'off';
   }
@@ -71,7 +76,7 @@ export class EngineClient {
       if (this.quitting) return;
       appLog('error', `[엔진] 방송 엔진 프로세스가 멈춤 (코드 ${code}, 송출 ${this.stream}, 녹화 ${this.recording})`);
       // 송출·녹화 중이었다면 꺼진 것으로 알린다
-      if (this.stream !== 'off') this.onEvent({ type: 'stream', state: 'off', error: '방송 엔진이 멈춰 송출이 끊겼어요. 엔진을 다시 켜고 있어요. 준비되면 [라이브 하기]로 다시 시작해 주세요.' });
+      if (this.stream !== 'off') this.onEvent({ type: 'stream', state: 'off', crashed: true, error: '방송 엔진이 멈춰 송출이 끊겼어요. 엔진을 다시 켜고 있어요. 준비되면 이어서 방송할지 물어볼게요.' });
       if (this.recording !== 'off') this.onEvent({ type: 'recording', state: 'off', error: '방송 엔진이 멈춰 녹화가 끊겼어요.' });
       if (this.replay !== 'off') this.onEvent({ type: 'replay', state: 'off', error: '방송 엔진이 멈춰 리플레이 버퍼가 꺼졌어요.' });
       if (this.vcam !== 'off') this.onEvent({ type: 'vcam', state: 'off', error: '방송 엔진이 멈춰 가상 카메라가 꺼졌어요.' });
