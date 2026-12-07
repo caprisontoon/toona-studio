@@ -106,7 +106,16 @@ export interface EngineScene {
   id: string;
   /** 위에서 아래 순서 (sources[0]이 맨 위) */
   sources: EngineSource[];
+  /**
+   * 스튜디오 모드 장면 복제: 이 장면은 copyOf 장면의 복사본이다. 입력(카메라·화면 캡처 등)은 원래 장면 것을 같이 쓰고
+   * 위치·보임·자르기만 따로 가진다 (OBS 장면 복제와 같음: 소스 속성은 같이, 배치는 따로)
+   */
+  copyOf?: string;
 }
+
+/** 스튜디오 모드: 프로그램 복사본 장면 id 앞부분 (전환할 때마다 번호가 바뀐다) · 검정 화면 장면 */
+export const PROGRAM_COPY_PREFIX = '__program__:';
+export const BLACK_SCENE_ID = '__black__';
 
 /** 화면 → 엔진: 장면·소스·믹서 전체 모습. 엔진이 지금 OBS 상태와 비교해 바뀐 것만 고친다 */
 export interface EngineSnapshot {
@@ -119,6 +128,8 @@ export interface EngineSnapshot {
   mixer: Pick<AudioChannel, 'id' | 'kind' | 'volume' | 'muted' | 'deviceId' | 'filters' | 'monitor' | 'syncMs' | 'tracks'>[];
   /** 장면 전환 효과 (없으면 페이드 0.3초) */
   transition?: TransitionSettings;
+  /** 스튜디오 모드 T바 0~1: 방송 화면이 지금 방송 장면 → 편집 장면(editSceneId)으로 이만큼 넘어간 모습 (null = 쓰지 않음) */
+  tbar?: number | null;
 }
 
 /** 송출 화면 설정 (방송·녹화 중이 아닐 때만 바꾼다) */

@@ -19,6 +19,7 @@ import {
   programScene,
   selectScene,
   setRecord,
+  setProgramScene,
   setStudioMode,
   resLabel,
   setHighlight,
@@ -248,7 +249,7 @@ function planSwitchScene(name: string) {
     { title: `「${hit.name}」 장면으로 전환`, items: [{ icon: 'scene', name: hit.name, desc: `소스 ${hit.sources.length}개`, op: '변경' }] },
     () => {
       selectScene(hit.id);
-      if (studioStore.get().studioMode) studioStore.set({ programSceneId: hit.id });
+      if (studioStore.get().studioMode) setProgramScene(hit.id);
       return { summary: `적용됨 · 「${hit.name}」 장면으로 전환`, sub: '방금' };
     },
   );

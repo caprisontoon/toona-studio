@@ -66,7 +66,7 @@ export function buildActions(scenes: { id: string; name: string }[], mixer: { id
     { id: 'replay', label: '리플레이 버퍼 켜기 / 끄기', group: '방송', def: '' },
     { id: 'replaySave', label: '리플레이 저장', group: '방송', def: 'Ctrl+Shift+S' },
     { id: 'vcam', label: '가상 카메라 켜기 / 끄기', group: '방송', def: '' },
-    { id: 'transition', label: '스튜디오 모드: 편집 화면을 방송 화면으로 전환', group: '장면', def: 'T' },
+    { id: 'transition', label: '스튜디오 모드: 화면 전환 (미리보기 → 프로그램)', group: '장면', def: 'T' },
     { id: 'studioMode', label: '스튜디오 모드 켜기 / 끄기', group: '장면', def: '' },
     ...scenes.map((s, i) => ({ id: `scene:${s.id}`, label: `장면 바꾸기: ${s.name}`, group: '장면' as const, def: i < 9 ? String(i + 1) : '' })),
     ...mixer.map((c) => ({ id: `mute:${c.id}`, label: `음소거 / 해제: ${c.name}`, group: '소리' as const, def: c.kind === 'mic' ? 'M' : '' })),

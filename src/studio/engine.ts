@@ -9,8 +9,8 @@ import { dataStore } from '../state/stores';
 import { desktop } from '../platform';
 import { useEffect, useState } from 'react';
 import { useStore } from '../state/store';
-import { parseResolution, type DeviceKind, type DeviceList, type EngineEvent, type EngineSnapshot, type EngineStats, type EngineStatus, type OptimizeResult, type OverlayState, estimateSettings } from './engineSpec';
-import { isWidget, sid, studioStore, verticalRect, type StudioState } from './store';
+import { BLACK_SCENE_ID, PROGRAM_COPY_PREFIX, parseResolution, type DeviceKind, type DeviceList, type EngineEvent, type EngineSnapshot, type EngineStats, type EngineStatus, type OptimizeResult, type OverlayState, estimateSettings } from './engineSpec';
+import { isWidget, sid, studioStore, verticalRect, type Scene, type StudioState } from './store';
 import { targetLabel } from './streamTargets';
 import { DropWatch, dropAlertText } from './dropWatch';
 
@@ -79,31 +79,41 @@ export function useEngineNotice(): string | null {
 // ------------------------------------------------------------------ 모습 만들기
 
 export function buildSnapshot(s: StudioState): EngineSnapshot {
+  // 가로/세로 모드: 세로 화면 위치(v)와 보일 화면(display)을 같이 보낸다. 끄면 세로 전용 소스는 뺀다
+  const sources = (sc: Scene) =>
+    sc.sources
+      .filter((x) => s.dualOutput || x.display !== 'vertical')
+      .map((x) => ({
+        id: x.id,
+        kind: x.kind,
+        visible: x.visible,
+        x: x.x,
+        y: x.y,
+        w: x.w,
+        h: x.h,
+        options: x.options,
+        filters: x.filters,
+        xf: x.xf,
+        ...(s.dualOutput ? { display: x.display ?? 'both', v: verticalRect(x) } : {}),
+      }));
+  const scenes: EngineSnapshot['scenes'] = s.scenes.map((sc) => ({ id: sc.id, sources: sources(sc) }));
+  let programSceneId = s.activeSceneId;
+  if (s.studioMode) {
+    // 스튜디오 모드: 검정 화면 장면은 늘 두고, 장면 복제면 복사본 장면을 원래 장면들 뒤에 붙인다 (엔진이 원래 장면의 입력을 찾아 쓴다)
+    scenes.push({ id: BLACK_SCENE_ID, sources: [] });
+    const copy = s.programCopy && s.programCopy.id === s.programSceneId && s.scenes.some((x) => x.id === s.programCopy!.id) ? s.programCopy : null;
+    const copyId = `${PROGRAM_COPY_PREFIX}${s.programSeq}`;
+    if (copy) scenes.push({ id: copyId, copyOf: copy.id, sources: sources(copy) });
+    programSceneId = s.programBlack ? BLACK_SCENE_ID : copy ? copyId : s.programSceneId;
+  }
   return {
-    scenes: s.scenes.map((sc) => ({
-      id: sc.id,
-      // 가로/세로 모드: 세로 화면 위치(v)와 보일 화면(display)을 같이 보낸다. 끄면 세로 전용 소스는 뺀다
-      sources: sc.sources
-        .filter((x) => s.dualOutput || x.display !== 'vertical')
-        .map((x) => ({
-          id: x.id,
-          kind: x.kind,
-          visible: x.visible,
-          x: x.x,
-          y: x.y,
-          w: x.w,
-          h: x.h,
-          options: x.options,
-          filters: x.filters,
-          xf: x.xf,
-          ...(s.dualOutput ? { display: x.display ?? 'both', v: verticalRect(x) } : {}),
-        })),
-    })),
-    programSceneId: s.studioMode ? s.programSceneId : s.activeSceneId,
+    scenes,
+    programSceneId,
     editSceneId: s.activeSceneId,
     selectedSourceId: s.selectedSourceId,
     mixer: s.mixer.map((c) => ({ id: c.id, kind: c.kind, volume: c.volume, muted: c.muted, deviceId: c.deviceId, filters: c.filters, monitor: c.monitor, syncMs: c.syncMs, tracks: c.tracks })),
-    transition: s.transition,
+    transition: s.studioMode && s.transitionRun ? s.transitionRun : s.transition,
+    ...(s.studioMode && s.tbar !== null ? { tbar: s.tbar } : {}),
   };
 }
 

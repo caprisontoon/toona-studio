@@ -24,6 +24,7 @@ import {
   dbToLevel,
   obsInputName,
   obsSceneName,
+  PROGRAM_COPY_PREFIX,
   outputErrorText,
   pickEncoder,
   RECORD_QUALITY,
@@ -169,6 +170,13 @@ interface Tracked {
   cropClear?: boolean;
 }
 
+/** OBS 장면 하나와 그 항목들 (소스 id → 항목) · 마지막으로 맞춘 순서 */
+interface SceneEntry {
+  scene: OsnScene;
+  items: Map<string, Tracked>;
+  order: string;
+}
+
 type Transform = ReturnType<typeof planTransform>;
 const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -255,9 +263,16 @@ export class ObsEngine {
   /** 지금 전환 종류·설정 (바뀌면 다시 만든다) · 시작할 때 넘길 시간 */
   private transitionKey = '';
   private transitionMs = 300;
-  private scenes = new Map<string, { scene: OsnScene; items: Map<string, Tracked>; order: string }>();
+  private scenes = new Map<string, SceneEntry>();
   private audio = new Map<string, AudioEntry>();
   private programSceneId = '';
+  /** 스튜디오 모드 장면 복제: 새 복사본으로 바뀐 이전 복사본은 전환이 끝날 때까지 남겨 두었다가 지운다 */
+  private retired = new Set<{ entry: SceneEntry; timer: NodeJS.Timeout }>();
+  /**
+   * 스튜디오 모드 T바: OSN 0.27.41에는 손으로 전환(obs_transition_set_manual_time)이 없어서,
+   * 지금 방송 장면 위에 편집 장면을 불투명도 필터로 겹친 임시 장면을 방송에 내보낸다 (효과는 페이드처럼 보인다)
+   */
+  private tbar: { scene: OsnScene; wrap: OsnScene; filter: any; from: string; to: string; t: number } | null = null;
   private overlayBase = '';
   private stream: OsnOutput | null = null;
   private recording: OsnOutput | null = null;
@@ -446,7 +461,7 @@ export class ObsEngine {
         this.transition.update(plan.settings);
       } else {
         const next = osn.TransitionFactory.create(plan.obsId, `toona-transition:${plan.obsId}`, plan.settings);
-        const current = this.programSceneId ? this.scenes.get(this.programSceneId)?.scene : null;
+        const current = this.tbar ? this.tbar.scene : this.programSceneId ? this.scenes.get(this.programSceneId)?.scene : null;
         if (current) next.set(current);
         osn.Global.setOutputSource(0, next);
         const old = this.transition;
@@ -600,20 +615,38 @@ export class ObsEngine {
         if (!this.scenes.has(sc.id)) this.scenes.set(sc.id, { scene: osn.SceneFactory.create(obsSceneName(sc.id)), items: new Map(), order: '' });
       }
       const nesting = acceptedNesting(snap.scenes);
-      for (const sc of snap.scenes) this.syncScene(this.scenes.get(sc.id)!, sc.sources, snap.selectedSourceId, sc.id, nesting);
+      // 장면 복제 복사본은 원래 장면의 입력을 쓰므로 원래 장면들을 먼저 맞춘다
+      const ordered = [...snap.scenes].sort((a, b) => Number(!!a.copyOf) - Number(!!b.copyOf));
+      for (const sc of ordered) this.syncScene(this.scenes.get(sc.id)!, sc.sources, sc.copyOf ? null : snap.selectedSourceId, sc.id, nesting, sc.copyOf);
       this.applyTransition(snap);
+      // 스튜디오 모드 T바
+      let tbarDone = false;
+      if (typeof snap.tbar === 'number') this.syncTbar(snap.tbar, snap.editSceneId);
+      else if (this.tbar) {
+        tbarDone = true;
+        // 취소(방송 장면 그대로)면 원래 방송 장면으로 되돌린다. 마치면 아래에서 새 방송 장면을 바로 넣는다 (이미 다 넘어간 모습이라 효과 없이)
+        const cur = snap.programSceneId === this.programSceneId ? this.scenes.get(this.programSceneId) : null;
+        if (cur && this.transition) (this.transition as any).set(cur.scene);
+      }
       // 방송 장면 바꾸기 (고른 전환 효과로)
       if (snap.programSceneId !== this.programSceneId) {
         const target = this.scenes.get(snap.programSceneId);
         if (target && this.transition) {
-          if (this.programSceneId) (this.transition as any).start(this.transitionMs, target.scene);
+          if (this.programSceneId && !tbarDone) (this.transition as any).start(this.transitionMs, target.scene);
           else (this.transition as any).set(target.scene);
           this.programSceneId = snap.programSceneId;
         }
       }
+      if (tbarDone) this.dropTbar();
       // 없어진 장면 정리 (장면 삭제·컬렉션 바꾸기). 방송 장면을 먼저 바꾼 뒤에 지운다
       for (const [id, entry] of this.scenes) {
         if (seen.has(id)) continue;
+        // 이전 프로그램 복사본: 지금 전환이 그 장면에서 넘어가는 중이므로 전환이 끝난 뒤에 지운다
+        if (id.startsWith(PROGRAM_COPY_PREFIX)) {
+          this.scenes.delete(id);
+          this.retire(entry);
+          continue;
+        }
         for (const t of entry.items.values()) this.dropItem(t);
         // 이 장면을 보던 프로젝터 화면은 닫는다 (창은 검게 남는다)
         for (const [name, d] of this.displays) if (name.startsWith('proj-') && d.scene === id) this.hideDisplay(name);
@@ -635,7 +668,8 @@ export class ObsEngine {
     }
   }
 
-  private syncScene(entry: { scene: OsnScene; items: Map<string, Tracked>; order: string }, sources: EngineSource[], selected: string | null, sceneId: string, nesting: Set<string>) {
+  /** copyOf: 스튜디오 모드 장면 복제 복사본이면 원래 장면 id (입력은 원래 장면 것을 같이 쓰고 배치만 따로) */
+  private syncScene(entry: SceneEntry, sources: EngineSource[], selected: string | null, sceneId: string, nesting: Set<string>, copyOf?: string) {
     const osn = this.osn;
     const seen = new Set<string>();
     // 아래(마지막)부터 추가해야 OBS 순서가 맞는다
@@ -644,10 +678,13 @@ export class ObsEngine {
       // 장면 안에 장면: 없는 장면·돌고 도는 넣기는 건너뛴다 (있던 항목은 아래에서 정리)
       const nested = plan.type.startsWith('scene:') ? plan.type.slice(6) : null;
       if (nested !== null && (!this.scenes.has(nested) || !nesting.has(`${sceneId}/${src.id}`))) continue;
+      // 복사본: 원래 장면에 아직(또는 이제) 없는 입력은 건너뛴다
+      const shared = copyOf && nested === null ? this.scenes.get(copyOf)?.items.get(src.id) : undefined;
+      if (copyOf && nested === null && !shared) continue;
       seen.add(src.id);
       const settingsKey = JSON.stringify(plan.settings);
       let t = entry.items.get(src.id);
-      if (t && t.type !== plan.type) {
+      if (t && (t.type !== plan.type || (shared && t.input !== shared.input))) {
         this.dropItem(t);
         entry.items.delete(src.id);
         t = undefined;
@@ -662,6 +699,14 @@ export class ObsEngine {
         entry.items.set(src.id, t);
         entry.order = '';
         this.itemsAdded = true;
+      } else if (!t && shared) {
+        // 복사본 항목: 원래 장면의 입력을 그대로 넣는다 (속성·필터·소리는 원래 장면 쪽에서 맞춘다)
+        const item = entry.scene.add(shared.input);
+        this.setCanvas(item, this.video);
+        item.boundsAlignment = 0;
+        t = { input: shared.input, item, settingsKey, type: plan.type, transformKey: '', visible: true, filters: newFilterSet(), crop: null, cropKey: '', overlay: false, volume: 1, fader: null, adv: '', ref: true };
+        entry.items.set(src.id, t);
+        entry.order = '';
       } else if (!t) {
         const input: OsnInput = osn.InputFactory.create(plan.type, obsInputName(src.id), plan.settings);
         // 위젯 소리(TTS·영상 후원)는 방송에 섞고 스트리머도 듣게 한다
@@ -853,6 +898,84 @@ export class ObsEngine {
     }
   }
 
+  /** 이 입력을 장면 복제 복사본(지금 것·지우기를 기다리는 것)이 쓰고 있는지 */
+  private shownByCopy(input: OsnInput) {
+    const uses = (e: SceneEntry) => [...e.items.values()].some((x) => x.ref && x.input === input);
+    for (const [id, e] of this.scenes) if (id.startsWith(PROGRAM_COPY_PREFIX) && uses(e)) return true;
+    for (const r of this.retired) if (uses(r.entry)) return true;
+    return false;
+  }
+
+  /** 장면 하나 지우기 (항목을 빼고 장면을 놓는다) */
+  private dropScene(entry: SceneEntry) {
+    try {
+      for (const t of entry.items.values()) this.dropItem(t);
+      entry.scene.release();
+    } catch {
+      /* 이미 정리됨 */
+    }
+  }
+
+  /** 이전 프로그램 복사본: 전환이 끝날 만큼 기다렸다가 지운다 */
+  private retire(entry: SceneEntry) {
+    const rec = {
+      entry,
+      timer: setTimeout(() => {
+        this.retired.delete(rec);
+        if (this.osn) this.dropScene(entry);
+      }, this.transitionMs + 1500),
+    };
+    this.retired.add(rec);
+  }
+
+  /**
+   * T바 모습 맞추기: 지금 방송 장면(아래) + 편집 장면(위, 불투명도 t)을 겹친 임시 장면을 방송에 내보낸다.
+   * 편집 장면에는 필터를 걸 수 없으므로(편집 화면에도 걸린다) 편집 장면을 한 번 더 감싼 장면에 불투명도 필터를 건다
+   */
+  private syncTbar(t: number, toId: string) {
+    const from = this.scenes.get(this.programSceneId);
+    const to = this.scenes.get(toId);
+    if (!from || !to || !this.transition) return;
+    const osn = this.osn;
+    if (!this.tbar || this.tbar.from !== this.programSceneId || this.tbar.to !== toId) {
+      const n = Date.now();
+      const scene: OsnScene = osn.SceneFactory.create(`toona-tbar:${n}`);
+      const wrap: OsnScene = osn.SceneFactory.create(`toona-tbar-top:${n}`);
+      this.setCanvas(scene.add(from.scene.source), this.video);
+      this.setCanvas(wrap.add(to.scene.source), this.video);
+      const filter = osn.FilterFactory.create('color_filter_v2', `toona-tbar-filter:${n}`, { opacity: t });
+      (wrap.source as any).addFilter(filter);
+      this.setCanvas(scene.add(wrap.source), this.video);
+      (this.transition as any).set(scene);
+      this.dropTbar();
+      this.tbar = { scene, wrap, filter, from: this.programSceneId, to: toId, t };
+      return;
+    }
+    if (this.tbar.t !== t) {
+      this.tbar.filter.update({ opacity: t });
+      this.tbar.t = t;
+    }
+  }
+
+  /** T바 임시 장면 정리 (방송 화면을 먼저 다른 장면으로 바꾼 뒤에 부른다) */
+  private dropTbar() {
+    const tb = this.tbar;
+    if (!tb) return;
+    this.tbar = null;
+    try {
+      (tb.wrap.source as any).removeFilter(tb.filter);
+      tb.filter.release();
+    } catch {
+      /* 이미 정리됨 */
+    }
+    try {
+      tb.scene.release();
+      tb.wrap.release();
+    } catch {
+      /* 이미 정리됨 */
+    }
+  }
+
   private dropItem(t: Tracked) {
     try {
       if (t.fader) {
@@ -863,8 +986,9 @@ export class ObsEngine {
       t.vitem?.remove();
       t.vitem = null;
       t.item.remove();
-      if (t.ref) return; // 넣어 둔 장면 자체는 지우지 않는다
-      t.input.remove();
+      if (t.ref) return; // 넣어 둔 장면·복사본이 같이 쓰는 입력은 지우지 않는다
+      // 방송 중인 장면 복제 복사본이 아직 보여 주는 입력이면 OBS에서 빼지 않고 손만 놓는다 (복사본이 사라질 때 같이 없어진다)
+      if (!this.shownByCopy(t.input)) t.input.remove();
       t.input.release();
     } catch {
       /* 이미 지워짐 */
@@ -1679,6 +1803,17 @@ export class ObsEngine {
     return { obsId: k.obsId ?? '', settings: k.settings ?? {}, ms: this.transitionMs, live: (this.transition as any)?.name ?? '' };
   }
 
+  /** 시험용: 스튜디오 모드 (방송 장면 id · 방송 화면에 들어 있는 OBS 장면 이름 · T바 · 지우기를 기다리는 복사본 수) */
+  studioReport() {
+    let live = '';
+    try {
+      live = String((this.transition as any)?.getActiveSource()?.name ?? '');
+    } catch (e) {
+      live = `오류: ${String(e)}`;
+    }
+    return { program: this.programSceneId, live, tbar: this.tbar ? this.tbar.t : null, retired: this.retired.size };
+  }
+
   /** 시험용: 오디오 채널 (OBS 출력 칸·입력 종류·장치·볼륨 조절기) */
   audioReport() {
     return Object.fromEntries([...this.audio].map(([id, a]) => [id, { channel: a.channel, type: a.type, deviceId: a.deviceId, deflection: Math.round(a.fader.deflection * 100) / 100, muted: a.input.muted, monitoring: a.input.monitoringType, sync: a.input.syncOffset, mixers: a.input.audioMixers }]));
@@ -1735,6 +1870,12 @@ export class ObsEngine {
       for (const id of [...this.audio.keys()]) this.releaseAudio(id);
     });
     step('장면 정리', () => {
+      this.dropTbar();
+      for (const r of this.retired) {
+        clearTimeout(r.timer);
+        this.dropScene(r.entry);
+      }
+      this.retired.clear();
       for (const entry of this.scenes.values()) {
         for (const t of entry.items.values()) this.dropItem(t);
         entry.scene.release();

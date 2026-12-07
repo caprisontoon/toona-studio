@@ -5,7 +5,7 @@
 import { api, dataStore } from '../state/app';
 import type { Donation } from '../types';
 import { MAX_RULES, matchRule, nextRun, returnScene, type RuleRun, type SceneRule, type SceneRules } from './sceneRules';
-import { selectScene, sid, studioStore } from './store';
+import { selectScene, setProgramScene, sid, studioStore } from './store';
 
 let run: RuleRun | null = null;
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -18,7 +18,7 @@ const onAir = () => {
 };
 
 function switchTo(id: string) {
-  if (studioStore.get().studioMode) studioStore.set({ programSceneId: id });
+  if (studioStore.get().studioMode) setProgramScene(id);
   else selectScene(id);
 }
 

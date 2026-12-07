@@ -9,7 +9,7 @@ import { HeadBtn, MixerPanel, Panel, ScenesPanel, SourcesPanel } from '../editor
 import { DROPPED_WARN } from '../agent';
 import { hasEngine, saveReplay, toggleRecording, toggleReplay, toggleVirtualCam } from '../engine';
 import { SBtn } from '../parts';
-import { openSettings, programScene, activeScene, setTransition, studioStore, transition } from '../store';
+import { openSettings, setTransition, studioStore, transition } from '../store';
 import { requestStudioMode } from '../modes';
 import { targetLabel } from '../streamTargets';
 import { TRANSITION_META, TRANSITION_TYPES, type TransitionType } from '../transitions';
@@ -53,7 +53,7 @@ function DisplayPanel() {
 function TransitionsPanel() {
   const t = useStore(studioStore, (s) => s.transition);
   const studio = useStore(studioStore, (s) => s.studioMode);
-  const same = useStore(studioStore, (s) => activeScene(s).id === programScene(s).id);
+  const busy = useStore(studioStore, (s) => s.tbar !== null);
   const meta = TRANSITION_META[t.type];
   return (
     <Panel
@@ -86,8 +86,8 @@ function TransitionsPanel() {
           </label>
         )}
         {studio && (
-          <SBtn variant="primary" className="w-full" disabled={same} onClick={transition}>
-            전환 <ArrowRight size={15} />
+          <SBtn variant="primary" className="w-full" disabled={busy} onClick={() => transition()}>
+            화면 전환 <ArrowRight size={15} />
           </SBtn>
         )}
       </div>

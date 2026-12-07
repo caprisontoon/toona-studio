@@ -5,6 +5,7 @@ import { createStore } from '../state/store';
 import { makeFilter, type FilterType, type SourceFilter } from './filters';
 import { cleanTransform, type SourceTransform } from './transform';
 import { normalizeTransition, type TransitionSettings } from './transitions';
+import { normalizeQuickTransitions, normalizeStudioOptions, planStudioTransition, quickTransitionSettings, tbarRelease, type QuickTransition, type StudioOptions } from './studioMode';
 import { normalizeTargets, type StreamTarget } from './streamTargets';
 import { normalizeSceneRules, type SceneRules } from './sceneRules';
 import { normalizePanels, type PanelId } from './dock/presets';
@@ -240,6 +241,20 @@ export interface StudioState {
   activeSceneId: string;
   /** 스튜디오 모드: 지금 방송에 나가는 장면 */
   programSceneId: string;
+  /** 스튜디오 모드 장면 복제: 전환한 순간의 장면 (미리보기에서 고쳐도 방송은 그대로, 저장하지 않음) */
+  programCopy: Scene | null;
+  /** 복사본 번호 (엔진에 새 장면으로 알리려고 전환할 때마다 늘린다) */
+  programSeq: number;
+  /** 검정 화면으로 페이드 중 (다시 누르면 programSceneId로 돌아온다) */
+  programBlack: boolean;
+  /** 이번 전환에만 쓰는 효과 (빠른 화면 전환). null = 장면 전환 기능 창 효과 */
+  transitionRun: TransitionSettings | null;
+  /** T바 위치 0~1 (끄는 중이거나 가운데 멈춰 있을 때만, null = 쓰지 않음) */
+  tbar: number | null;
+  /** 스튜디오 모드 ⋮ 메뉴: 장면 복제 · 전환 후 장면 바꾸기 */
+  studioOptions: StudioOptions;
+  /** 빠른 화면 전환 버튼 */
+  quickTransitions: QuickTransition[];
   selectedSourceId: string | null;
   /** 소스 목록에서 고른 그룹 (미리보기에 그룹 전체 테두리) */
   selectedGroupId: string | null;
@@ -469,7 +484,7 @@ waiting.sources[0].options = { ...waiting.sources[0].options, text: '잠시 후 
  * 스트림 키는 여기에 남기지 않는다 (기억하기는 메인 프로세스가 윈도우 보안 저장소로 암호화해 저장, src/studio/streamKey.ts).
  */
 const SAVE_KEY = 'toona.studio';
-type Saved = Pick<StudioState, 'scenes' | 'activeSceneId' | 'mixer' | 'stream' | 'record' | 'hotkeys' | 'globalHotkeys' | 'sceneRules' | 'panels' | 'panelsLocked' | 'widgetSettings' | 'dualOutput' | 'transition' | 'collections' | 'collectionId' | 'collectionData'>;
+type Saved = Pick<StudioState, 'scenes' | 'activeSceneId' | 'mixer' | 'stream' | 'record' | 'hotkeys' | 'globalHotkeys' | 'sceneRules' | 'panels' | 'panelsLocked' | 'widgetSettings' | 'dualOutput' | 'transition' | 'studioOptions' | 'quickTransitions' | 'collections' | 'collectionId' | 'collectionData'>;
 function loadSaved(): Partial<Saved> & { layout?: LegacyLayout } {
   try {
     const raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(SAVE_KEY);
@@ -545,6 +560,13 @@ export const studioStore = createStore<StudioState>({
   scenes: saved.scenes ?? [talk, waiting],
   activeSceneId: firstScene,
   programSceneId: firstScene,
+  programCopy: null,
+  programSeq: 0,
+  programBlack: false,
+  transitionRun: null,
+  tbar: null,
+  studioOptions: normalizeStudioOptions(saved.studioOptions),
+  quickTransitions: normalizeQuickTransitions(saved.quickTransitions),
   selectedSourceId: null,
   selectedGroupId: null,
   selectedDisplay: 'horizontal',
@@ -624,7 +646,7 @@ export const studioStore = createStore<StudioState>({
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 let lastSaved: Saved | null = null;
-const SAVED_KEYS: (keyof Saved)[] = ['scenes', 'activeSceneId', 'mixer', 'stream', 'record', 'hotkeys', 'globalHotkeys', 'sceneRules', 'panels', 'panelsLocked', 'widgetSettings', 'dualOutput', 'transition', 'collections', 'collectionId', 'collectionData'];
+const SAVED_KEYS: (keyof Saved)[] = ['scenes', 'activeSceneId', 'mixer', 'stream', 'record', 'hotkeys', 'globalHotkeys', 'sceneRules', 'panels', 'panelsLocked', 'widgetSettings', 'dualOutput', 'transition', 'studioOptions', 'quickTransitions', 'collections', 'collectionId', 'collectionData'];
 studioStore.subscribe(() => {
   const s = studioStore.get();
   if (lastSaved && SAVED_KEYS.every((k) => lastSaved![k] === s[k])) return;
@@ -643,7 +665,12 @@ studioStore.subscribe(() => {
 
 export const activeScene = (s = studioStore.get()) => s.scenes.find((x) => x.id === s.activeSceneId) ?? s.scenes[0];
 /** 방송에 나가는 장면: 스튜디오 모드면 따로 고른 장면, 아니면 편집 중인 장면 */
-export const programScene = (s = studioStore.get()) => (s.studioMode ? (s.scenes.find((x) => x.id === s.programSceneId) ?? activeScene(s)) : activeScene(s));
+export const programScene = (s = studioStore.get()) => {
+  if (!s.studioMode) return activeScene(s);
+  // 장면 복제: 전환한 순간의 장면 (미리보기에서 고친 것은 다시 전환해야 나간다)
+  if (s.programCopy && s.programCopy.id === s.programSceneId) return s.programCopy;
+  return s.scenes.find((x) => x.id === s.programSceneId) ?? activeScene(s);
+};
 
 export function updateScene(sceneId: string, fn: (scene: Scene) => Scene) {
   studioStore.set((s) => ({ scenes: s.scenes.map((x) => (x.id === sceneId ? fn(x) : x)) }));
@@ -931,7 +958,7 @@ export function deleteScene(id: string) {
   studioStore.set({
     scenes,
     ...(s.activeSceneId === id ? { activeSceneId: scenes[0].id, selectedSourceId: null } : {}),
-    ...(s.programSceneId === id ? { programSceneId: s.activeSceneId === id ? scenes[0].id : s.activeSceneId } : {}),
+    ...(s.programSceneId === id ? { programSceneId: s.activeSceneId === id ? scenes[0].id : s.activeSceneId, programCopy: null, programBlack: false, transitionRun: null } : {}),
   });
 }
 
@@ -940,18 +967,97 @@ export function selectScene(id: string) {
   studioStore.set((s) => ({ activeSceneId: id, ...(s.studioMode ? {} : { programSceneId: id }), selectedSourceId: null, highlight: s.highlight?.sceneId === id ? s.highlight : null }));
 }
 
-/** 스튜디오 모드 [전환]: 편집 화면의 장면을 방송 화면으로 */
-export function transition() {
-  studioStore.set((s) => ({ programSceneId: s.activeSceneId }));
+// ------------------------------------------------------------------ 스튜디오 모드 전환 (OBS와 같게, 규칙은 studioMode.ts)
+
+/** 복사본: 장면은 고칠 때마다 새 객체로 바뀌므로(제자리에서 고치지 않음) 지금 객체를 그대로 붙잡아 두면 된다 */
+const holdScene = (sc: Scene): Scene => ({ ...sc });
+
+/** 전환 결과를 상태에 넣기 (복사본 번호·미리보기가 바뀌면 선택 풀기) */
+function applyStudioPatch(s: StudioState, patch: ReturnType<typeof planStudioTransition<Scene>>, extra: Partial<StudioState>) {
+  const p = patch ?? {};
+  studioStore.set({
+    ...p,
+    ...(p.programCopy ? { programSeq: s.programSeq + 1 } : {}),
+    ...(p.activeSceneId && p.activeSceneId !== s.activeSceneId ? { selectedSourceId: null, selectedGroupId: null } : {}),
+    ...extra,
+  });
+}
+
+/**
+ * 스튜디오 모드 [화면 전환]: 미리보기 장면을 프로그램(방송)으로.
+ * quick = 빠른 화면 전환 버튼 (그 버튼의 효과·시간으로, 검정 화면으로 페이드 포함). T바를 쥐고 있으면 누를 수 없다 (OBS와 같음)
+ */
+export function transition(quick?: QuickTransition) {
+  const s = studioStore.get();
+  if (!s.studioMode || s.tbar !== null) return;
+  const patch = planStudioTransition(s, holdScene, { fadeToBlack: quick?.fadeToBlack });
+  if (!patch) return;
+  applyStudioPatch(s, patch, { transitionRun: quick ? quickTransitionSettings(quick, s.transition) : null });
+}
+
+/** 스튜디오 모드에서 방송 장면을 바로 바꾸기 (후원 장면 전환·에이전트). 장면 전환 기능 창 효과로, 미리보기는 그대로 */
+export function setProgramScene(id: string) {
+  const s = studioStore.get();
+  const sc = s.scenes.find((x) => x.id === id);
+  if (!s.studioMode || !sc) return;
+  const dup = s.studioOptions.duplicateScene;
+  studioStore.set({ programSceneId: id, programCopy: dup ? holdScene(sc) : null, programSeq: s.programSeq + 1, programBlack: false, transitionRun: null, tbar: null });
+}
+
+/** T바 끌기 (0~1). 컷은 손으로 전환할 수 없다 (OBS와 같음) */
+export function setTbar(v: number) {
+  const s = studioStore.get();
+  if (!s.studioMode || s.transition.type === 'cut') return;
+  studioStore.set({ tbar: Math.max(0, Math.min(1, v)), transitionRun: null });
+}
+
+/** T바 놓기: 끝 10% 안 = 전환 마치기, 처음 10% 안 = 취소, 가운데 = 그 자리에 멈춤 */
+export function releaseTbar() {
+  const s = studioStore.get();
+  if (s.tbar === null) return;
+  const r = tbarRelease(s.tbar);
+  if (r === 'hold') return;
+  if (r === 'cancel') return studioStore.set({ tbar: null });
+  applyStudioPatch(s, planStudioTransition(s, holdScene), { tbar: null, transitionRun: null });
+}
+
+export function setStudioOptions(patch: Partial<StudioOptions>) {
+  studioStore.set((s) => ({ studioOptions: { ...s.studioOptions, ...patch } }));
+}
+
+export function addQuickTransition() {
+  studioStore.set((s) => (s.quickTransitions.length >= 10 ? {} : { quickTransitions: [...s.quickTransitions, { id: sid('qt'), type: s.transition.type, duration: s.transition.duration }] }));
+}
+
+export function updateQuickTransition(id: string, patch: Partial<Omit<QuickTransition, 'id' | 'fadeToBlack'>>) {
+  studioStore.set((s) => ({ quickTransitions: normalizeQuickTransitions(s.quickTransitions.map((q) => (q.id === id ? { ...q, ...patch } : q))) }));
+}
+
+export function removeQuickTransition(id: string) {
+  studioStore.set((s) => ({ quickTransitions: s.quickTransitions.filter((q) => q.id !== id) }));
 }
 
 export function setTransition(patch: Partial<TransitionSettings>) {
-  studioStore.set((s) => ({ transition: normalizeTransition({ ...s.transition, ...patch }) }));
+  studioStore.set((s) => ({ transition: normalizeTransition({ ...s.transition, ...patch }), transitionRun: null }));
 }
 
-/** 스튜디오 모드 켜기/끄기. 가로/세로 모드에서는 켜지 않는다 (화면 알림은 modes.ts requestStudioMode) */
+/** 스튜디오 모드가 꺼질 때 비우는 값 */
+const STUDIO_RESET = { programCopy: null, programBlack: false, transitionRun: null, tbar: null } as const;
+
+/**
+ * 스튜디오 모드 켜기/끄기. 가로/세로 모드에서는 켜지 않는다 (화면 알림은 modes.ts requestStudioMode).
+ * OBS처럼: 켜면 지금 장면이 미리보기·프로그램 둘 다에, 끄면 방송하던(프로그램) 장면이 그대로 남는다 (끄는 순간 방송 장면이 바뀌지 않게)
+ */
 export function setStudioMode(on: boolean) {
-  studioStore.set((s) => (on && s.dualOutput ? {} : { studioMode: on, programSceneId: on ? s.programSceneId : s.activeSceneId }));
+  const s = studioStore.get();
+  if (on === s.studioMode || (on && s.dualOutput)) return;
+  if (on) {
+    const sc = activeScene(s);
+    studioStore.set({ ...STUDIO_RESET, studioMode: true, programSceneId: sc.id, programCopy: s.studioOptions.duplicateScene ? holdScene(sc) : null, programSeq: s.programSeq + 1 });
+    return;
+  }
+  const keep = s.scenes.some((x) => x.id === s.programSceneId) ? s.programSceneId : s.activeSceneId;
+  studioStore.set({ ...STUDIO_RESET, studioMode: false, activeSceneId: keep, programSceneId: keep, ...(keep !== s.activeSceneId ? { selectedSourceId: null, selectedGroupId: null } : {}) });
 }
 
 export function updateChannel(id: string, patch: Partial<AudioChannel>) {
@@ -1117,6 +1223,7 @@ export function switchCollection(id: string) {
     programSceneId: active,
     // 컬렉션을 바꾸면 스튜디오 모드를 끈다 (스트림랩스와 같음)
     studioMode: false,
+    ...STUDIO_RESET,
     selectedSourceId: null,
     sourceEditor: null,
     filterEditor: s.filterEditor?.target === 'audio' ? s.filterEditor : null,

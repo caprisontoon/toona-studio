@@ -10,7 +10,7 @@ import { OverlayServer } from '../electron/overlay';
 import { StreamKeyStore } from '../electron/streamKey';
 import { initialData } from '../src/api/mock';
 import { DEFAULT_WIDGET_SETTINGS } from '../src/studio/store';
-import type { EngineEvent, EngineSnapshot, OverlayState } from '../src/studio/engineSpec';
+import { BLACK_SCENE_ID, PROGRAM_COPY_PREFIX, type EngineEvent, type EngineSnapshot, type OverlayState } from '../src/studio/engineSpec';
 
 const out = path.resolve(process.env.TOONA_SMOKE_OUT ?? 'smoke-out');
 fs.mkdirSync(out, { recursive: true });
@@ -278,6 +278,52 @@ app.whenReady().then(async () => {
     engine.sync(snap);
     check(file !== null && Math.abs(g1 - g0) < 200, `엔진은 선택 테두리를 그리지 않음 (초록 점 선택 ${g1} / 선택 없음 ${g0})`);
     dumpImage(file, 'preview-selection');
+  }
+
+  // 스튜디오 모드 (OBS와 같게): 장면 복제 복사본은 입력을 같이 쓰고 위치만 따로 · T바(불투명도로 겹친 임시 장면) · 검정 화면 · 이전 복사본은 전환 뒤에 지움
+  {
+    const copyId = `${PROGRAM_COPY_PREFIX}1`;
+    const fade = { ...snap.transition!, type: 'fade' as const, duration: 300 };
+    const copyScene = { id: copyId, copyOf: 'smoke', sources: snap.scenes[0].sources.map((x) => (x.id === 'img' ? { ...x, x: 0.6 } : x)) };
+    const studio: EngineSnapshot = { ...snap, transition: fade, scenes: [...snap.scenes, { id: BLACK_SCENE_ID, sources: [] }, copyScene], programSceneId: copyId, editSceneId: 'second' };
+    engine.sync(studio);
+    await sleep(1000);
+    const s1 = await engine.studioReport();
+    check(!!s1 && s1.program === copyId && s1.live === `toona-scene:${copyId}`, `장면 복제: 방송에 복사본 ${JSON.stringify(s1)}`);
+    const oi = await engine.itemReport('smoke', 'img');
+    const ci = await engine.itemReport(copyId, 'img');
+    check(!!oi && !!ci && ci.type === oi.type && ci.size.w === oi.size.w && ci.position.x !== oi.position.x, `복사본은 같은 입력, 위치는 따로 (원래 x ${oi?.position.x} / 복사본 x ${ci?.position.x})`);
+    engine.sync({ ...studio, tbar: 0.5 });
+    await sleep(800);
+    const s2 = await engine.studioReport();
+    check(!!s2 && s2.tbar === 0.5 && s2.live.startsWith('toona-tbar:'), `T바 절반: 겹친 장면을 방송 ${JSON.stringify(s2)}`);
+    const tshot = await engine.screenshot(out);
+    dumpImage(tshot, 'studio-tbar');
+    engine.sync({ ...studio, tbar: 0.8 });
+    await sleep(300);
+    check((await engine.studioReport())?.tbar === 0.8, 'T바 옮기기 (불투명도만 바꾸기)');
+    // T바 마치기: 새 방송 장면을 효과 없이 바로 넣고, 복사본은 빠지므로 전환 뒤에 지운다
+    const done: EngineSnapshot = { ...studio, scenes: [...snap.scenes, { id: BLACK_SCENE_ID, sources: [] }], programSceneId: 'second' };
+    engine.sync(done);
+    await sleep(300);
+    const s3 = await engine.studioReport();
+    check(!!s3 && s3.tbar === null && s3.live === 'toona-scene:second' && s3.retired === 1, `T바 마치기 ${JSON.stringify(s3)}`);
+    // 검정 화면으로 페이드
+    engine.sync({ ...done, programSceneId: BLACK_SCENE_ID });
+    await sleep(2500);
+    const s4 = await engine.studioReport();
+    check(!!s4 && s4.live === `toona-scene:${BLACK_SCENE_ID}` && s4.retired === 0, `검정 화면 · 이전 복사본 지움 ${JSON.stringify(s4)}`);
+    const bshot = await engine.screenshot(out);
+    dumpImage(bshot, 'studio-black');
+    // T바 취소: 원래 방송(검정)으로 되돌린다
+    engine.sync({ ...done, programSceneId: BLACK_SCENE_ID, tbar: 0.3 });
+    await sleep(300);
+    engine.sync({ ...done, programSceneId: BLACK_SCENE_ID });
+    await sleep(300);
+    const s5 = await engine.studioReport();
+    check(!!s5 && s5.tbar === null && s5.live === `toona-scene:${BLACK_SCENE_ID}`, `T바 취소 ${JSON.stringify(s5)}`);
+    engine.sync(snap);
+    await sleep(1000);
   }
 
   // 장면 고치기: 위치 바꾸기·숨기기·순서·삭제

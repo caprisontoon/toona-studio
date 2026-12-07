@@ -33,7 +33,7 @@ for (const [name, level] of [['warn', 'warn'], ['error', 'error'], ['info', 'inf
 }
 
 /** 메인 프로세스가 부를 수 있는 것만 */
-const METHODS = new Set(['start', 'sync', 'setVideo', 'startStream', 'stopStream', 'startRecording', 'stopRecording', 'startReplay', 'stopReplay', 'saveReplay', 'startVirtualCam', 'stopVirtualCam', 'listDevices', 'showDisplay', 'hideDisplay', 'screenshot', 'filterReport', 'itemReport', 'audioReport', 'transitionReport', 'optimize', 'shutdown', 'getStatus']);
+const METHODS = new Set(['start', 'sync', 'setVideo', 'startStream', 'stopStream', 'startRecording', 'stopRecording', 'startReplay', 'stopReplay', 'saveReplay', 'startVirtualCam', 'stopVirtualCam', 'listDevices', 'showDisplay', 'hideDisplay', 'screenshot', 'filterReport', 'itemReport', 'audioReport', 'transitionReport', 'studioReport', 'optimize', 'shutdown', 'getStatus']);
 
 let pendingSync: unknown = null;
 function flushSync() {

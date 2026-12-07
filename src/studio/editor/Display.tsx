@@ -1,13 +1,13 @@
 // 편집기 미리보기 영역 (스트림랩스 Display).
 // - 기본: 가로(16:9) 화면 하나
 // - 가로/세로 모드: 가로 화면 + 세로(9:16) 화면 나란히. 소스마다 보일 화면을 고른다
-// - 스튜디오 모드: 편집 화면(왼쪽) · [전환] · 방송 화면(오른쪽)
+// - 스튜디오 모드: 미리보기(왼쪽) · 전환 칸(StudioControls.tsx) · 프로그램(오른쪽), OBS와 같은 배치
 // OBS 미리보기처럼: 마우스를 올리면 파란 테두리, 누르면 선택(빨간 테두리 + 손잡이 8개 + 회전 손잡이 + 캔버스 변까지 거리 px).
 // 끌면 이동(화면 가장자리·다른 소스 변에 붙음, Ctrl = 안 붙음), 모서리 손잡이는 비율 유지(Shift = 자유), 변 손잡이는 한쪽만,
 // 회전은 45도 근처에서 붙음(Shift = 15도씩). 붙기·회전 규칙은 OBS 소스와 스트림랩스 설치 파일 분석 결과를 따랐다. 방송 화면은 고칠 수 없다.
 // 방송 엔진이 켜져 있으면 가로 화면 위에 OBS가 그린 실제 화면(캡처·카메라 포함)을 겹친다 (EngineSurface).
 // OBS 화면은 클릭이 통과하므로 끌기·오른쪽 클릭은 아래 편집 화면이 그대로 받는다.
-import { ArrowRight, Info, Plus, Sparkles, SquareArrowOutUpRight } from 'lucide-react';
+import { Info, Plus, Sparkles, SquareArrowOutUpRight } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { desktop } from '../../platform';
 import { engineStore } from '../engine';
@@ -21,8 +21,8 @@ import { XfSourceView } from '../XfSourceView';
 import { cleanTransform, normRotation } from '../transform';
 import { HANDLES, aabb, handleCursor, hitBox, nextAtPoint, resizeBox, rotateBy, snapMove, snapRotation, type Box, type Handle } from './boxMath';
 import { ROT_KNOB, hasDrawing, selectionSvg, type SelectionDrawing } from './selectionDraw';
-import { transitionLabel } from '../transitions';
-import { activeScene, findSource, groupBounds, isWidget, openSettings, programScene, setHighlight, studioStore, transition, updateSource, updateSources, verticalRect, type Rect, type Scene, type StudioSource } from '../store';
+import { StudioControls } from './StudioControls';
+import { activeScene, findSource, groupBounds, isWidget, openSettings, programScene, setHighlight, studioStore, updateSource, updateSources, verticalRect, type Rect, type Scene, type StudioSource } from '../store';
 
 type Orientation = 'horizontal' | 'vertical';
 
@@ -31,27 +31,18 @@ export function DisplayArea() {
   const studio = useStore(studioStore, (s) => s.studioMode);
   const scene = useStore(studioStore, (s) => activeScene(s));
   const program = useStore(studioStore, (s) => programScene(s));
-  const same = scene.id === program.id;
-  const transitionNow = useStore(studioStore, (s) => s.transition);
+  const black = useStore(studioStore, (s) => s.programBlack);
 
-  // 스튜디오 모드는 가로 화면 하나만 (가로/세로 모드와 동시에 켤 수 없다, modes.ts)
+  // 스튜디오 모드는 가로 화면 하나만 (가로/세로 모드와 동시에 켤 수 없다, modes.ts). 배치는 OBS와 같다: 미리보기 · 전환 칸 · 프로그램
   if (studio) {
     return (
       <div className="h-full flex items-stretch gap-3 p-3">
-        <Labeled label="편집 화면" sub={scene.name}>
+        <Labeled label="미리보기" sub={scene.name}>
           <Canvases scene={scene} editable dual={false} />
         </Labeled>
-        <div className="shrink-0 flex flex-col items-center justify-center gap-2">
-          <SBtn variant="primary" onClick={transition} disabled={same} aria-label="방송 화면으로 전환">
-            전환 <ArrowRight size={15} />
-          </SBtn>
-          <span className="text-micro text-text-tertiary">{same ? '같은 장면' : '편집 → 방송'}</span>
-          <button onClick={() => studioStore.set({ transitionOpen: true })} title="장면 전환 효과 바꾸기" className="text-micro text-link hover:underline">
-            {transitionLabel(transitionNow)}
-          </button>
-        </div>
-        <Labeled label="방송 화면" sub={program.name} live>
-          <Canvases scene={program} editable={false} dual={false} />
+        <StudioControls />
+        <Labeled label="프로그램" sub={black ? `${program.name} · 검정 화면` : program.name} live>
+          <ProgramView scene={program} preview={scene} />
         </Labeled>
       </div>
     );
@@ -63,13 +54,31 @@ export function DisplayArea() {
   );
 }
 
+/** 프로그램(방송) 화면: T바를 끄는 중이면 미리보기 장면을 그만큼 겹쳐 보이고, 검정 화면으로 페이드면 검게 */
+function ProgramView({ scene, preview }: { scene: Scene; preview: Scene }) {
+  const res = useStore(studioStore, (s) => s.stream);
+  const tbar = useStore(studioStore, (s) => s.tbar);
+  const black = useStore(studioStore, (s) => s.programBlack);
+  return (
+    <Fit ratio={16 / 9}>
+      <Canvas scene={scene} orientation="horizontal" editable={false} chip={`${res.resolution.replace('x', '×')} · ${res.fps}fps`} />
+      {black && <div data-testid="program-black" className="absolute inset-0 bg-black pointer-events-none" />}
+      {tbar !== null && (
+        <div data-testid="program-tbar" className="absolute inset-0 pointer-events-none" style={{ opacity: tbar }}>
+          <Canvas scene={preview} orientation="horizontal" editable={false} noEngine />
+        </div>
+      )}
+    </Fit>
+  );
+}
+
 function Labeled({ label, sub, live, children }: { label: string; sub: string; live?: boolean; children: React.ReactNode }) {
   const isLive = useStore(studioStore, (s) => s.live.state === 'live');
   return (
     <div className="flex-1 min-w-0 flex flex-col gap-1.5">
-      <div className="h-5 flex items-center gap-2 text-caption">
-        <span className="font-bold text-text">{label}</span>
-        <span className="text-text-tertiary truncate">{sub}</span>
+      <div className="h-5 flex items-center gap-1 text-caption">
+        <span className="font-bold text-text">{label}:</span>
+        <span className="text-text-secondary truncate">{sub}</span>
         {live && isLive && <span className="ml-auto h-[18px] px-1.5 rounded-tag bg-danger-strong text-white text-[10px] font-extrabold leading-[18px]">LIVE</span>}
       </div>
       <div className="flex-1 min-h-0">{children}</div>
@@ -112,7 +121,8 @@ const SNAP_PX = 10;
 const rectOf = (src: StudioSource, o: Orientation): Rect => (o === 'vertical' ? verticalRect(src) : src);
 const shows = (src: StudioSource, o: Orientation) => src.visible && (src.display ?? 'both') !== (o === 'vertical' ? 'horizontal' : 'vertical');
 
-function Canvas({ scene, orientation, editable, chip }: { scene: Scene; orientation: Orientation; editable: boolean; chip?: string }) {
+/** noEngine: OBS 실제 화면을 겹치지 않는다 (프로그램 칸 T바 겹침용, 같은 엔진 화면을 두 번 열지 않게) */
+function Canvas({ scene, orientation, editable, chip, noEngine }: { scene: Scene; orientation: Orientation; editable: boolean; chip?: string; noEngine?: boolean }) {
   const selected = useStore(studioStore, (s) => (s.selectedDisplay === orientation || !s.dualOutput ? s.selectedSourceId : null));
   // 소스 목록에서 그룹을 고르면 그룹 전체 상자 (소스를 고르면 풀린다)
   const groupSel = useStore(studioStore, (s) => (!s.selectedSourceId && s.selectedGroupId && (s.selectedDisplay === orientation || !s.dualOutput) ? s.selectedGroupId : null));
@@ -344,7 +354,7 @@ function Canvas({ scene, orientation, editable, chip }: { scene: Scene; orientat
         </span>
       )}
       {scene.sources.length === 0 && editable && <EmptyScene />}
-      {orientation === 'horizontal' ? <EngineLayer editable={editable} empty={scene.sources.length === 0} /> : <VerticalEngineLayer empty={scene.sources.length === 0} />}
+      {noEngine ? null : orientation === 'horizontal' ? <EngineLayer editable={editable} empty={scene.sources.length === 0} /> : <VerticalEngineLayer empty={scene.sources.length === 0} />}
     </div>
   );
 }

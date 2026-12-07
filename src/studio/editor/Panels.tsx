@@ -23,6 +23,7 @@ import {
   openFilters,
   programScene,
   renameScene,
+  transition,
   reorderScene,
   reorderSource,
   moveGroupTo,
@@ -181,7 +182,8 @@ export function ScenesPanel() {
             }}
             onDragEnd={() => setDrag(null)}
             onClick={() => selectScene(sc.id)}
-            onDoubleClick={() => setEditing(sc.id)}
+            // 스튜디오 모드: 두 번 누르면 그 장면으로 화면 전환 (OBS와 같음). 이름 바꾸기는 ⋯ 메뉴·F2
+            onDoubleClick={() => (studioMode ? transition() : setEditing(sc.id))}
             className={`group relative h-11 mx-1 pl-2.5 pr-1.5 rounded-[4px] flex items-center gap-2.5 cursor-pointer text-body ${sc.id === activeId ? 'bg-surface-raised text-text font-semibold' : 'text-text-secondary hover:bg-surface-raised/60 hover:text-text'} ${drag && drag.over === i && drag.from !== i ? 'shadow-[inset_0_2px_0_rgb(var(--brand-bi))]' : ''}`}
           >
             {sc.id === activeId && <span className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-full bg-brand" />}
