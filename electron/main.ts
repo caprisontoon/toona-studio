@@ -2,7 +2,7 @@
 // 창 하나(편집기)를 띄우고, 설치형 전용 기능을 맡는다:
 // 창 버튼·위치 기억, 투네이션 서버 로그인·실시간 연결(리모컨에서 가져옴), 자동 업데이트, 방송 중 닫기 확인.
 // 방송 엔진(OBS, obs-studio-node)은 엔진 전용 프로세스에서 돌고 여기서 부린다 (electron/engineClient.ts, docs/studio/방송엔진-OBS.md).
-import { BrowserWindow, app, crashReporter, dialog, globalShortcut, ipcMain, screen, session, shell, type IpcMainEvent, type Rectangle } from 'electron';
+import { BrowserWindow, app, crashReporter, dialog, globalShortcut, ipcMain, powerMonitor, screen, session, shell, type IpcMainEvent, type Rectangle } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ToonationFeed } from './toonation';
@@ -29,6 +29,52 @@ appLog('info', `시작: 투네이션 스튜디오 ${app.getVersion()} · Electro
 process.on('uncaughtException', (err) => appLog('error', '메인 프로세스 오류:', err));
 process.on('unhandledRejection', (err) => appLog('warn', '처리하지 않은 Promise 오류:', err));
 app.on('child-process-gone', (_e, d) => appLog(d.reason === 'clean-exit' ? 'info' : 'error', `보조 프로세스 종료: ${d.type}${d.name ? ` (${d.name})` : ''} · ${d.reason} · 코드 ${d.exitCode}`));
+
+// 지난번에 정상적으로 끝났는지: 켤 때 running.json을 남기고 정상 종료 때 지운다.
+// 켰는데 남아 있으면 지난번은 강제로 꺼졌거나(작업 관리자·다른 설치 프로그램·전원) 프로그램이 충돌한 것이다.
+// 충돌이면 덤프 파일(crashDumps)이 새로 생기므로 둘을 구분해 기록한다.
+const runningPath = () => path.join(app.getPath('userData'), 'running.json');
+function checkLastRun() {
+  try {
+    const last = JSON.parse(fs.readFileSync(runningPath(), 'utf8')) as { pid?: number; version?: string; at?: number };
+    const since = typeof last.at === 'number' ? last.at : 0;
+    const dumps: string[] = [];
+    const walk = (dir: string, depth: number) => {
+      for (const f of fs.readdirSync(dir, { withFileTypes: true })) {
+        const p = path.join(dir, f.name);
+        if (f.isDirectory() && depth < 3) walk(p, depth + 1);
+        else if (f.name.endsWith('.dmp') && fs.statSync(p).mtimeMs >= since) dumps.push(f.name);
+      }
+    };
+    try {
+      walk(app.getPath('crashDumps'), 0);
+    } catch {
+      /* 덤프 폴더 없음 */
+    }
+    const when = since ? new Date(since).toLocaleString('ko-KR') : '?';
+    if (dumps.length) appLog('error', `지난번 실행(${last.version}, ${when} 시작)이 충돌로 꺼졌어요. 덤프 파일: ${dumps.slice(0, 5).join(', ')}`);
+    else appLog('warn', `지난번 실행(${last.version}, ${when} 시작)이 정상적으로 끝나지 않았어요. 덤프가 없어서 충돌보다는 밖에서 강제로 끈 것(작업 관리자·다른 프로그램의 설치 파일·전원)으로 보여요`);
+  } catch {
+    /* 표시가 없으면 지난번은 정상 종료 */
+  }
+  try {
+    fs.writeFileSync(runningPath(), JSON.stringify({ pid: process.pid, version: app.getVersion(), at: Date.now() }));
+  } catch {
+    /* 무시 */
+  }
+}
+/** 단일 실행 잠금을 가진 프로그램인지 (두 번째로 켠 것은 바로 끝나므로 표시를 건드리지 않는다) */
+let primary = false;
+app.on('quit', (_e, code) => {
+  if (!primary) return;
+  appLog('info', `정상 종료 (코드 ${code})`);
+  try {
+    fs.rmSync(runningPath(), { force: true });
+  } catch {
+    /* 무시 */
+  }
+});
+
 /** 화면(렌더러)이 죽은 시각들: 5분 안에 3번까지만 자동으로 다시 불러온다 */
 let rendererCrashes: number[] = [];
 /** 처음 1440×860, 최소 1200×720 (스트림랩스 데스크톱과 비슷한 편집기 크기) */
@@ -124,6 +170,7 @@ function createMain() {
   main.on('unmaximize', () => main?.webContents.send('window:maximized', false));
   main.on('close', (e) => {
     rememberMain();
+    appLog('info', `창 닫기${live && !forceClose ? ' (방송 중이라 확인을 물어요)' : ''}`);
     // 방송 중이면 바로 닫지 않고 화면에 확인 모달을 띄운다
     if (live && !forceClose) {
       e.preventDefault();
@@ -145,6 +192,8 @@ function createMain() {
         detail: '프로그램을 다시 켜 주세요. 설정 › 프로그램 정보 › [오류 기록 폴더 열기]의 파일을 보내 주시면 원인을 찾는 데 도움이 돼요.',
       });
   });
+  // 윈도우 종료·로그아웃으로 꺼지는 경우 (이때는 정상 종료 기록을 못 남길 수도 있다)
+  main.on('session-end', () => appLog('info', '윈도우 종료·로그아웃으로 프로그램을 끕니다'));
   main.on('unresponsive', () => appLog('warn', '화면이 응답하지 않음'));
   main.on('responsive', () => appLog('info', '화면이 다시 응답함'));
   main.on('closed', () => {
@@ -225,7 +274,10 @@ ipcMain.handle('app:info', () => ({ version: app.getVersion(), electron: process
 ipcMain.on('app:openExternal', (_e, url: string) => {
   if (/^https?:\/\//.test(url)) void shell.openExternal(url);
 });
-ipcMain.on('app:quit', () => app.quit());
+ipcMain.on('app:quit', () => {
+  appLog('info', '화면에서 프로그램 끄기를 요청했어요');
+  app.quit();
+});
 // 화면 쪽 오류 기록 (React 오류·잡지 못한 오류)
 ipcMain.on('app:log', (_e, level: 'info' | 'warn' | 'error', text: string) => {
   if (typeof text === 'string') appLog(level === 'error' || level === 'warn' ? level : 'info', '[화면]', text.slice(0, 4000));
@@ -354,8 +406,10 @@ ipcMain.on('engine:showFile', (_e, file: string) => {
 // ---------------------------------------------------------------- 앱 수명주기
 
 if (!app.requestSingleInstanceLock()) {
+  appLog('info', '이미 켜져 있어서 켜져 있는 창을 앞으로 가져오고 끝냅니다');
   app.quit();
 } else {
+  primary = true;
   app.on('second-instance', () => showMain());
   app.whenReady().then(() => {
     // 영상 후원 미리보기: 유튜브 embed는 Referer가 없으면(file:// 페이지) 재생을 막으므로 embed 요청에만 붙인다
@@ -363,9 +417,25 @@ if (!app.requestSingleInstanceLock()) {
       if (!d.requestHeaders.Referer) d.requestHeaders.Referer = 'https://toon.at/';
       cb({ requestHeaders: d.requestHeaders });
     });
+    checkLastRun();
+    powerMonitor.on('suspend', () => appLog('info', 'PC가 절전 모드로 들어가요'));
+    powerMonitor.on('resume', () => appLog('info', 'PC가 절전 모드에서 깨어났어요'));
     state = readState();
     createMain();
-    setupUpdater();
+    setupUpdater({
+      // 설치 전에 방송 엔진(OBS 엔진 프로세스 포함)과 보조 창을 먼저 정리한다.
+      // 그래야 설치 파일이 켜진 프로그램을 강제로 끄다가 파일이 잠겨 설치가 실패하는 일이 줄어든다.
+      beforeInstall: async () => {
+        projectors?.closeAll();
+        overlays.closeAll();
+        await engine.shutdown(6000);
+        overlay.stop();
+      },
+      quit: () => {
+        forceClose = true;
+        app.quit();
+      },
+    });
     // 창이 먼저 뜨고 나서 엔진을 켠다 (엔진 시작에 1~2초 걸린다)
     main?.once('ready-to-show', () => setTimeout(() => void startEngine(), 300));
   });

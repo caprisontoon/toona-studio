@@ -9,7 +9,8 @@ export type UpdateStatus =
   | { state: 'idle'; checkedAt?: number }
   | { state: 'checking' }
   | { state: 'latest'; checkedAt: number }
-  | { state: 'available'; version: string }
+  /** retry: 지난번에 설치하다 실패해서 다시 알리는 것 */
+  | { state: 'available'; version: string; retry?: boolean }
   | { state: 'downloading'; version: string; percent: number }
   | { state: 'downloaded'; version: string }
   | { state: 'error'; message: string }

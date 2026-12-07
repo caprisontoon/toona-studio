@@ -1667,7 +1667,7 @@ export class ObsEngine {
     if (!this.osn) return;
     // 단계마다 기록을 남겨 어디서 멈추는지 알 수 있게 한다 (OSN 호출은 동기라 멈추면 앱도 멈춘다)
     const step = (name: string, fn: () => void) => {
-      console.log(`[engine] 끄기: ${name}`);
+      console.info(`[engine] 끄기: ${name}`);
       try {
         fn();
       } catch (e) {
@@ -1705,7 +1705,7 @@ export class ObsEngine {
     });
     step('알림 끊기', () => this.osn.NodeObs.OBS_service_removeCallback?.());
     step('엔진 연결 끊기', () => this.safeDisconnect());
-    console.log('[engine] 끄기: 끝');
+    console.info('[engine] 끄기: 끝');
   }
 
   private safeDisconnect() {

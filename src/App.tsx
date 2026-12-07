@@ -129,6 +129,7 @@ function UpdatePrompt() {
             <p className="mt-2 text-body text-text-secondary">
               <span className="font-num">v{APP_VERSION}</span> → <span className="font-num font-semibold text-text">v{s.version}</span>
             </p>
+            {s.retry && <p className="mt-1.5 text-caption text-warning-text">지난번 업데이트를 마치지 못했어요. 다시 시도해 주세요.</p>}
             <p className="mt-1.5 text-caption text-text-tertiary">업데이트하면 프로그램이 잠시 닫혔다가 다시 켜져요.</p>
             <div className="mt-5 flex justify-end gap-2">
               <SBtn variant="ghost" onClick={() => void desktop!.updates.dismiss()}>

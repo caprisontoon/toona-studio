@@ -49,7 +49,7 @@ export class EngineClient {
     this.video = video;
     const child = utilityProcess.fork(this.hostScript, [], { serviceName: 'toona-engine', stdio: 'inherit' });
     this.child = child;
-    child.on('message', (m: { type: string; event?: EngineEvent; id?: number; result?: unknown; error?: string; level?: 'warn' | 'error'; text?: string }) => {
+    child.on('message', (m: { type: string; event?: EngineEvent; id?: number; result?: unknown; error?: string; level?: 'info' | 'warn' | 'error'; text?: string }) => {
       if (m.type === 'event' && m.event) this.onEvent(m.event);
       else if (m.type === 'log' && m.text) appLog(m.level ?? 'warn', '[엔진]', m.text);
       else if (m.type === 'reply' && m.id !== undefined) {

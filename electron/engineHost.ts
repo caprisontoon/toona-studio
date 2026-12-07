@@ -16,6 +16,22 @@ const post = (m: unknown) => port.postMessage(m);
 process.on('uncaughtException', (err) => post({ type: 'log', level: 'error', text: `잡지 못한 오류: ${err instanceof Error ? `${err.message}\n${err.stack ?? ''}` : String(err)}` }));
 process.on('unhandledRejection', (err) => post({ type: 'log', level: 'warn', text: `처리하지 않은 Promise 오류: ${err instanceof Error ? err.message : String(err)}` }));
 
+// 엔진의 경고·오류·끄기 단계(console.warn·error·info)를 오류 기록 파일에도 남긴다 (같은 줄이 10초 안에 반복되면 한 번만)
+const recent = new Map<string, number>();
+const fmt = (a: unknown[]) => a.map((v) => (v instanceof Error ? v.message : typeof v === 'string' ? v : (() => { try { return JSON.stringify(v); } catch { return String(v); } })())).join(' ').slice(0, 2000);
+for (const [name, level] of [['warn', 'warn'], ['error', 'error'], ['info', 'info']] as const) {
+  const orig = console[name].bind(console);
+  console[name] = (...a: unknown[]) => {
+    orig(...a);
+    const text = fmt(a);
+    const now = Date.now();
+    if ((recent.get(text) ?? 0) > now - 10_000) return;
+    recent.set(text, now);
+    if (recent.size > 200) recent.clear();
+    post({ type: 'log', level, text });
+  };
+}
+
 /** 메인 프로세스가 부를 수 있는 것만 */
 const METHODS = new Set(['start', 'sync', 'setVideo', 'startStream', 'stopStream', 'startRecording', 'stopRecording', 'startReplay', 'stopReplay', 'saveReplay', 'startVirtualCam', 'stopVirtualCam', 'listDevices', 'showDisplay', 'hideDisplay', 'screenshot', 'filterReport', 'itemReport', 'audioReport', 'transitionReport', 'optimize', 'shutdown', 'getStatus']);
 
