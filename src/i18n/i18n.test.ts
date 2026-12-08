@@ -45,4 +45,9 @@ describe('화면 언어', () => {
     const el = { type: 'b' };
     expect(translateProps('p', { children: ['이름', el] })!.children).toEqual(['Name', el]);
   });
+  it('translate="no" 요소(사용자가 쓴 글)는 번역하지 않는다', () => {
+    setDictionaryForTest('en', { 방송: 'Stream' });
+    expect(translateProps('span', { children: '방송' })!.children).toBe('Stream');
+    expect(translateProps('span', { translate: 'no', children: '방송' })!.children).toBe('방송');
+  });
 });
