@@ -2,13 +2,15 @@
 import type { Donation } from './types';
 import type { LiveStatus } from './api/toonation';
 import type { HttpResult, LoginResult, ServerCall, ServerCommand, ServerEvent, ServerFetch, ServerInfo } from './api/toonaServer';
-import type { DeviceKind, DeviceList, DisplayRect, EngineEvent, EngineSnapshot, EngineStatus, OverlayState, StreamStart, VideoConfig } from './studio/engineSpec';
+import type { SelectionDrawing } from './studio/editor/selectionDraw';
+import type { DeviceKind, DeviceList, DisplayRect, EngineEvent, EngineSnapshot, EngineStatus, OptimizeRequest, OptimizeResult, OverlayState, RecordOptions, StreamStart, VideoConfig } from './studio/engineSpec';
 
 export type UpdateStatus =
   | { state: 'idle'; checkedAt?: number }
   | { state: 'checking' }
   | { state: 'latest'; checkedAt: number }
-  | { state: 'available'; version: string }
+  /** retry: 지난번에 설치하다 실패해서 다시 알리는 것 */
+  | { state: 'available'; version: string; retry?: boolean }
   | { state: 'downloading'; version: string; percent: number }
   | { state: 'downloaded'; version: string }
   | { state: 'error'; message: string }
@@ -32,6 +34,16 @@ export interface DesktopBridge {
     isMaximized(): Promise<boolean>;
     onMaximized(cb: (on: boolean) => void): () => void;
   };
+  /** 전역 단축키: 프로그램이 뒤에 있어도 동작 (등록 못 한 키 이름을 돌려준다) */
+  hotkeys?: {
+    setGlobal(list: { accelerator: string; id: string }[]): Promise<string[]>;
+    onFire(cb: (id: string) => void): () => void;
+  };
+  /** 프로젝터: 방송 화면이나 장면을 다른 모니터(전체 화면)·창에 크게 */
+  projector: {
+    monitors(): Promise<{ index: number; label: string }[]>;
+    open(t: { sceneId?: string; label: string; monitor?: number }): Promise<boolean>;
+  };
   app: {
     info(): Promise<AppInfo>;
     /** 방송 상태를 메인 프로세스에 알린다 (방송 중 창 닫기 확인) */
@@ -39,6 +51,12 @@ export interface DesktopBridge {
     /** 방송 중에 창을 닫으려 함 → 확인 모달 */
     onConfirmClose(cb: () => void): () => void;
     closeNow(): void;
+    /** 오류 기록 파일에 한 줄 남기기 (설치형) */
+    log(level: 'info' | 'warn' | 'error', text: string): void;
+    /** 오류 기록 폴더 열기 */
+    openLogs(): void;
+    /** 화면 다시 불러오기 */
+    reload(): void;
   };
   /** 투네이션 실시간 후원 수신 (알림창 웹소켓) */
   toonation: {
@@ -88,6 +106,19 @@ export interface DesktopBridge {
     onStatus(cb: (s: UpdateStatus) => void): () => void;
   };
   /** 방송 엔진 (OBS, electron/obsEngine.ts) */
+  /** 튕긴 뒤 방송 이어가기 (electron/liveResume.ts). 화면은 요약만 받는다 (키·서버 주소 없음) */
+  live: {
+    resumeInfo(): Promise<{ startedAt: number; targets: { id: string; canvas: 'horizontal' | 'vertical' }[] } | null>;
+    resume(): Promise<{ ok: true; startedAt: number } | { ok: false; error: string }>;
+    resumeDismiss(): Promise<void>;
+  };
+  /** 스트림 키 기억하기 (윈도우 보안 저장소로 암호화). 저장된 키는 화면으로 돌려주지 않는다 */
+  streamKey: {
+    /** id: 함께 송출 대상 (없으면 기본 송출) */
+    status(id?: string): Promise<{ saved: boolean; available: boolean }>;
+    save(key: string, id?: string): Promise<{ ok: true } | { ok: false; error: string }>;
+    clear(id?: string): Promise<void>;
+  };
   engine: {
     status(): Promise<EngineStatus>;
     sync(snap: EngineSnapshot): void;
@@ -96,12 +127,28 @@ export interface DesktopBridge {
     publishOverlay(state: OverlayState): void;
     startStream(opts: StreamStart): Promise<{ ok: true } | { ok: false; error: string }>;
     stopStream(): void;
-    startRecording(encoder: StreamStart['encoder']): Promise<{ ok: true } | { ok: false; error: string }>;
+    startRecording(opts: RecordOptions): Promise<{ ok: true } | { ok: false; error: string }>;
+    /** 리플레이 버퍼 (방금 장면 저장) */
+    startReplay(opts: RecordOptions): Promise<{ ok: true } | { ok: false; error: string }>;
+    stopReplay(): void;
+    saveReplay(): Promise<{ ok: true } | { ok: false; error: string }>;
+    /** 자동 최적화: 이 PC 성능을 재 보고 송출 설정 추천 */
+    optimize(req: OptimizeRequest): Promise<OptimizeResult>;
+    /** 가상 카메라 (처음 켤 때 장치 설치) */
+    startVirtualCam(): Promise<{ ok: true } | { ok: false; error: string }>;
+    stopVirtualCam(): void;
+    pickFolder(): Promise<string | null>;
     stopRecording(): void;
     devices(kind: DeviceKind): Promise<DeviceList>;
     /** OBS 미리보기를 이 자리에 (null이면 숨김) */
-    display(name: 'main' | 'edit', rect: DisplayRect | null, dark: boolean): void;
+    display(name: 'main' | 'edit' | 'vertical', rect: DisplayRect | null, dark: boolean): void;
+    /** 엔진 화면 위에 선택 테두리 그리기 (null = 지우기). 칸 위치는 창 안 CSS 픽셀, 상자는 칸 기준 비율 */
+    selection(
+      name: 'main' | 'edit' | 'vertical',
+      payload: { region: { x: number; y: number; width: number; height: number }; draw: SelectionDrawing } | null,
+    ): void;
     pickImage(): Promise<string | null>;
+    pickMedia(): Promise<string | null>;
     showFile(file: string): void;
     onEvent(cb: (ev: EngineEvent) => void): () => void;
   };

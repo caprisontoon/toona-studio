@@ -1,73 +1,107 @@
-// 단축키. 설정 > 단축키에 같은 목록을 보여 준다.
-// 글자 입력 칸에 있을 때와 안쪽 창(설정 등)이 열려 있을 때는 Ctrl+K 말고는 동작하지 않는다.
+// 단축키 실행. 목록·기본 키는 hotkeys.ts, 바꾸기는 설정 › 단축키.
+// - 글자 입력 칸에 있을 때와 안쪽 창(설정 등)이 열려 있을 때는 Ctrl+K(또는 에이전트에 준 키) 말고는 동작하지 않는다.
+// - 전역 단축키를 켜면 Ctrl·Alt 조합·F키·숫자패드 키는 프로그램이 뒤에 있어도 동작한다 (메인 프로세스가 등록하고 알려 준다).
 import { useEffect } from 'react';
 import { api } from '../state/app';
+import { useStore } from '../state/store';
+import { desktop } from '../platform';
 import { toggleDock } from './Dock';
+import { toggleAway } from './agent';
+import { saveReplay, toggleRecording, toggleReplay, toggleVirtualCam } from './engine';
 import { askDeleteSource } from './editor/SourceMenu';
-import { duplicateSource, micChannel, nudgeSource, openSettings, selectScene, studioStore, transition, updateChannel } from './store';
+import { bindingMap, buildActions, canBeGlobal, comboFromEvent, toAccelerator } from './hotkeys';
+import { duplicateSource, nudgeSource, openSettings, openTransform, selectScene, studioStore, transition, updateChannel } from './store';
+import { requestStudioMode } from './modes';
 
-export const SHORTCUTS: { keys: string; label: string }[] = [
-  { keys: '1 ~ 9', label: '장면 바꾸기 (장면 목록 순서)' },
-  { keys: 'T', label: '스튜디오 모드: 편집 화면을 방송 화면으로 전환' },
-  { keys: 'M', label: '마이크 음소거 / 해제' },
-  { keys: '방향키', label: '선택한 소스 1px 옮기기 (Shift: 10px)' },
-  { keys: 'Ctrl + D', label: '선택한 소스 복제' },
-  { keys: 'F2', label: '선택한 소스 이름 바꾸기' },
-  { keys: 'Delete', label: '선택한 소스 삭제 (확인 후)' },
-  { keys: 'Esc', label: '소스 선택 풀기 · 창 닫기' },
-  { keys: 'Ctrl + K', label: 'AI 에이전트 열기 / 닫기' },
-  { keys: 'Ctrl + ,', label: '설정 열기' },
-  { keys: 'Ctrl + Shift + L', label: '라이브 하기 / 방송 종료 창 열기' },
-];
+/** 지금 장면·믹서로 만든 단축키 목록 */
+export function currentActions(s = studioStore.get()) {
+  return buildActions(s.scenes, s.mixer);
+}
+
+/** 동작 하나 실행 */
+export function runHotkey(id: string) {
+  const s = studioStore.get();
+  if (id.startsWith('scene:')) {
+    const sc = s.scenes.find((x) => x.id === id.slice(6));
+    if (sc) selectScene(sc.id);
+    return;
+  }
+  if (id.startsWith('mute:')) {
+    const ch = s.mixer.find((x) => x.id === id.slice(5));
+    if (!ch) return;
+    updateChannel(ch.id, { muted: !ch.muted });
+    return api.toast(ch.muted ? `${ch.name} 소리를 켰어요` : `${ch.name} 소리를 껐어요`);
+  }
+  switch (id) {
+    case 'golive':
+      if (s.live.state === 'off' || s.live.state === 'live') studioStore.set({ goLiveOpen: true });
+      return;
+    case 'record':
+      return toggleRecording();
+    case 'replay':
+      return toggleReplay();
+    case 'replaySave':
+      return saveReplay();
+    case 'vcam':
+      return toggleVirtualCam();
+    case 'transition':
+      if (s.studioMode) transition();
+      return;
+    case 'studioMode':
+      return void requestStudioMode(!s.studioMode);
+    case 'away':
+      return toggleAway();
+    case 'agent':
+      return toggleDock('agent');
+    case 'settings':
+      return openSettings('general');
+    case 'stats':
+      return studioStore.set({ statsOpen: !s.statsOpen });
+  }
+}
 
 const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName));
 
 const modalOpen = () => {
   const s = studioStore.get();
-  return !!(s.settingsTab || s.widgetEditor || s.addSource || s.sourceEditor || s.goLiveOpen || s.onboarding || s.confirmDeleteId || s.contextMenu) || !!document.querySelector('[role="dialog"],[role="alertdialog"]');
+  return !!(s.settingsTab || s.widgetEditor || s.addSource || s.sourceEditor || s.goLiveOpen || s.statsOpen || s.optimizeOpen || s.onboarding || s.confirmDeleteId || s.contextMenu) || !!document.querySelector('[role="dialog"],[role="alertdialog"]');
 };
+
+/** 단축키를 바꾸는 중에는 실행하지 않는다 (설정 › 단축키의 키 받기) */
+export const captureState = { on: false };
 
 export function useShortcuts() {
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
+      if (captureState.on) return;
+      const s = studioStore.get();
+      const combo = comboFromEvent(e);
+      const map = bindingMap(currentActions(s), s.hotkeys);
+      const id = combo ? map.get(combo) : undefined;
+      // 에이전트 열기는 글자를 입력하는 중에도
+      if (id === 'agent') {
+        e.preventDefault();
+        return runHotkey(id);
+      }
+      if (typing(e.target) || modalOpen()) return;
+      if (id) {
+        e.preventDefault();
+        return runHotkey(id);
+      }
+      // 편집기 고정 키
       const ctrl = e.ctrlKey || e.metaKey;
       const key = e.key.toLowerCase();
-      if (ctrl && key === 'k') {
-        e.preventDefault();
-        return toggleDock('agent');
-      }
-      if (typing(e.target) || modalOpen() || e.altKey) return;
-      const s = studioStore.get();
-      // 편집기 화면에서만 쓰는 단축키
       const editor = s.page === 'editor';
       const sel = s.selectedSourceId;
-      if (ctrl && key === ',') {
-        e.preventDefault();
-        return openSettings('general');
-      }
-      if (ctrl && e.shiftKey && key === 'l') {
-        e.preventDefault();
-        if (s.live.state === 'off' || s.live.state === 'live') studioStore.set({ goLiveOpen: true });
-        return;
-      }
       if (ctrl && key === 'd' && editor && sel) {
         e.preventDefault();
         return void duplicateSource(sel);
       }
-      if (ctrl) return;
-      if (/^[1-9]$/.test(e.key) && editor) {
-        const sc = s.scenes[Number(e.key) - 1];
-        if (sc) selectScene(sc.id);
-        return;
+      if (ctrl && key === 'e' && editor && sel) {
+        e.preventDefault();
+        return void openTransform(sel);
       }
-      if (key === 't' && s.studioMode) return transition();
-      if (key === 'm') {
-        const mic = micChannel(s);
-        if (!mic) return;
-        updateChannel(mic.id, { muted: !mic.muted });
-        return api.toast(mic.muted ? '마이크를 켰어요' : '마이크를 껐어요');
-      }
-      if (!editor || !sel) return;
+      if (ctrl || e.altKey || !editor || !sel) return;
       if (e.key === 'Delete' || e.key === 'Backspace') return askDeleteSource(sel);
       if (e.key === 'F2') return studioStore.set({ renamingSourceId: sel });
       if (e.key === 'Escape') return studioStore.set({ selectedSourceId: null });
@@ -81,4 +115,22 @@ export function useShortcuts() {
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
   }, []);
+  useGlobalHotkeys();
+}
+
+/** 전역 단축키: 켜져 있으면 쓸 수 있는 키를 메인 프로세스에 등록하고, 눌리면 실행한다 */
+function useGlobalHotkeys() {
+  const on = useStore(studioStore, (s) => s.globalHotkeys);
+  const overrides = useStore(studioStore, (s) => s.hotkeys);
+  const scenes = useStore(studioStore, (s) => s.scenes);
+  const mixer = useStore(studioStore, (s) => s.mixer);
+  useEffect(() => {
+    const hk = desktop?.hotkeys;
+    if (!hk) return;
+    const list = on ? [...bindingMap(buildActions(scenes, mixer), overrides)].filter(([k]) => canBeGlobal(k)).map(([k, id]) => ({ accelerator: toAccelerator(k), id })) : [];
+    void hk.setGlobal(list).then((failed) => {
+      if (failed.length) api.toast(`다른 프로그램이 쓰고 있어 전역으로 못 쓴 단축키: ${failed.join(', ')}`, 'error', 6000);
+    });
+  }, [on, overrides, scenes, mixer]);
+  useEffect(() => desktop?.hotkeys?.onFire((id) => !captureState.on && runHotkey(id)), []);
 }

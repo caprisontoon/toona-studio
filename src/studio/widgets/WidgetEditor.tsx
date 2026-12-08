@@ -86,6 +86,9 @@ export function WidgetEditor({ kind }: { kind: WidgetKind }) {
   );
 }
 
+/** [테스트 알림]으로 바로 모습이 바뀌는 위젯 (후원이 들어오면 반응하는 위젯) */
+const TEST_KINDS: WidgetKind[] = ['toonAlert', 'toonRecent', 'toonEvent', 'toonRank', 'toonTotal', 'toonGoal', 'toonMini'];
+
 /** 위쪽 미리보기: 실제 모양으로, 작은 위젯은 확대해서 */
 function Preview({ kind, options }: { kind: WidgetKind; options: WidgetOptions }) {
   const [x, y, w, h] = KIND_META[kind].defaultRect;
@@ -96,8 +99,8 @@ function Preview({ kind, options }: { kind: WidgetKind; options: WidgetOptions }
           <WidgetView kind={kind} options={options} />
         </ZoomFrame>
       </div>
-      {(kind === 'toonAlert' || kind === 'toonVideo' || kind === 'toonTicker' || kind === 'toonRank') && (
-        <SBtn size="sm" variant="secondary" className="absolute right-3 bottom-3" onClick={() => fireTest(kind === 'toonVideo' ? 'video' : 'text')}>
+      {TEST_KINDS.includes(kind) && (
+        <SBtn size="sm" variant="secondary" className="absolute right-3 bottom-3" onClick={() => fireTest('text')}>
           테스트 알림
         </SBtn>
       )}
@@ -106,6 +109,7 @@ function Preview({ kind, options }: { kind: WidgetKind; options: WidgetOptions }
 }
 
 function FieldRow({ f, value, onChange }: { f: Field; value: string | number | boolean | undefined; onChange: (v: string | number | boolean) => void }) {
+  if (f.type === 'note') return <p className="text-caption text-text-tertiary bg-surface-sunken rounded-control px-3 py-2">{f.text}</p>;
   if (f.type === 'range') return <RangeField label={f.label} value={Number(value ?? f.min)} min={f.min} max={f.max} step={f.step} unit={f.unit} onChange={onChange} />;
   if (f.type === 'toggle')
     return (

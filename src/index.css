@@ -283,3 +283,8 @@ textarea,
 .slide-in {
   animation: toona-slide-in 0.18s ease-out;
 }
+
+/* 화면 언어별 글꼴 (설정 › 일반 › 언어): 일본어·중국어 글자는 그 지역 글꼴로 (한국어 글꼴의 한자 모양을 쓰지 않게) */
+html:lang(ja) body, html:lang(ja) .font-sans { font-family: "Yu Gothic UI", "Meiryo UI", Meiryo, "Hiragino Sans", "Pretendard Variable", Pretendard, sans-serif; }
+html:lang(zh-TW) body, html:lang(zh-TW) .font-sans { font-family: "Microsoft JhengHei UI", "Microsoft JhengHei", "PingFang TC", "Pretendard Variable", Pretendard, sans-serif; }
+html:lang(zh-CN) body, html:lang(zh-CN) .font-sans { font-family: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Pretendard Variable", Pretendard, sans-serif; }

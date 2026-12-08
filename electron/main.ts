@@ -2,7 +2,7 @@
 // 창 하나(편집기)를 띄우고, 설치형 전용 기능을 맡는다:
 // 창 버튼·위치 기억, 투네이션 서버 로그인·실시간 연결(리모컨에서 가져옴), 자동 업데이트, 방송 중 닫기 확인.
 // 방송 엔진(OBS, obs-studio-node)은 엔진 전용 프로세스에서 돌고 여기서 부린다 (electron/engineClient.ts, docs/studio/방송엔진-OBS.md).
-import { BrowserWindow, app, dialog, ipcMain, screen, session, shell, type IpcMainEvent, type Rectangle } from 'electron';
+import { BrowserWindow, app, crashReporter, dialog, globalShortcut, ipcMain, powerMonitor, screen, session, shell, type IpcMainEvent, type Rectangle } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ToonationFeed } from './toonation';
@@ -11,9 +11,76 @@ import { ChatHub } from './chat';
 import { setupUpdater } from './updater';
 import { EngineClient } from './engineClient';
 import { OverlayServer } from './overlay';
-import type { DeviceKind, DisplayRect, EngineSnapshot, StreamStart, VideoConfig } from '../src/studio/engineSpec';
+import { StreamKeyStore } from './streamKey';
+import { LiveResumeStore } from './liveResume';
+import { appLog, initAppLog, logDir } from './appLog';
+import { cleanupScript } from './quitCleanup';
+import { encodePs } from './updateHelper';
+import { spawn } from 'node:child_process';
+import { Projectors, listMonitors, type ProjectorTarget } from './projector';
+import { SelectionOverlays, cleanPayload, type OverlayName } from './selectionOverlay';
+import type { DeviceKind, DisplayRect, EngineSnapshot, OptimizeRequest, RecordOptions, StreamStart, VideoConfig } from '../src/studio/engineSpec';
 
 const DEV_URL = process.env.VITE_DEV_SERVER_URL;
+
+// ---------------------------------------------------------------- 오류 기록·꺼짐 대비
+// 프로그램이 꺼지거나 화면이 멈춘 이유를 <사용자 데이터>/logs에 남긴다 (설정 › 프로그램 정보 › [오류 기록 폴더 열기]).
+// 프로그램 자체가 갑자기 꺼지는 경우를 위해 덤프 파일도 이 PC에만 남긴다 (어디에도 보내지 않음).
+crashReporter.start({ uploadToServer: false });
+initAppLog(path.join(app.getPath('userData'), 'logs'));
+appLog('info', `시작: 투네이션 스튜디오 ${app.getVersion()} · Electron ${process.versions.electron} · ${process.platform} ${process.getSystemVersion()}`);
+// 메인 프로세스에서 잡지 못한 오류: 기록하고 계속 돈다 (기본 동작은 오류 상자를 띄움)
+process.on('uncaughtException', (err) => appLog('error', '메인 프로세스 오류:', err));
+process.on('unhandledRejection', (err) => appLog('warn', '처리하지 않은 Promise 오류:', err));
+app.on('child-process-gone', (_e, d) => appLog(d.reason === 'clean-exit' ? 'info' : 'error', `보조 프로세스 종료: ${d.type}${d.name ? ` (${d.name})` : ''} · ${d.reason} · 코드 ${d.exitCode}`));
+
+// 지난번에 정상적으로 끝났는지: 켤 때 running.json을 남기고 정상 종료 때 지운다.
+// 켰는데 남아 있으면 지난번은 강제로 꺼졌거나(작업 관리자·다른 설치 프로그램·전원) 프로그램이 충돌한 것이다.
+// 충돌이면 덤프 파일(crashDumps)이 새로 생기므로 둘을 구분해 기록한다.
+const runningPath = () => path.join(app.getPath('userData'), 'running.json');
+function checkLastRun() {
+  try {
+    const last = JSON.parse(fs.readFileSync(runningPath(), 'utf8')) as { pid?: number; version?: string; at?: number };
+    const since = typeof last.at === 'number' ? last.at : 0;
+    const dumps: string[] = [];
+    const walk = (dir: string, depth: number) => {
+      for (const f of fs.readdirSync(dir, { withFileTypes: true })) {
+        const p = path.join(dir, f.name);
+        if (f.isDirectory() && depth < 3) walk(p, depth + 1);
+        else if (f.name.endsWith('.dmp') && fs.statSync(p).mtimeMs >= since) dumps.push(f.name);
+      }
+    };
+    try {
+      walk(app.getPath('crashDumps'), 0);
+    } catch {
+      /* 덤프 폴더 없음 */
+    }
+    const when = since ? new Date(since).toLocaleString('ko-KR') : '?';
+    if (dumps.length) appLog('error', `지난번 실행(${last.version}, ${when} 시작)이 충돌로 꺼졌어요. 덤프 파일: ${dumps.slice(0, 5).join(', ')}`);
+    else appLog('warn', `지난번 실행(${last.version}, ${when} 시작)이 정상적으로 끝나지 않았어요. 덤프가 없어서 충돌보다는 밖에서 강제로 끈 것(작업 관리자·다른 프로그램의 설치 파일·전원)으로 보여요`);
+  } catch {
+    /* 표시가 없으면 지난번은 정상 종료 */
+  }
+  try {
+    fs.writeFileSync(runningPath(), JSON.stringify({ pid: process.pid, version: app.getVersion(), at: Date.now() }));
+  } catch {
+    /* 무시 */
+  }
+}
+/** 단일 실행 잠금을 가진 프로그램인지 (두 번째로 켠 것은 바로 끝나므로 표시를 건드리지 않는다) */
+let primary = false;
+app.on('quit', (_e, code) => {
+  if (!primary) return;
+  appLog('info', `정상 종료 (코드 ${code})`);
+  try {
+    fs.rmSync(runningPath(), { force: true });
+  } catch {
+    /* 무시 */
+  }
+});
+
+/** 화면(렌더러)이 죽은 시각들: 5분 안에 3번까지만 자동으로 다시 불러온다 */
+let rendererCrashes: number[] = [];
 /** 처음 1440×860, 최소 1200×720 (스트림랩스 데스크톱과 비슷한 편집기 크기) */
 const MAIN_SIZE = { width: 1440, height: 860 };
 const MAIN_MIN = { width: 1200, height: 720 };
@@ -106,17 +173,69 @@ function createMain() {
   main.on('maximize', () => main?.webContents.send('window:maximized', true));
   main.on('unmaximize', () => main?.webContents.send('window:maximized', false));
   main.on('close', (e) => {
+    if (engineDown) return;
     rememberMain();
+    appLog('info', `창 닫기${live && !forceClose ? ' (방송 중이라 확인을 물어요)' : ''}`);
     // 방송 중이면 바로 닫지 않고 화면에 확인 모달을 띄운다
     if (live && !forceClose) {
       e.preventDefault();
       main?.webContents.send('app:confirmClose');
+      return;
     }
+    // 창을 없애기 전에 방송 엔진을 먼저 끝낸다. 엔진 미리보기는 엔진 서버(obs64.exe)의 창이 우리 창 안에 붙은 것이라,
+    // 엔진이 살아 있는 채로 우리 창을 없애면 두 프로그램이 서로를 기다리며 멈춰 작업 관리자에 남는다.
+    e.preventDefault();
+    main?.hide();
+    void shutdownEngineFirst().then(() => {
+      engineDown = true;
+      if (main && !main.isDestroyed()) main.close();
+    });
   });
+  // 화면이 죽으면(메모리 부족·오류) 빈 창으로 두지 않고 다시 불러온다. 방송 엔진은 따로 돌아서 송출은 계속된다
+  main.webContents.on('render-process-gone', (_e, d) => {
+    appLog('error', `화면 프로세스 종료: ${d.reason} · 코드 ${d.exitCode}`);
+    if (d.reason === 'clean-exit' || !main || main.isDestroyed()) return;
+    const now = Date.now();
+    rendererCrashes = [...rendererCrashes.filter((t) => now - t < 5 * 60_000), now];
+    if (rendererCrashes.length <= 3) setTimeout(() => main && !main.isDestroyed() && load(main), 500);
+    else
+      void dialog.showMessageBox(main, {
+        type: 'error',
+        title: '투네이션 스튜디오',
+        message: '화면에 문제가 반복돼서 다시 불러오지 못했어요.',
+        detail: '프로그램을 다시 켜 주세요. 설정 › 프로그램 정보 › [오류 기록 폴더 열기]의 파일을 보내 주시면 원인을 찾는 데 도움이 돼요.',
+      });
+  });
+  // 윈도우 종료·로그아웃으로 꺼지는 경우 (이때는 정상 종료 기록을 못 남길 수도 있다)
+  main.on('session-end', () => {
+    appLog('info', '윈도우 종료·로그아웃으로 프로그램을 끕니다');
+    // 윈도우를 끄면서 끝난 방송은 일부러 끝낸 것으로 본다 (다음에 이어가기를 묻지 않음)
+    liveResume.clear();
+  });
+  main.on('unresponsive', () => appLog('warn', '화면이 응답하지 않음'));
+  main.on('responsive', () => appLog('info', '화면이 다시 응답함'));
   main.on('closed', () => {
     main = null;
+    projectors?.closeAll();
     app.quit();
   });
+}
+
+/** 창을 없애기 전에 엔진·보조 창 정리 (한 번만, 최대 8초) */
+let engineDown = false;
+let needCleanup = false;
+let engineShutdown: Promise<void> | null = null;
+function shutdownEngineFirst() {
+  engineShutdown ??= (async () => {
+    const t0 = Date.now();
+    projectors?.closeAll();
+    overlays.closeAll();
+    const done = await Promise.race([engine.shutdown(4000).then(() => true), new Promise<boolean>((r) => setTimeout(() => r(false), 8000))]);
+    // 엔진이 제때 안 꺼졌을 때만 끈 뒤 정리 도우미를 띄운다 (숨은 PowerShell은 보안 프로그램이 의심할 수 있어 매번 쓰지 않음)
+    if (!done) needCleanup = true;
+    appLog(done ? 'info' : 'warn', done ? `방송 엔진을 껐어요 (${Date.now() - t0}ms)` : '방송 엔진이 8초 안에 꺼지지 않았어요. 프로그램이 꺼진 뒤 남은 것을 정리해요');
+  })();
+  return engineShutdown;
 }
 
 function showMain() {
@@ -190,13 +309,26 @@ ipcMain.handle('app:info', () => ({ version: app.getVersion(), electron: process
 ipcMain.on('app:openExternal', (_e, url: string) => {
   if (/^https?:\/\//.test(url)) void shell.openExternal(url);
 });
-ipcMain.on('app:quit', () => app.quit());
+ipcMain.on('app:quit', () => {
+  appLog('info', '화면에서 프로그램 끄기를 요청했어요');
+  app.quit();
+});
+// 화면 쪽 오류 기록 (React 오류·잡지 못한 오류)
+ipcMain.on('app:log', (_e, level: 'info' | 'warn' | 'error', text: string) => {
+  if (typeof text === 'string') appLog(level === 'error' || level === 'warn' ? level : 'info', '[화면]', text.slice(0, 4000));
+});
+ipcMain.on('app:openLogs', () => void shell.openPath(logDir()));
+ipcMain.on('app:reload', () => main && load(main));
 
 // ---------------------------------------------------------------- 방송 엔진 (OBS)
 
 const overlay = new OverlayServer(path.join(__dirname, '../dist'));
 const engine = new EngineClient(
-  (ev) => main?.webContents.send('engine:event', ev),
+  (ev) => {
+    // 방송이 끝나면 이어가기 정보를 지운다 (엔진이 멈춰 끊긴 경우만 남긴다)
+    if (ev.type === 'stream' && ev.state === 'off' && !ev.crashed) liveResume.clear();
+    main?.webContents.send('engine:event', ev);
+  },
   () => ({
     osnDirs: [process.env.TOONA_OSN_DIR ?? '', app.isPackaged ? path.join(process.resourcesPath, 'obs-studio-node') : '', path.join(app.getAppPath(), 'vendor', 'obs-studio-node')],
     dataDir: path.join(app.getPath('userData'), 'obs'),
@@ -216,27 +348,118 @@ async function startEngine() {
   engine.start(overlay.base(DEV_URL), videoConfig);
 }
 
-ipcMain.handle('engine:status', () => engine.getStatus());
+ipcMain.handle('engine:status', () => {
+  // 화면을 다시 불러온 경우를 위해 송출·녹화 상태도 다시 알려 준다
+  setTimeout(() => engine.replayState(), 0);
+  return engine.getStatus();
+});
 ipcMain.on('engine:sync', (_e, snap: EngineSnapshot) => engine.sync(snap));
 ipcMain.on('engine:video', (_e, v: VideoConfig) => {
   videoConfig = v;
   engine.setVideo(v);
 });
 ipcMain.on('engine:overlay', (_e, state: unknown) => overlay.publish(state));
-// 스트림 키는 이 호출로만 들어오고, 메모리에서 OBS로 넘긴 뒤 저장·기록하지 않는다
-ipcMain.handle('engine:startStream', (_e, opts: StreamStart) => engine.startStream(opts));
+// 스트림 키: 화면에서 넣은 키가 있으면 그것, 없으면 기억해 둔 키(암호화 저장)를 꺼내 엔진에 넘긴다. 기록에 남기지 않는다
+const streamKey = new StreamKeyStore(() => app.getPath('userData'));
+const keyId = (id: unknown) => (typeof id === 'string' && id ? id : undefined);
+ipcMain.handle('streamKey:status', (_e, id?: string) => streamKey.status(keyId(id)));
+ipcMain.handle('streamKey:save', (_e, key: string, id?: string) => streamKey.save(key, keyId(id)));
+ipcMain.handle('streamKey:clear', (_e, id?: string) => streamKey.clear(keyId(id)));
+ipcMain.handle('engine:startStream', async (_e, opts: StreamStart) => {
+  const key = (typeof opts.key === 'string' ? opts.key.trim() : '') || streamKey.load();
+  if (key.length < 8) return { ok: false, error: '스트림 키가 없어요. 설정 › 방송에서 스트림 키를 넣어 주세요.' };
+  // 함께 송출: 입력한 키가 없으면 그 대상에 기억해 둔 키 (키는 화면으로 돌려주지 않는다)
+  const targets = (Array.isArray(opts.targets) ? opts.targets : []).map((t) => ({ ...t, key: (typeof t.key === 'string' ? t.key.trim() : '') || streamKey.load(keyId(t.id)) }));
+  const full = { ...opts, key, targets };
+  const r = await engine.startStream(full);
+  // 튕긴 뒤 이어가기: 송출 정보를 암호화해 둔다 (정상으로 끝나면 지움)
+  if (r.ok) liveResume.save({ startedAt: Date.now(), opts: full });
+  // 답보다 '끝남' 신호가 먼저 온 경우 (바로 실패) 남기지 않는다
+  if (r.ok && !engine.isStreaming()) liveResume.clear();
+  return r;
+});
+// 튕긴 뒤 방송 이어가기 (liveResume.ts): 화면은 요약만 받고, 키는 메인 프로세스에서만 쓴다
+const liveResume = new LiveResumeStore(() => app.getPath('userData'), () => streamKey.available());
+ipcMain.handle('live:resumeInfo', () => (engine.isStreaming() ? null : liveResume.info()));
+ipcMain.handle('live:resume', async () => {
+  const s = liveResume.load();
+  if (!s) return { ok: false, error: '이어갈 방송 정보가 없어요. [라이브 하기]로 새로 시작해 주세요.' };
+  if (engine.isStreaming()) return { ok: false, error: '이미 방송 중이에요.' };
+  appLog('info', `[이어가기] 지난 방송을 이어서 보냅니다 (함께 송출 ${s.opts.targets?.length ?? 0}곳)`);
+  const r = await engine.startStream(s.opts);
+  if (r.ok && engine.isStreaming()) liveResume.save(s);
+  else liveResume.clear();
+  return r.ok ? { ok: true, startedAt: s.startedAt } : r;
+});
+ipcMain.handle('live:resumeDismiss', () => {
+  appLog('info', '[이어가기] 지난 방송을 이어가지 않음');
+  liveResume.clear();
+});
 ipcMain.on('engine:stopStream', () => engine.stopStream());
-ipcMain.handle('engine:startRecording', (_e, encoder: StreamStart['encoder']) => engine.startRecording(encoder));
+ipcMain.handle('engine:startRecording', (_e, opts: RecordOptions) => engine.startRecording(opts));
+ipcMain.handle('engine:startReplay', (_e, opts: RecordOptions) => engine.startReplay(opts));
+ipcMain.on('engine:stopReplay', () => engine.stopReplay());
+ipcMain.handle('engine:saveReplay', () => engine.saveReplay());
+ipcMain.handle('engine:optimize', (_e, req: OptimizeRequest) => engine.optimize(req));
+ipcMain.handle('engine:startVirtualCam', () => engine.startVirtualCam());
+ipcMain.on('engine:stopVirtualCam', () => engine.stopVirtualCam());
+ipcMain.handle('engine:pickFolder', async () => {
+  const r = await dialog.showOpenDialog(main!, { title: '녹화 파일 저장 폴더', properties: ['openDirectory', 'createDirectory'] });
+  return r.canceled ? null : (r.filePaths[0] ?? null);
+});
 ipcMain.on('engine:stopRecording', () => engine.stopRecording());
 ipcMain.handle('engine:devices', (_e, kind: DeviceKind) => engine.listDevices(kind));
-ipcMain.on('engine:display', (e, name: 'main' | 'edit', rect: DisplayRect | null, dark: boolean) => {
+ipcMain.on('engine:display', (e, name: 'main' | 'edit' | 'vertical', rect: DisplayRect | null, dark: boolean) => {
   const win = senderWindow(e);
-  if (!win) return;
+  if (!win || !['main', 'edit', 'vertical'].includes(name)) return;
   if (rect && rect.width > 0 && rect.height > 0) engine.showDisplay(win, name, rect, dark);
   else engine.hideDisplay(name);
 });
+// 미리보기 선택 표시: 엔진 화면 위에 투명한 창으로 선택 테두리를 그린다 (selectionOverlay.ts)
+const overlays = new SelectionOverlays();
+ipcMain.on('engine:selection', (e, name: OverlayName, payload: unknown) => {
+  const win = senderWindow(e);
+  if (!win || !['main', 'edit', 'vertical'].includes(name)) return;
+  overlays.update(win, name, cleanPayload(payload));
+});
+// 전역 단축키: 화면이 준 목록으로 다시 등록하고, 눌리면 화면에 동작 id를 알린다. 등록 못 한 키 이름을 돌려준다
+ipcMain.handle('hotkeys:setGlobal', (_e, list: { accelerator: string; id: string }[]) => {
+  globalShortcut.unregisterAll();
+  const failed: string[] = [];
+  for (const h of Array.isArray(list) ? list.slice(0, 100) : []) {
+    if (typeof h?.accelerator !== 'string' || typeof h.id !== 'string') continue;
+    try {
+      if (!globalShortcut.register(h.accelerator, () => main?.webContents.send('hotkeys:fire', h.id))) failed.push(h.accelerator);
+    } catch {
+      failed.push(h.accelerator);
+    }
+  }
+  return failed;
+});
+// 두 번째로 켠 프로그램은 준비 전에 바로 끝나므로 준비됐을 때만 (준비 전에 부르면 오류)
+app.on('will-quit', () => app.isReady() && globalShortcut.unregisterAll());
+
+// 프로젝터 (다른 모니터·창에 방송 화면이나 장면 크게 보기)
+let projectors: Projectors | null = null;
+ipcMain.handle('projector:monitors', () => listMonitors());
+ipcMain.handle('projector:open', (_e, t: ProjectorTarget) => {
+  projectors ??= new Projectors(engine);
+  const label = typeof t?.label === 'string' ? t.label.slice(0, 60) : '방송 화면';
+  const sceneId = typeof t?.sceneId === 'string' ? t.sceneId : undefined;
+  const monitor = Number.isInteger(t?.monitor) ? t.monitor : undefined;
+  projectors.open({ label, sceneId, monitor });
+  return true;
+});
 ipcMain.handle('engine:pickImage', async () => {
   const r = await dialog.showOpenDialog(main!, { title: '이미지 고르기', properties: ['openFile'], filters: [{ name: '이미지', extensions: ['png', 'jpg', 'jpeg', 'gif', 'bmp', 'webp'] }] });
+  return r.canceled ? null : (r.filePaths[0] ?? null);
+});
+ipcMain.handle('engine:pickMedia', async () => {
+  const r = await dialog.showOpenDialog(main!, {
+    title: '동영상·음악 파일 고르기',
+    properties: ['openFile'],
+    filters: [{ name: '동영상·음악', extensions: ['mp4', 'mkv', 'mov', 'webm', 'avi', 'flv', 'ts', 'gif', 'mp3', 'wav', 'ogg', 'm4a', 'aac', 'flac'] }],
+  });
   return r.canceled ? null : (r.filePaths[0] ?? null);
 });
 ipcMain.on('engine:showFile', (_e, file: string) => {
@@ -245,9 +468,25 @@ ipcMain.on('engine:showFile', (_e, file: string) => {
 
 // ---------------------------------------------------------------- 앱 수명주기
 
+/** 끌 때 남는 엔진 프로세스 정리 도우미 (설치본 윈도우만, quitCleanup.ts) */
+function startCleanupHelper() {
+  if (process.platform !== 'win32' || !app.isPackaged) return;
+  try {
+    const ps = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+    const script = cleanupScript({ pid: process.pid, installDir: path.dirname(process.execPath), logDir: logDir() });
+    const child = spawn(ps, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-EncodedCommand', encodePs(script)], { detached: true, stdio: 'ignore', windowsHide: true });
+    child.once('error', (err) => appLog('warn', '끄기 정리 도우미를 띄우지 못했어요:', err));
+    child.unref();
+  } catch (err) {
+    appLog('warn', '끄기 정리 도우미를 띄우지 못했어요:', err);
+  }
+}
+
 if (!app.requestSingleInstanceLock()) {
+  appLog('info', '이미 켜져 있어서 켜져 있는 창을 앞으로 가져오고 끝냅니다');
   app.quit();
 } else {
+  primary = true;
   app.on('second-instance', () => showMain());
   app.whenReady().then(() => {
     // 영상 후원 미리보기: 유튜브 embed는 Referer가 없으면(file:// 페이지) 재생을 막으므로 embed 요청에만 붙인다
@@ -255,17 +494,46 @@ if (!app.requestSingleInstanceLock()) {
       if (!d.requestHeaders.Referer) d.requestHeaders.Referer = 'https://toon.at/';
       cb({ requestHeaders: d.requestHeaders });
     });
+    checkLastRun();
+    powerMonitor.on('suspend', () => appLog('info', 'PC가 절전 모드로 들어가요'));
+    powerMonitor.on('resume', () => appLog('info', 'PC가 절전 모드에서 깨어났어요'));
     state = readState();
     createMain();
-    setupUpdater();
+    setupUpdater({
+      // 설치 전에 방송 엔진(OBS 엔진 프로세스 포함)과 보조 창을 먼저 정리한다.
+      // 그래야 설치 파일이 켜진 프로그램을 강제로 끄다가 파일이 잠겨 설치가 실패하는 일이 줄어든다.
+      beforeInstall: async () => {
+        projectors?.closeAll();
+        overlays.closeAll();
+        await engine.shutdown(6000);
+        overlay.stop();
+      },
+      quit: () => {
+        forceClose = true;
+        app.quit();
+      },
+    });
     // 창이 먼저 뜨고 나서 엔진을 켠다 (엔진 시작에 1~2초 걸린다)
     main?.once('ready-to-show', () => setTimeout(() => void startEngine(), 300));
   });
   app.on('window-all-closed', () => app.quit());
   // 끌 때 엔진 정리를 기다린다 (최대 4초, 넘으면 엔진 프로세스를 끊는다)
   let engineClosed = false;
+  let quitStarted = false;
   app.on('will-quit', (e) => {
+    if (!quitStarted) {
+      quitStarted = true;
+      appLog('info', '프로그램을 끕니다');
+      if (needCleanup) startCleanupHelper();
+      // 정리가 어디서 멈춰도 프로그램은 반드시 끝낸다 (작업 관리자에 남지 않게)
+      setTimeout(() => {
+        appLog('warn', '끄기가 10초 넘게 걸려 강제로 끝냅니다');
+        app.exit(0);
+      }, 10_000);
+    }
     overlay.stop();
+    // 정상으로 끄면 방송도 끝낸 것 (다음에 이어가기를 묻지 않음)
+    liveResume.clear();
     if (engineClosed) return;
     e.preventDefault();
     void engine.shutdown().finally(() => {

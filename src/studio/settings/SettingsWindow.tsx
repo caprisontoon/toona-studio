@@ -1,6 +1,6 @@
 // 설정 창 (스트림랩스 설정 창 배치: 왼쪽 메뉴 + 오른쪽 내용).
 // 투네이션 로그인은 리모컨처럼 여기 [투네이션 연동]에 있다.
-import { Download, ExternalLink, LogIn, LogOut, RefreshCw } from 'lucide-react';
+import { Download, ExternalLink, Lock, LogIn, LogOut, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { api, settingsStore } from '../../state/app';
 import { APP_VERSION } from '../../state/data';
@@ -12,10 +12,18 @@ import { desktop, openUrl, type AppInfo, type UpdateStatus } from '../../platfor
 import { Confirm, Toggle } from '../../components/ui';
 import { SBtn, Seg, Tag, inputCls } from '../parts';
 import { ChildWindow } from '../Window';
-import { SHORTCUTS } from '../shortcuts';
-import { LAYOUTS, bitrateRange, studioStore, updateChannel, type SettingsTab, type StreamSettings } from '../store';
+import { LANGUAGES, isLang } from '../../i18n';
+import { captureState, currentActions } from '../shortcuts';
+import { FIXED_KEYS, RESERVED, canBeGlobal, comboFromEvent, conflictOf, keyOf, showKey, type HotkeyAction, type HotkeyGroup } from '../hotkeys';
+import { CHANNEL_META, bitrateRange, setHotkey, setRecord, studioStore, type SettingsTab, type StreamSettings } from '../store';
+import { ChannelDeviceSelect } from '../ChannelWindow';
 import { engineStore, hasEngine, setPreviewMode, useDevices, useEngineNotice } from '../engine';
 import { ENCODER_LABEL, pickEncoder } from '../engineSpec';
+import { addTarget, canRememberKey, forgetStreamKey, forgetTargetKey, removeTarget, setRememberKey, setTargetKey, streamKeyStore, targetKeys, updateTarget } from '../streamKey';
+import { MAX_TARGETS, isRtmpUrl, targetLabel, type StreamTarget } from '../streamTargets';
+import { addRule, removeRule, setSceneRules, testRule, updateRule } from '../donationScenes';
+import { MAX_RULES, RULE_KINDS, RULE_SECONDS, secondsLabel, type RuleKind, type SceneRule } from '../sceneRules';
+import type { Scene } from '../store';
 
 const TABS: { id: SettingsTab; label: string }[] = [
   { id: 'general', label: '일반' },
@@ -25,6 +33,7 @@ const TABS: { id: SettingsTab; label: string }[] = [
   { id: 'video', label: '비디오' },
   { id: 'audio', label: '오디오' },
   { id: 'hotkeys', label: '단축키' },
+  { id: 'donationScenes', label: '후원 장면 전환' },
   { id: 'appearance', label: '모양' },
   { id: 'update', label: '업데이트' },
   { id: 'about', label: '프로그램 정보' },
@@ -51,7 +60,7 @@ export function SettingsWindow({ tab }: { tab: SettingsTab }) {
         <div className="flex-1 min-w-0 overflow-y-auto px-6 py-5">
           <h2 className="mb-4 text-[1.125rem] font-bold text-text">{title}</h2>
           <div className="max-w-[600px]">
-            {tab === 'general' ? <General /> : tab === 'toonation' ? <Toonation /> : tab === 'stream' ? <Stream /> : tab === 'output' ? <Output /> : tab === 'video' ? <Video /> : tab === 'audio' ? <Audio /> : tab === 'hotkeys' ? <Hotkeys /> : tab === 'appearance' ? <Appearance /> : tab === 'update' ? <Update /> : <About />}
+            {tab === 'general' ? <General /> : tab === 'toonation' ? <Toonation /> : tab === 'stream' ? <Stream /> : tab === 'output' ? <Output /> : tab === 'video' ? <Video /> : tab === 'audio' ? <Audio /> : tab === 'hotkeys' ? <Hotkeys /> : tab === 'donationScenes' ? <DonationScenes /> : tab === 'appearance' ? <Appearance /> : tab === 'update' ? <Update /> : <About />}
           </div>
         </div>
       </div>
@@ -82,10 +91,20 @@ const setStream = (patch: Partial<StreamSettings>) => studioStore.set((s) => ({ 
 // ------------------------------------------------------------------ 일반
 
 function General() {
-  const layout = useStore(studioStore, (s) => s.layout.id);
+  const panelCount = useStore(studioStore, (s) => Object.keys(s.panels).length);
   const [reset, setReset] = useState(false);
+  const language = useStore(settingsStore, (s) => s.language);
   return (
     <div>
+      <Row label="언어" desc="화면에 보이는 글자의 언어예요. 장면 이름·후원 메시지처럼 직접 입력한 내용은 바뀌지 않아요.">
+        <select aria-label="언어" value={language} onChange={(e) => isLang(e.target.value) && settingsStore.set({ language: e.target.value })} className={`${inputCls} w-44`}>
+          {LANGUAGES.map((l) => (
+            <option key={l.id} value={l.id} lang={l.id}>
+              {l.label}
+            </option>
+          ))}
+        </select>
+      </Row>
       <Row label="방송 중에 창을 닫을 때 확인" desc="방송 중에 X를 누르면 방송을 끝내고 닫을지 먼저 물어봐요.">
         <Tag tone="success">항상 켜짐</Tag>
       </Row>
@@ -94,7 +113,7 @@ function General() {
           시작 안내 다시 보기
         </SBtn>
       </Row>
-      <Row label="편집기 배치" desc={`지금: ${LAYOUTS[layout].name} · 위쪽 메뉴 [레이아웃]에서 바꿔요.`}>
+      <Row label="편집기 배치" desc={`지금 기능 창 ${panelCount}개 · 위쪽 메뉴 [기능 창]·[레이아웃]에서 켜고 끄고, 편집기에서 끌어 옮겨요.`}>
         <SBtn size="sm" onClick={() => studioStore.set({ settingsTab: null, page: 'layout' })}>레이아웃 열기</SBtn>
       </Row>
       <Row label="장면·소스 처음 상태로" desc="장면·소스·오디오·위젯 설정을 처음 상태로 되돌려요. 투네이션 계정 설정은 그대로예요.">
@@ -323,6 +342,10 @@ function Stream() {
   const engineNotice = useEngineNotice();
   const s = useStore(studioStore, (x) => x.stream);
   const live = useStore(studioStore, (x) => x.live.state !== 'off');
+  const keyStoreOk = useStore(streamKeyStore, (x) => x.available);
+  // 저장된 키가 있고 새로 넣는 중이 아니면 "저장된 키 사용 중"으로 보여 준다 (키 자체는 화면에 오지 않는다)
+  const [editingKey, setEditingKey] = useState(false);
+  const showSaved = s.keySaved && !s.key && !editingKey;
   return (
     <div>
       <Row label="방송 플랫폼">
@@ -333,18 +356,129 @@ function Stream() {
           <span className="block text-body font-semibold text-text mb-1">서버 주소</span>
           <input aria-label="서버 주소" disabled={live || s.platform === 'youtube'} className={inputCls} value={s.server} onChange={(e) => setStream({ server: e.target.value })} placeholder="rtmp://…" />
         </label>
-        <label className="block">
+        <div>
           <span className="block text-body font-semibold text-text mb-1">스트림 키</span>
-          <input aria-label="스트림 키" type="password" autoComplete="off" disabled={live} className={inputCls} value={s.key} onChange={(e) => setStream({ key: e.target.value, method: 'key' })} placeholder="방송 플랫폼에서 복사한 스트림 키" />
-          <span className="block mt-1 text-micro text-text-tertiary">스트림 키는 화면에 가려서 보이고, 프로그램을 닫으면 지워져요 (이 PC에 저장하지 않아요).</span>
-        </label>
+          {showSaved ? (
+            <div className="flex items-center gap-2">
+              <div data-testid="saved-key" className={`${inputCls} flex items-center gap-2 text-text-secondary`}>
+                <Lock size={13} className="shrink-0" /> 저장된 스트림 키를 써요 <span className="font-num tracking-widest">••••••••</span>
+              </div>
+              <SBtn size="sm" disabled={live} onClick={() => setEditingKey(true)}>
+                바꾸기
+              </SBtn>
+              <SBtn size="sm" disabled={live} onClick={forgetStreamKey}>
+                지우기
+              </SBtn>
+            </div>
+          ) : (
+            <input
+              aria-label="스트림 키"
+              type="password"
+              autoComplete="off"
+              autoFocus={editingKey}
+              disabled={live}
+              className={inputCls}
+              value={s.key}
+              onChange={(e) => setStream({ key: e.target.value, method: 'key' })}
+              onBlur={() => !s.key && setEditingKey(false)}
+              placeholder={s.keySaved ? '새 스트림 키 (비워 두면 저장된 키를 써요)' : '방송 플랫폼에서 복사한 스트림 키'}
+            />
+          )}
+          {canRememberKey ? (
+            <div className="mt-2 flex items-start gap-2">
+              <Toggle size="sm" label="스트림 키 기억하기" on={s.rememberKey && keyStoreOk} disabled={!keyStoreOk || live} onChange={setRememberKey} />
+              <div className="min-w-0">
+                <div className="text-caption font-semibold text-text">이 PC에 기억하기</div>
+                <div className="text-micro text-text-tertiary">
+                  {!keyStoreOk
+                    ? '이 PC에서는 암호화 저장을 쓸 수 없어 기억하지 않아요. 프로그램을 닫으면 지워져요.'
+                    : s.rememberKey
+                      ? '윈도우 보안 저장소로 암호화해 이 PC의 내 윈도우 계정에만 저장해요. 다른 사람과 같이 쓰는 PC라면 꺼 주세요.'
+                      : '저장하지 않아요. 프로그램을 닫으면 지워져요.'}
+                </div>
+              </div>
+            </div>
+          ) : (
+            <span className="block mt-1 text-micro text-text-tertiary">웹 화면에서는 저장하지 않아요. 화면을 닫으면 지워져요.</span>
+          )}
+        </div>
         {s.platform === 'youtube' && (
           <button onClick={() => openUrl('https://studio.youtube.com/channel/UC/livestreaming')} className="inline-flex items-center gap-1 text-caption font-semibold text-link">
             유튜브 스튜디오에서 스트림 키 복사 <ExternalLink size={12} />
           </button>
         )}
       </div>
+      <Targets />
       {engineNotice && <Note>{engineNotice}</Note>}
+    </div>
+  );
+}
+
+/** 함께 송출: 기본 송출과 같이 보낼 곳 (여러 플랫폼, 세로 화면) */
+function Targets() {
+  const targets = useStore(studioStore, (x) => x.stream.targets);
+  const dual = useStore(studioStore, (x) => x.dualOutput);
+  const live = useStore(studioStore, (x) => x.live.state !== 'off');
+  return (
+    <div className="pt-6">
+      <div className="flex items-center gap-2">
+        <div className="flex-1 min-w-0">
+          <div className="text-body font-bold text-text">함께 송출</div>
+          <div className="text-caption text-text-tertiary">위 방송과 같이 다른 플랫폼에도 보내요. 세로 화면은 [가로/세로 모드]의 세로 화면을 보내요 (쇼츠 · 세로 라이브).</div>
+        </div>
+        <SBtn size="sm" variant="secondary" disabled={live || targets.length >= MAX_TARGETS} onClick={addTarget}>
+          <Plus size={14} /> 추가
+        </SBtn>
+      </div>
+      {targets.length === 0 ? (
+        <div className="mt-3 rounded-control border border-dashed border-line-control px-3 py-4 text-caption text-text-tertiary text-center">함께 보낼 곳이 없어요. [추가]를 눌러 서버 주소와 스트림 키를 넣으세요 (최대 {MAX_TARGETS}곳).</div>
+      ) : (
+        <div className="mt-3 space-y-2">
+          {targets.map((t, i) => (
+            <TargetCard key={t.id} t={t} i={i} dual={dual} live={live} />
+          ))}
+        </div>
+      )}
+      {targets.length > 0 && <Note>함께 보내는 곳마다 영상을 따로 압축해요. 컴퓨터가 버거우면 끊긴 프레임이 늘 수 있어요 (상태 줄에서 확인). 녹화는 가로 화면만 해요.</Note>}
+    </div>
+  );
+}
+
+function TargetCard({ t, i, dual, live }: { t: StreamTarget; i: number; dual: boolean; live: boolean }) {
+  const key = useStore(targetKeys, (k) => k[t.id] ?? '');
+  const keyStoreOk = useStore(streamKeyStore, (x) => x.available);
+  const remember = useStore(studioStore, (x) => x.stream.rememberKey);
+  const label = targetLabel(t, i);
+  const badServer = t.server.trim() !== '' && !isRtmpUrl(t.server);
+  return (
+    <div data-testid="stream-target" className={`rounded-control border border-line bg-surface-raised p-3 space-y-2 ${t.enabled ? '' : 'opacity-60'}`}>
+      <div className="flex items-center gap-2">
+        <Toggle size="sm" label={`${label} 켜기`} on={t.enabled} disabled={live} onChange={(enabled) => updateTarget(t.id, { enabled })} />
+        <input aria-label={`함께 송출 ${i + 1} 이름`} disabled={live} className={`${inputCls} h-8 flex-1`} value={t.name} placeholder={`함께 송출 ${i + 1} (예: 다른 플랫폼, 세로 쇼츠)`} onChange={(e) => updateTarget(t.id, { name: e.target.value })} />
+        <Seg label={`${label} 화면`} value={t.canvas} options={[['horizontal', '가로'], ['vertical', '세로']]} onChange={(canvas) => updateTarget(t.id, { canvas })} />
+        <button aria-label={`${label} 지우기`} disabled={live} onClick={() => removeTarget(t.id)} className="w-8 h-8 rounded-control flex items-center justify-center text-text-tertiary hover:text-danger-text hover:bg-surface disabled:opacity-40">
+          <Trash2 size={14} />
+        </button>
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <input aria-label={`${label} 서버 주소`} disabled={live} className={`${inputCls} h-8 ${badServer ? 'border-danger' : ''}`} value={t.server} placeholder="rtmp://… (플랫폼 방송 설정에서 복사)" onChange={(e) => updateTarget(t.id, { server: e.target.value })} />
+        {t.keySaved && !key ? (
+          <div className={`${inputCls} h-8 flex items-center gap-2 text-text-secondary`}>
+            <Lock size={12} className="shrink-0" /> <span className="flex-1 truncate">기억해 둔 키를 써요</span>
+            <button disabled={live} onClick={() => forgetTargetKey(t.id)} className="text-micro font-semibold text-link disabled:opacity-40">
+              지우기
+            </button>
+          </div>
+        ) : (
+          <input aria-label={`${label} 스트림 키`} type="password" autoComplete="off" disabled={live} className={`${inputCls} h-8`} value={key} placeholder="스트림 키" onChange={(e) => setTargetKey(t.id, e.target.value)} />
+        )}
+      </div>
+      {(badServer || (t.canvas === 'vertical' && !dual)) && (
+        <div className="text-micro text-danger-text">{badServer ? '서버 주소는 rtmp:// 또는 rtmps://로 시작해야 해요.' : '세로 화면은 위쪽 메뉴의 [가로/세로 모드]를 켜야 보내요.'}</div>
+      )}
+      {!t.keySaved && key.trim().length >= 8 && (
+        <div className="text-micro text-text-tertiary">{canRememberKey && keyStoreOk && remember ? '이 키는 위의 [이 PC에 기억하기]를 따라 암호화해 기억해요.' : '이 키는 저장하지 않아요. 프로그램을 닫으면 지워져요.'}</div>
+      )}
     </div>
   );
 }
@@ -359,6 +493,11 @@ function Output() {
   return (
     <div>
       <EngineRow />
+      <Row label="자동 최적화" desc="이 컴퓨터 성능을 재 보고 해상도·FPS·비트레이트·인코더를 추천해요.">
+        <SBtn variant="secondary" onClick={() => studioStore.set({ settingsTab: null, optimizeOpen: true })}>
+          자동으로 맞추기
+        </SBtn>
+      </Row>
       <Row label="인코더" desc={`자동: 이 PC에서 되는 하드웨어 인코더를 골라요 (인텔 QuickSync → NVIDIA → AMD → 소프트웨어).${chosen ? ` 이 PC에서 쓸 인코더: ${chosen}` : ''}`}>
         <select aria-label="인코더" value={s.encoder} onChange={(e) => setStream({ encoder: e.target.value as StreamSettings['encoder'] })} className={`${inputCls} w-56`}>
           <option value="auto">자동 (추천)</option>
@@ -375,10 +514,79 @@ function Output() {
         </span>
       </Row>
       {(s.bitrate < lo || s.bitrate > hi) && <p className="pt-2 text-caption text-warning-text">권장 범위를 벗어났어요. 화질이 떨어지거나 끊길 수 있어요.</p>}
-      <Row label="녹화 파일 위치" desc={hasEngine ? '상태 줄의 빨간 녹화 버튼으로 녹화해요. 끝나면 파일이 있는 폴더를 열어 드려요.' : '웹 화면에서는 녹화 파일을 만들지 않아요.'}>
-        <span className="text-caption text-text-secondary font-num">내 동영상\투네이션 스튜디오 (MP4)</span>
-      </Row>
+      <RecordRows />
     </div>
+  );
+}
+
+/** 녹화 설정: 형식 · 화질 · 폴더 · 파일 나누기 · 리플레이 버퍼 길이 */
+function RecordRows() {
+  const r = useStore(studioStore, (x) => x.record);
+  const busy = useStore(studioStore, (x) => !!x.recording || x.replay !== 'off');
+  const pick = async () => {
+    const dir = await desktop?.engine.pickFolder();
+    if (dir) setRecord({ folder: dir });
+  };
+  return (
+    <>
+      <div className="pt-5 pb-1 text-caption font-bold text-text-secondary">녹화</div>
+      {!hasEngine && <Note>웹 화면에서는 녹화 파일을 만들지 않아요. 설정만 저장돼요.</Note>}
+      <Row label="녹화 형식" desc="MP4: 어디서나 열려요. MKV: 녹화 중 프로그램이 꺼져도 파일이 살아 있어요 (편집 프로그램에 따라 안 열릴 수 있어요).">
+        <Seg label="녹화 형식" value={r.format} options={[['mp4', 'MP4'], ['mkv', 'MKV'], ['mov', 'MOV'], ['flv', 'FLV']]} onChange={(format) => setRecord({ format })} />
+      </Row>
+      <Row label="녹화 화질" desc="높음이 알맞아요. 무손실은 파일이 아주 커져요 (1시간에 수십 GB).">
+        <Seg label="녹화 화질" value={r.quality} options={[['high', '높음'], ['higher', '아주 높음'], ['lossless', '무손실']]} onChange={(quality) => setRecord({ quality })} />
+      </Row>
+      <Row label="녹화 폴더" desc="녹화·리플레이 파일이 저장되는 곳이에요.">
+        <span className="flex items-center gap-2">
+          <span className="max-w-[260px] truncate text-caption text-text-secondary font-num" title={r.folder || '내 동영상\\투네이션 스튜디오'}>
+            {r.folder || '내 동영상\\투네이션 스튜디오 (기본)'}
+          </span>
+          {hasEngine && (
+            <SBtn size="sm" variant="secondary" onClick={() => void pick()}>
+              폴더 고르기
+            </SBtn>
+          )}
+          {r.folder && (
+            <SBtn size="sm" variant="ghost" onClick={() => setRecord({ folder: '' })}>
+              기본으로
+            </SBtn>
+          )}
+        </span>
+      </Row>
+      <Row label="파일 나누기" desc="긴 방송을 정해진 시간마다 새 파일로 나눠 저장해요. 0이면 나누지 않아요. (이 엔진 버전은 녹화 일시정지를 지원하지 않아 대신 파일 나누기를 넣었어요)">
+        <NumBox label="파일 나누기" value={r.splitMinutes} unit="분" onChange={(splitMinutes) => setRecord({ splitMinutes })} />
+      </Row>
+      <Row label="트랙 나누기" desc={r.format === 'flv' ? 'FLV 형식은 트랙을 하나만 담을 수 있어요. MP4·MKV·MOV를 골라 주세요.' : '1번 트랙(전체 소리)에 더해, 믹서 채널마다 ⚙ › 녹화 트랙에서 고른 2~6번 트랙을 따로 녹화해요. 편집할 때 마이크·게임 소리를 따로 다룰 수 있어요.'}>
+        <Toggle on={r.trackSplit} onChange={(trackSplit) => setRecord({ trackSplit })} label="트랙 나누기" />
+      </Row>
+      <Row label="리플레이 버퍼 길이" desc="상태 줄의 리플레이 버튼을 켜 두면 방금 이만큼을 늘 기억했다가, [저장]하면 파일로 남겨요. (5~600초)">
+        <NumBox label="리플레이 버퍼 길이" value={r.replaySeconds} unit="초" onChange={(replaySeconds) => setRecord({ replaySeconds })} />
+      </Row>
+      {busy && <Note>녹화나 리플레이 버퍼가 켜져 있는 동안 바꾼 설정은 다음에 켤 때 적용돼요.</Note>}
+    </>
+  );
+}
+
+function NumBox({ label, value, unit, onChange }: { label: string; value: number; unit: string; onChange: (v: number) => void }) {
+  const [text, setText] = useState(String(value));
+  useEffect(() => setText(String(value)), [value]);
+  return (
+    <span className="relative block w-32">
+      <input
+        aria-label={label}
+        inputMode="numeric"
+        value={text}
+        onChange={(e) => setText(e.target.value.replace(/[^\d]/g, ''))}
+        onBlur={() => {
+          onChange(Number(text) || 0);
+          setText(String(value));
+        }}
+        onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+        className={`${inputCls} pr-10 font-num`}
+      />
+      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-caption text-text-tertiary">{unit}</span>
+    </span>
   );
 }
 
@@ -428,51 +636,17 @@ function EngineRow() {
 
 // ------------------------------------------------------------------ 오디오
 
-const DEVICES: Record<string, string[]> = {
-  desktop: ['스피커 (Realtek)', '헤드셋 (USB Audio)', 'HDMI 출력'],
-  mic: ['USB 마이크 (Yeti)', '헤드셋 마이크 (USB Audio)', '마이크 배열 (Realtek)'],
-  game: ['League of Legends', '전체 데스크톱 소리'],
-  alert: ['투네이션 위젯'],
-};
-
 function Audio() {
   const mixer = useStore(studioStore, (x) => x.mixer);
-  const inputs = useDevices('audio_in');
-  const outputs = useDevices('audio_out');
-  const real = inputs !== null;
+  const real = useDevices('audio_in') !== null;
   return (
     <div>
-      {mixer.map((c) => {
-        const list = c.kind === 'mic' ? inputs : c.kind === 'desktop' ? outputs : null;
-        return (
-          <Row key={c.id} label={c.name} desc={c.kind === 'mic' ? '마이크 장치' : c.kind === 'desktop' ? '들리는 소리 장치' : undefined}>
-            {list ? (
-              <select
-                aria-label={`${c.name} 장치`}
-                value={c.deviceId ?? 'default'}
-                onChange={(e) => updateChannel(c.id, { deviceId: e.target.value, device: e.target.value === 'default' ? '기본 장치' : (list.find((x) => x.value === e.target.value)?.label ?? e.target.value) })}
-                className={`${inputCls} w-64`}
-              >
-                <option value="default">기본 장치</option>
-                {list.map((d) => (
-                  <option key={d.value} value={d.value}>
-                    {d.label}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <select aria-label={`${c.name} 장치`} value={c.device} onChange={(e) => updateChannel(c.id, { device: e.target.value })} className={`${inputCls} w-64`}>
-                {Array.from(new Set([c.device, ...(DEVICES[c.kind] ?? [])])).map((d) => (
-                  <option key={d} value={d}>
-                    {d}
-                  </option>
-                ))}
-              </select>
-            )}
-          </Row>
-        );
-      })}
-      <Note>{real ? '이 PC의 실제 장치예요. 기본 장치는 윈도우 소리 설정을 따라가요.' : '방송 엔진이 켜지면 이 PC의 실제 장치가 보여요. 지금 목록은 예시예요.'}</Note>
+      {mixer.map((c) => (
+        <Row key={c.id} label={c.name} desc={CHANNEL_META[c.kind].desc}>
+          <ChannelDeviceSelect c={c} className="w-64" />
+        </Row>
+      ))}
+      <Note>{real ? '이 PC의 실제 장치예요. 기본 장치는 윈도우 소리 설정을 따라가요. 오디오 소스는 믹서의 [+]로 더 넣을 수 있어요.' : '방송 엔진이 켜지면 이 PC의 실제 장치가 보여요. 지금 목록은 예시예요.'}</Note>
     </div>
   );
 }
@@ -480,15 +654,206 @@ function Audio() {
 // ------------------------------------------------------------------ 단축키
 
 function Hotkeys() {
+  const overrides = useStore(studioStore, (x) => x.hotkeys);
+  const global = useStore(studioStore, (x) => x.globalHotkeys);
+  const scenes = useStore(studioStore, (x) => x.scenes);
+  const mixer = useStore(studioStore, (x) => x.mixer);
+  const actions = currentActions({ ...studioStore.get(), scenes, mixer });
+  const [editing, setEditing] = useState<string | null>(null);
+  const [msg, setMsg] = useState<{ id: string; text: string; tone: 'info' | 'error' } | null>(null);
+  const groups: HotkeyGroup[] = ['방송', '장면', '소리', '프로그램'];
+  const changed = Object.keys(overrides).length > 0;
+
+  // 키 받기: 누른 키를 이 동작에 준다 (Esc 취소, Backspace 없음). 다른 동작이 쓰던 키면 옮겨 온다
+  useEffect(() => {
+    if (!editing) return;
+    captureState.on = true;
+    void desktop?.hotkeys?.setGlobal([]); // 전역 키가 키 받기를 가로채지 않게 잠깐 풀기
+    const h = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.code === 'Escape') return setEditing(null);
+      if (e.code === 'Backspace' || e.code === 'Delete') {
+        setHotkey(editing, '');
+        return setEditing(null);
+      }
+      const combo = comboFromEvent(e);
+      if (!combo) return; // 보조 키만 누름 → 계속 기다림
+      if (RESERVED.has(combo)) {
+        setMsg({ id: editing, text: `${showKey(combo)}는 편집에 쓰는 키라 줄 수 없어요.`, tone: 'error' });
+        return setEditing(null);
+      }
+      const other = conflictOf(actions, overrides, editing, combo);
+      if (other) setHotkey(other.id, '');
+      setHotkey(editing, combo);
+      setMsg(other ? { id: editing, text: `「${other.label}」에서 이 키를 옮겨 왔어요.`, tone: 'info' } : null);
+      setEditing(null);
+    };
+    window.addEventListener('keydown', h, true);
+    return () => {
+      window.removeEventListener('keydown', h, true);
+      captureState.on = false;
+      studioStore.set((x) => ({ hotkeys: { ...x.hotkeys } })); // 전역 키 다시 등록
+    };
+  }, [editing]); // eslint-disable-line react-hooks/exhaustive-deps
+
   return (
     <div>
-      {SHORTCUTS.map((k) => (
+      <Row label="프로그램이 뒤에 있어도 단축키 쓰기" desc="게임 중에도 녹화·장면 바꾸기를 할 수 있어요. Ctrl·Alt가 들어간 키, F1~F24, 숫자패드 키만 돼요 (글자 키 하나는 다른 프로그램 타자를 막아서 안 돼요).">
+        <Toggle on={global} onChange={(v) => studioStore.set({ globalHotkeys: v })} label="전역 단축키" />
+      </Row>
+      {groups.map((g) => (
+        <div key={g}>
+          <div className="pt-5 pb-1 text-caption font-bold text-text-secondary">{g}</div>
+          {actions
+            .filter((a) => a.group === g)
+            .map((a) => (
+              <HotkeyRow key={a.id} a={a} value={keyOf(a, overrides)} changed={a.id in overrides} editing={editing === a.id} global={global} msg={msg?.id === a.id ? msg : null} onEdit={() => { setMsg(null); setEditing(editing === a.id ? null : a.id); }} />
+            ))}
+        </div>
+      ))}
+      <div className="pt-5 pb-1 text-caption font-bold text-text-secondary">편집 (바꿀 수 없음)</div>
+      {FIXED_KEYS.map((k) => (
         <Row key={k.keys} label={k.label}>
-          <kbd className="inline-flex h-7 px-2 items-center rounded-tag border border-line-strong bg-surface-raised font-num text-caption font-semibold text-text">{k.keys}</kbd>
+          <kbd className="inline-flex h-7 px-2 items-center rounded-tag border border-line bg-surface-raised font-num text-caption font-semibold text-text-secondary">{k.keys}</kbd>
         </Row>
       ))}
-      <Note>글자를 입력하는 칸에 있을 때와 설정 같은 창이 열려 있을 때는 단축키가 동작하지 않아요 (Ctrl+K는 언제나 동작). 단축키 바꾸기는 다음 버전에서 넣을게요.</Note>
+      <div className="pt-4 flex items-center gap-2">
+        <SBtn size="sm" variant="secondary" disabled={!changed} onClick={() => studioStore.set({ hotkeys: {} })}>
+          모두 기본으로
+        </SBtn>
+        <span className="text-micro text-text-tertiary">키 칸을 누르고 원하는 키를 누르세요. Esc 취소, Backspace 지우기.</span>
+      </div>
+      <Note>글자를 입력하는 칸에 있을 때와 설정 같은 창이 열려 있을 때는 단축키가 동작하지 않아요 (AI 에이전트 키는 언제나 동작).</Note>
     </div>
+  );
+}
+
+// ------------------------------------------------------------------ 후원 장면 전환
+
+function DonationScenes() {
+  const cfg = useStore(studioStore, (x) => x.sceneRules);
+  const scenes = useStore(studioStore, (x) => x.scenes);
+  return (
+    <div>
+      <Row label="후원이 오면 장면 바꾸기" desc="아래 규칙에 맞는 후원이 들어오면 방송 장면을 잠깐 바꿨다가 원래 장면으로 돌아와요. 그사이 장면을 직접 바꾸면 돌아가지 않아요.">
+        <Toggle on={cfg.enabled} onChange={(v) => setSceneRules({ enabled: v })} label="후원 장면 전환" />
+      </Row>
+      <Row label="방송 중일 때만" desc="끄면 방송 전에도 후원이 오면 장면을 바꿔요.">
+        <Toggle on={cfg.liveOnly} onChange={(v) => setSceneRules({ liveOnly: v })} label="방송 중일 때만" />
+      </Row>
+      <div className="pt-5 pb-2 flex items-center gap-2">
+        <span className="flex-1 text-caption font-bold text-text-secondary">
+          규칙 {cfg.rules.length}/{MAX_RULES}
+        </span>
+        <SBtn size="sm" variant="secondary" disabled={cfg.rules.length >= MAX_RULES || scenes.length < 2} onClick={() => addRule()}>
+          <Plus size={14} /> 규칙 추가
+        </SBtn>
+      </div>
+      {scenes.length < 2 && <Note>장면이 2개 이상 있어야 바꿀 수 있어요.</Note>}
+      {cfg.rules.length === 0 ? (
+        <div className="rounded-control border border-dashed border-line px-4 py-6 text-center text-caption text-text-tertiary">
+          예: 「텍스트 후원 10,000캐시 이상이면 『축하』 장면 10초」
+          <br />
+          [규칙 추가]를 누르거나 AI 에이전트에게 「만 원 넘는 후원 오면 축하 장면으로 10초 바꿔 줘」라고 말해 보세요.
+        </div>
+      ) : (
+        <div className="space-y-2">
+          {cfg.rules.map((r) => (
+            <RuleCard key={r.id} r={r} scenes={scenes} dim={!cfg.enabled} />
+          ))}
+        </div>
+      )}
+      <Note>여러 규칙이 맞으면 금액 기준이 큰 규칙을 따라요. 후원이 이어서 오면 시간이 늘어나요. 스튜디오 모드에서는 방송 화면만 바뀌고 편집 화면은 그대로예요.</Note>
+    </div>
+  );
+}
+
+function RuleCard({ r, scenes, dim }: { r: SceneRule; scenes: Scene[]; dim: boolean }) {
+  const missing = !scenes.some((s) => s.id === r.sceneId);
+  return (
+    <div data-testid="scene-rule" className={`rounded-control border border-line bg-surface-raised p-3 space-y-2 ${dim || !r.enabled ? 'opacity-70' : ''}`}>
+      <div className="flex items-center gap-2">
+        <Toggle on={r.enabled} onChange={(v) => updateRule(r.id, { enabled: v })} label="규칙 켜기" />
+        <div className="flex-1 min-w-0">
+          <select aria-label="후원 종류" value={r.kind} onChange={(e) => updateRule(r.id, { kind: e.target.value as RuleKind })} className={inputCls}>
+            {RULE_KINDS.map((k) => (
+              <option key={k.id} value={k.id}>
+                {k.label}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="relative w-40 shrink-0">
+          <input
+            aria-label="최소 금액"
+            inputMode="numeric"
+            value={r.minCash ? r.minCash.toLocaleString() : ''}
+            placeholder="금액 무관"
+            onChange={(e) => updateRule(r.id, { minCash: Math.min(10_000_000, Number(e.target.value.replace(/[^\d]/g, '')) || 0) })}
+            className={`${inputCls} pr-14 font-num`}
+          />
+          <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-micro text-text-tertiary pointer-events-none">캐시 이상</span>
+        </div>
+      </div>
+      <div className="flex items-center gap-2">
+        <span className="pl-1 text-caption text-text-tertiary">→</span>
+        <div className="flex-1 min-w-0">
+          <select aria-label="바꿀 장면" value={missing ? '' : r.sceneId} onChange={(e) => updateRule(r.id, { sceneId: e.target.value })} className={`${inputCls} ${missing ? 'border-warning-line' : ''}`}>
+            {missing && <option value="">장면을 골라 주세요</option>}
+            {scenes.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="w-32 shrink-0">
+          <select aria-label="띄울 시간" value={r.seconds} onChange={(e) => updateRule(r.id, { seconds: Number(e.target.value) })} className={inputCls}>
+            {RULE_SECONDS.map((s) => (
+              <option key={s} value={s}>
+                {secondsLabel(s)}
+              </option>
+            ))}
+          </select>
+        </div>
+        <SBtn size="sm" variant="ghost" disabled={missing} onClick={() => testRule(r)}>
+          시험
+        </SBtn>
+        <button aria-label="규칙 지우기" title="규칙 지우기" onClick={() => removeRule(r.id)} className="w-8 h-8 rounded-control flex items-center justify-center text-text-tertiary hover:text-danger hover:bg-surface">
+          <Trash2 size={15} />
+        </button>
+      </div>
+      {missing && <div className="text-micro text-warning-text">가리키던 장면이 없어요 (지웠거나 다른 장면 컬렉션). 장면을 다시 골라 주세요.</div>}
+    </div>
+  );
+}
+
+function HotkeyRow({ a, value, changed, editing, global, msg, onEdit }: { a: HotkeyAction; value: string; changed: boolean; editing: boolean; global: boolean; msg: { text: string; tone: 'info' | 'error' } | null; onEdit: () => void }) {
+  return (
+    <Row
+      label={a.label}
+      desc={
+        msg ? (
+          <span className={msg.tone === 'error' ? 'text-danger-text' : 'text-link'}>{msg.text}</span>
+        ) : global && value && !canBeGlobal(value) ? (
+          '이 키는 프로그램이 앞에 있을 때만 동작해요'
+        ) : undefined
+      }
+    >
+      <span className="flex items-center gap-1.5">
+        <button
+          aria-label={`${a.label} 단축키`}
+          onClick={onEdit}
+          className={`min-w-[120px] h-8 px-3 rounded-control border font-num text-caption font-semibold ${editing ? 'border-brand bg-brand-tint text-link animate-pulse' : value ? 'border-line-strong bg-surface-raised text-text hover:border-brand' : 'border-dashed border-line-control text-text-tertiary hover:border-brand'}`}
+        >
+          {editing ? '키를 누르세요…' : showKey(value)}
+        </button>
+        <button aria-label={`${a.label} 기본으로`} title={`기본으로 (${showKey(a.def)})`} disabled={!changed} onClick={() => setHotkey(a.id, null)} className="w-7 h-7 rounded-control flex items-center justify-center text-text-tertiary hover:text-text hover:bg-surface-raised disabled:opacity-0">
+          <RefreshCw size={13} />
+        </button>
+      </span>
+    </Row>
   );
 }
 
@@ -576,6 +941,17 @@ function About() {
         <dd>
           <EngineText />
         </dd>
+        {desktop?.app.openLogs && (
+          <>
+            <dt className="text-text-secondary">오류 기록</dt>
+            <dd className="flex items-center gap-3">
+              <button className="inline-flex items-center gap-1 font-semibold text-link" onClick={() => desktop?.app.openLogs()}>
+                오류 기록 폴더 열기 <ExternalLink size={12} />
+              </button>
+              <span className="text-caption text-text-tertiary">프로그램이 꺼지거나 멈췄을 때 이 폴더의 파일을 보내 주세요</span>
+            </dd>
+          </>
+        )}
         <dt className="text-text-secondary">라이선스</dt>
         <dd>GPL-2.0 이상 (OBS 엔진 라이선스를 따라요)</dd>
         <dt className="text-text-secondary">소스 코드</dt>

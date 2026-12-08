@@ -14,7 +14,7 @@ export function Modal({ title, onClose, children, width = 'max-w-md', footer }: 
   const close = useCallback(() => onClose(), [onClose]);
   const ref = useOutsideClick<HTMLDivElement>(close);
   return (
-    <div className="fixed inset-0 z-modal flex items-center justify-center bg-scrim p-4">
+    <div data-modal className="fixed inset-0 z-modal flex items-center justify-center bg-scrim p-4">
       <div ref={ref} role="dialog" aria-modal className={`pop w-full ${width} max-h-[90vh] flex flex-col rounded-card bg-surface border border-line text-text shadow-float overflow-hidden`}>
         {title !== undefined && (
           <div className="flex items-center gap-2 pl-4 pr-2 h-11 shrink-0 border-b border-line">
@@ -34,7 +34,7 @@ export function Modal({ title, onClose, children, width = 'max-w-md', footer }: 
 /** 확인·알림창: 모달과 같은 표면, 버튼은 오른쪽 아래 가로 배치 */
 function AlertShell({ children, onBackdrop }: { children: ReactNode; onBackdrop?: () => void }) {
   return (
-    <div className="fixed inset-0 z-alert flex items-center justify-center bg-scrim p-4" onPointerDown={(e) => onBackdrop && e.target === e.currentTarget && onBackdrop()}>
+    <div data-modal className="fixed inset-0 z-alert flex items-center justify-center bg-scrim p-4" onPointerDown={(e) => onBackdrop && e.target === e.currentTarget && onBackdrop()}>
       <div role="alertdialog" className="pop w-[340px] max-w-full rounded-card bg-surface border border-line shadow-float p-5 text-left">{children}</div>
     </div>
   );
@@ -44,14 +44,14 @@ function AlertShell({ children, onBackdrop }: { children: ReactNode; onBackdrop?
  * 확인 창. 되돌릴 수 없는 동작(삭제·차단·종료·로그아웃 등)은 danger로 [확인] 자리를 위험 버튼으로 바꾸고,
  * confirmLabel에 동작 이름을 쓴다 (토큰 문서 §5, HANDOFF-01b).
  */
-export function Confirm({ message, note, confirmLabel, danger, onConfirm, onCancel }: { message: ReactNode; note?: ReactNode; confirmLabel?: string; danger?: boolean; onConfirm: () => void; onCancel: () => void }) {
+export function Confirm({ message, note, confirmLabel, cancelLabel, danger, backdropCancel = true, onConfirm, onCancel }: { message: ReactNode; note?: ReactNode; confirmLabel?: string; cancelLabel?: string; danger?: boolean; /** 바깥을 누르면 취소 (끄면 버튼으로만 닫힘) */ backdropCancel?: boolean; onConfirm: () => void; onCancel: () => void }) {
   const t = useT();
   return (
-    <AlertShell onBackdrop={onCancel}>
+    <AlertShell onBackdrop={backdropCancel ? onCancel : undefined}>
       <p className="text-[0.9375rem] font-semibold text-text whitespace-pre-line">{message}</p>
       {note && <p className="mt-1.5 text-body text-text-secondary whitespace-pre-line">{note}</p>}
       <div className="mt-5 flex justify-end gap-2">
-        <Button variant="secondary" onClick={onCancel}>{t('취소')}</Button>
+        <Button variant="secondary" onClick={onCancel}>{cancelLabel ?? t('취소')}</Button>
         <Button variant={danger ? 'danger' : 'primary'} onClick={onConfirm}>{confirmLabel ?? t('확인')}</Button>
       </div>
     </AlertShell>

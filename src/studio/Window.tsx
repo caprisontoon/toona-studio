@@ -23,7 +23,7 @@ export function ChildWindow({ title, onClose, width = 900, height = 640, footer,
     };
   }, []);
   return (
-    <div className="fixed inset-0 z-modal flex items-center justify-center bg-scrim p-6" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div data-modal className="fixed inset-0 z-modal flex items-center justify-center bg-scrim p-6" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
       <div role="dialog" aria-label={typeof title === 'string' ? title : undefined} data-testid={testId} style={{ width, height }} className="pop max-w-full max-h-full flex flex-col rounded-card bg-canvas border border-line shadow-float overflow-hidden">
         <header className="h-11 shrink-0 flex items-center gap-2 pl-4 pr-1.5 border-b border-line bg-surface">
           <h2 className="flex-1 min-w-0 truncate text-body font-bold text-text">{title}</h2>

@@ -3,14 +3,18 @@ import { Radio, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
 import { useStore } from '../state/store';
 import { api } from '../state/app';
+import { Toggle } from '../components/ui';
 import { SBtn, Seg, Tag, inputCls, RangeField } from './parts';
 import { SourceView } from './SourceView';
 import { ChildWindow } from './Window';
 import { SearchBox, Showcase } from './widgets/Showcase';
 import { startStream, stopStream } from './agent';
 import { hasEngine, useDevices, useEngineNotice } from './engine';
+import { targetKeys, updateTarget } from './streamKey';
+import { goLiveCheck, planTargets, targetLabel } from './streamTargets';
+import { requestDualOutput } from './modes';
 import { desktop } from '../platform';
-import { KIND_META, activeScene, addSource, bitrateRange, findSource, isWidget, openSettings, resLabel, streamReady, studioStore, updateSource, type SourceKind, type StreamSettings } from './store';
+import { KIND_META, activeScene, addSource, bitrateRange, canNestScene, findSource, isWidget, openFilters, openSettings, resLabel, streamReady, studioStore, updateSource, type SourceKind, type StreamSettings } from './store';
 
 // ------------------------------------------------------------------ 소스 추가
 
@@ -70,6 +74,7 @@ const CAPTURE: Partial<Record<SourceKind, { label: string; options: string[] }>>
   window: { label: '캡처할 창', options: ['Chrome', 'Discord', '카카오톡', 'Spotify'] },
   webcam: { label: '카메라', options: ['HD Webcam C920', 'OBS 가상 카메라', '내장 카메라'] },
   image: { label: '이미지 파일', options: ['대기화면.png', '배경.jpg', '로고.png'] },
+  media: { label: '동영상·음악 파일', options: ['대기 영상.mp4', '오프닝.mp4', '배경 음악.mp3'] },
 };
 
 export function SourceEditor({ id }: { id: string }) {
@@ -84,7 +89,25 @@ export function SourceEditor({ id }: { id: string }) {
   const cap = CAPTURE[src.kind];
   const capValue = String(o.target ?? KIND_META[src.kind].desc);
   return (
-    <ChildWindow testId="source-editor" title={`${src.name} 속성`} onClose={close} width={760} height={600} footer={<><span className="flex-1 text-caption text-text-tertiary">바꾼 값은 바로 적용돼요.</span><SBtn variant="primary" onClick={close}>닫기</SBtn></>}>
+    <ChildWindow testId="source-editor" title={`${src.name} 속성`} onClose={close} width={760} height={600} footer={
+        <>
+          <span className="flex-1 text-caption text-text-tertiary">바꾼 값은 바로 적용돼요.</span>
+          {src.kind !== 'scene' && (
+            <SBtn
+              variant="secondary"
+              onClick={() => {
+                close();
+                openFilters({ target: 'source', id: src.id });
+              }}
+            >
+              필터{src.filters?.length ? ` (${src.filters.length})` : ''}…
+            </SBtn>
+          )}
+          <SBtn variant="primary" onClick={close}>
+            닫기
+          </SBtn>
+        </>
+      }>
       <div className="h-full flex flex-col">
         <div className="h-[220px] shrink-0 bg-surface-sunken flex items-center justify-center">
           <div className="relative h-[196px] aspect-video rounded-[4px] overflow-hidden bg-black" style={{ containerType: 'size' }}>
@@ -98,7 +121,7 @@ export function SourceEditor({ id }: { id: string }) {
             <span className="block text-caption text-text-secondary mb-1">소스 이름</span>
             <input aria-label="소스 이름" value={src.name} onChange={(e) => updateSource(src.id, { name: e.target.value })} className={inputCls} />
           </label>
-          {cap && src.kind === 'image' && hasEngine && (
+          {cap && (src.kind === 'image' || src.kind === 'media') && hasEngine && (
             <div>
               <span className="block text-caption text-text-secondary mb-1">{cap.label}</span>
               <div className="flex items-center gap-2">
@@ -106,7 +129,7 @@ export function SourceEditor({ id }: { id: string }) {
                 <SBtn
                   variant="secondary"
                   onClick={() =>
-                    void desktop?.engine.pickImage().then((file) => {
+                    void (src.kind === 'media' ? desktop?.engine.pickMedia() : desktop?.engine.pickImage())?.then((file) => {
                       if (file) updateSource(src.id, { options: { ...o, file, target: file.split(/[\\/]/).pop() ?? file } });
                     })
                   }
@@ -135,7 +158,7 @@ export function SourceEditor({ id }: { id: string }) {
               {real.length === 0 && <span className="block mt-1 text-micro text-text-tertiary">찾은 항목이 없어요. 장치를 연결하거나 프로그램을 켠 뒤 창을 다시 열어 주세요.</span>}
             </label>
           )}
-          {cap && !real && !(src.kind === 'image' && hasEngine) && (
+          {cap && !real && !((src.kind === 'image' || src.kind === 'media') && hasEngine) && (
             <label className="block">
               <span className="block text-caption text-text-secondary mb-1">{cap.label}</span>
               <select aria-label={cap.label} value={capValue} onChange={(e) => setOpt('target', e.target.value)} className={inputCls}>
@@ -158,6 +181,21 @@ export function SourceEditor({ id }: { id: string }) {
                 <input type="color" aria-label="글자 색" value={String(o.color ?? '#ffffff')} onChange={(e) => setOpt('color', e.target.value)} className="w-10 h-8 rounded-control border border-line bg-surface-raised p-1" />
               </label>
             </>
+          )}
+          {src.kind === 'media' && (
+            <div className="space-y-2">
+              <Check label="반복 재생" desc="끝나면 처음부터 다시 틀어요" on={o.loop !== false} onChange={(v) => setOpt('loop', v)} />
+              <Check label="보일 때마다 처음부터" desc="장면을 바꿔 다시 보이면 처음부터 틀어요" on={o.restart !== false} onChange={(v) => setOpt('restart', v)} />
+              <p className="text-micro text-text-tertiary">파일의 소리는 방송에 같이 나가요. 소리 크기는 파일 자체 크기를 따라요.</p>
+            </div>
+          )}
+          {src.kind === 'scene' && <NestedScenePicker id={src.id} value={typeof o.scene === 'string' ? o.scene : ''} name={src.name} onChange={(scene, name) => updateSource(src.id, { options: { ...o, scene }, name })} />}
+          {src.kind === 'color' && (
+            <label className="flex items-center gap-3">
+              <span className="text-caption text-text-secondary">색</span>
+              <input type="color" aria-label="색" value={typeof o.color === 'string' ? o.color : '#1f2937'} onChange={(e) => setOpt('color', e.target.value)} className="w-12 h-9 rounded-control border border-line bg-surface-raised p-1" />
+              <span className="font-num text-caption text-text-tertiary">{String(o.color ?? '')}</span>
+            </label>
           )}
           {src.kind === 'browser' && (
             <>
@@ -195,7 +233,10 @@ function GoLive({ onClose }: { onClose: () => void }) {
   const engineNotice = useEngineNotice();
   const s = useStore(studioStore, (x) => x.stream);
   const dual = useStore(studioStore, (x) => x.dualOutput);
-  const ready = streamReady(s);
+  const keys = useStore(targetKeys, (k) => k);
+  // 시작 전 검사: 막을 것(block)과 알릴 것(warnings) (streamTargets.ts goLiveCheck)
+  const check = goLiveCheck(planTargets(s.targets, keys, dual).start, { dual, bitrate: s.bitrate, encoder: s.encoder });
+  const ready = streamReady(s) && !check.block;
   const [lo, hi] = bitrateRange(s);
   const set = (patch: Partial<StreamSettings>) => studioStore.set((x) => ({ stream: { ...x.stream, ...patch } }));
   const go = () => {
@@ -209,7 +250,7 @@ function GoLive({ onClose }: { onClose: () => void }) {
       title="라이브 하기"
       onClose={onClose}
       width={640}
-      height={600}
+      height={680}
       footer={
         <>
           <span className="flex-1" />
@@ -247,7 +288,7 @@ function GoLive({ onClose }: { onClose: () => void }) {
             <dd className="text-text">{s.platform === 'youtube' ? '유튜브' : '직접 입력 (RTMP)'}</dd>
             <dd />
             <dt className="text-text-secondary">스트림 키</dt>
-            <dd>{ready ? <Tag tone="success">입력됨</Tag> : <Tag tone="danger">없음</Tag>}</dd>
+            <dd>{ready ? <Tag tone="success">{s.key.trim() ? '입력됨' : '저장된 키'}</Tag> : <Tag tone="danger">없음</Tag>}</dd>
             <dd>
               <SBtn size="sm" onClick={() => openSettings('stream')}>
                 {ready ? '바꾸기' : '입력하기'}
@@ -262,18 +303,72 @@ function GoLive({ onClose }: { onClose: () => void }) {
                 바꾸기
               </SBtn>
             </dd>
-            {dual && (
-              <>
-                <dt className="text-text-secondary">세로 화면</dt>
-                <dd className="text-text font-num">{s.verticalResolution.replace('x', '×')} 같이 송출</dd>
-                <dd />
-              </>
-            )}
           </dl>
         </section>
-        {!ready && <p className="text-caption text-danger">방송 플랫폼의 스트림 키를 넣어야 방송을 시작할 수 있어요.</p>}
+        <GoLiveTargets dual={dual} />
+        {check.warnings.map((w) => (
+          <div key={w} data-testid="golive-warning" className="flex items-start gap-2 rounded-control border border-warning-line bg-warning-tint px-3 py-2 text-caption text-text-secondary">
+            <TriangleAlert size={15} className="shrink-0 mt-0.5 text-warning" />
+            <span className="flex-1">{w}</span>
+          </div>
+        ))}
+        {check.block && (
+          <div data-testid="golive-block" className="flex items-start gap-2 rounded-control border border-danger-line bg-danger-tint px-3 py-2 text-caption text-danger-text">
+            <TriangleAlert size={15} className="shrink-0 mt-0.5" />
+            <div className="flex-1">
+              <p>{check.block}</p>
+              {dual && (
+                <div className="mt-2 flex gap-2">
+                  <SBtn size="sm" onClick={() => openSettings('stream')}>
+                    함께 송출 설정
+                  </SBtn>
+                  <SBtn size="sm" onClick={() => requestDualOutput(false)}>
+                    가로/세로 모드 끄기
+                  </SBtn>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+        {!streamReady(s) && <p className="text-caption text-danger">방송 플랫폼의 스트림 키를 넣어야 방송을 시작할 수 있어요.</p>}
       </div>
     </ChildWindow>
+  );
+}
+
+/** 라이브 하기 창의 함께 송출 목록: 이번 방송에 같이 보낼 곳을 켜고 끈다 */
+function GoLiveTargets({ dual }: { dual: boolean }) {
+  const targets = useStore(studioStore, (x) => x.stream.targets);
+  const keys = useStore(targetKeys, (k) => k);
+  const vres = useStore(studioStore, (x) => x.stream.verticalResolution);
+  const { skipped } = planTargets(targets, keys, dual);
+  return (
+    <section className="space-y-2">
+      <div className="flex items-center gap-2">
+        <h3 className="flex-1 text-body font-bold text-text">함께 송출</h3>
+        <SBtn size="sm" onClick={() => openSettings('stream')}>
+          {targets.length ? '설정' : '추가하기'}
+        </SBtn>
+      </div>
+      {targets.length === 0 ? (
+        <p className="text-caption text-text-tertiary">다른 플랫폼이나 세로 화면(쇼츠)도 같이 보내려면 설정 › 송출 › 함께 송출에 추가하세요.</p>
+      ) : (
+        <ul className="space-y-1.5">
+          {targets.map((t, i) => {
+            const name = targetLabel(t, i);
+            const why = skipped.find((x) => x.name === name)?.reason;
+            return (
+              <li key={t.id} className="flex items-center gap-3 text-body">
+                <Toggle size="sm" label={`${name} 함께 송출`} on={t.enabled} onChange={(enabled) => updateTarget(t.id, { enabled })} />
+                <span className="flex-1 min-w-0 truncate text-text">{name}</span>
+                <Tag tone="muted">{t.canvas === 'vertical' ? `세로 ${vres.replace('x', '×')}` : '가로'}</Tag>
+                {t.enabled && (why ? <span className="text-caption text-danger-text">{why}</span> : <Tag tone="success">보낼 준비됨</Tag>)}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
   );
 }
 
@@ -332,5 +427,51 @@ export function ConfirmCloseWindow({ onClose, onQuit }: { onClose: () => void; o
     >
       <div className="p-5 text-body text-text">프로그램을 닫으면 방송이 끝나요. 방송을 끝내고 닫을까요?</div>
     </ChildWindow>
+  );
+}
+
+function Check({ label, desc, on, onChange }: { label: string; desc?: string; on: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <div className="flex items-center gap-3">
+      <span className="flex-1">
+        <span className="block text-body text-text">{label}</span>
+        {desc && <span className="block text-micro text-text-tertiary">{desc}</span>}
+      </span>
+      <Toggle on={on} onChange={onChange} label={label} />
+    </div>
+  );
+}
+
+/** 장면 소스: 넣을 장면 고르기 (자기 장면·서로 넣는 장면은 고를 수 없음) */
+function NestedScenePicker({ id, value, name, onChange }: { id: string; value: string; name: string; onChange: (scene: string, name: string) => void }) {
+  const scenes = useStore(studioStore, (s) => s.scenes);
+  const host = scenes.find((sc) => sc.sources.some((x) => x.id === id))?.id ?? '';
+  const prev = scenes.find((x) => x.id === value)?.name;
+  return (
+    <label className="block">
+      <span className="block text-caption text-text-secondary mb-1">넣을 장면</span>
+      <select
+        aria-label="넣을 장면"
+        value={value}
+        onChange={(e) => {
+          const next = scenes.find((x) => x.id === e.target.value);
+          // 이름을 따로 바꾸지 않았으면 장면 이름을 따라간다
+          onChange(e.target.value, next && (!prev || name === prev || name === '장면') ? next.name : name);
+        }}
+        className={inputCls}
+      >
+        {!value && <option value="">장면을 골라 주세요</option>}
+        {scenes.map((sc) => {
+          const ok = canNestScene(scenes, host, sc.id);
+          return (
+            <option key={sc.id} value={sc.id} disabled={!ok && sc.id !== value}>
+              {sc.name}
+              {sc.id === host ? ' (지금 장면)' : !ok ? ' (이 장면을 이미 넣고 있음)' : ''}
+            </option>
+          );
+        })}
+      </select>
+      <span className="block mt-1 text-micro text-text-tertiary">넣은 장면을 고치면 이 장면에도 바로 반영돼요. 장면끼리 서로 넣을 수는 없어요.</span>
+    </label>
   );
 }

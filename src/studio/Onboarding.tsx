@@ -75,7 +75,7 @@ export function Onboarding() {
             <Plus size={16} /> 빈 장면으로 시작
           </button>
         </div>
-        <Step n={3} done={keyReady} icon={<KeyRound size={16} />} title="스트림 키 넣기" desc={keyReady ? '스트림 키를 넣었어요. 프로그램을 닫으면 지워지니 다음에 다시 넣어 주세요.' : '방송 플랫폼(유튜브 등)에서 복사한 스트림 키를 넣어요. 이 PC에 저장하지 않아요.'}>
+        <Step n={3} done={keyReady} icon={<KeyRound size={16} />} title="스트림 키 넣기" desc={keyReady ? '스트림 키를 넣었어요. 기억하기를 켜 두면 다음에 다시 넣지 않아도 돼요.' : '방송 플랫폼(유튜브 등)에서 복사한 스트림 키를 넣어요. 이 PC에만 암호화해 기억할 수 있어요.'}>
           {!keyReady && <SBtn onClick={() => openSettings('stream')}>스트림 키 넣기</SBtn>}
         </Step>
         {!hasEngine && <p className="pl-12 text-micro text-text-tertiary">웹 화면에서는 [라이브 하기]를 흉내만 내요. 실제 송출은 설치형 프로그램에서 돼요.</p>}

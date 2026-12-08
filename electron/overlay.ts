@@ -34,8 +34,11 @@ export class OverlayServer {
       const server = http.createServer((req, res) => this.serve(req, res));
       this.wss = new WebSocketServer({ server, path: '/overlay-ws', verifyClient: ({ req }: { req: http.IncomingMessage }) => this.hostOk(req) });
       this.wss.on('connection', (ws: WebSocket) => {
+        // 위젯 화면 쪽 소켓 오류가 메인 프로세스 오류로 번지지 않게
+        ws.on('error', () => ws.terminate());
         if (this.last) ws.send(this.last);
       });
+      this.wss.on('error', () => undefined);
       server.on('error', reject);
       server.listen(0, '127.0.0.1', () => {
         const addr = server.address();
@@ -68,8 +71,14 @@ export class OverlayServer {
       res.writeHead(403).end();
       return;
     }
-    const url = new URL(req.url ?? '/', 'http://127.0.0.1');
-    const rel = decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname);
+    let rel: string;
+    try {
+      const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+      rel = decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname);
+    } catch {
+      res.writeHead(400).end();
+      return;
+    }
     const file = path.normalize(path.join(this.distDir, rel));
     if (!file.startsWith(path.normalize(this.distDir + path.sep))) {
       res.writeHead(403).end();

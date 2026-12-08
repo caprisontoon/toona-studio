@@ -1,3 +1,4 @@
+import type { Lang } from './i18n/lang';
 // 리모컨 도메인 타입. 기획서 「리모컨 개편_상세기획 v0.21」 기준.
 
 /** 캔버스에 놓이는 위젯. 후원 리스트를 제외한 10개는 Dock 정렬 순서(기획서 p10)를 따른다. */
@@ -341,7 +342,8 @@ export interface Shortcut {
 export interface Settings {
   theme: 'light' | 'dark';
   textScale: 100 | 125 | 150;
-  language: 'ko' | 'en';
+  /** 화면 언어 (src/i18n) */
+  language: Lang;
   showBlockButton: boolean;
   keepVideoOnBlock: boolean;
   shortcuts: Shortcut[];
