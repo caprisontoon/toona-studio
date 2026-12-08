@@ -487,6 +487,8 @@
 "높이": "Height",
 "높일수록 비슷한 색까지 더 많이 지워요": "Higher values remove more similar colors",
 "놓을 곳의 화살표나 화면 가장자리 표시에 놓아 주세요": "Drop it on an arrow or a screen-edge marker",
+"놓을 자리가 없어요. 다른 기능 창을 닫거나 프로그램 창을 키워 주세요": "There's no room to drop it. Close another dock or make the program window bigger",
+"놓을 자리가 없어요. 다른 기능 창을 닫거나 프로그램 창을 키워 주세요 (ESC: 취소)": "There's no room to drop it. Close another dock or make the program window bigger (ESC: cancel)",
 "놓친": "missed",
 "누르는 비율": "Ratio",
 "느리게": "Slow",

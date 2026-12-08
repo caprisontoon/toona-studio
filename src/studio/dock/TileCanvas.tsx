@@ -1,20 +1,22 @@
 // 편집기 기능 창 배치 화면 (리모컨 src/shell/Canvas.tsx와 같은 방식, OBS의 '독'처럼).
 // - 기능 창 머리줄을 끌면 창마다 가운데에 5방향 표시(위·아래·왼쪽·오른쪽 = 반 나눠 놓기, 가운데 = 자리 바꾸기)와
 //   화면 가장자리 4곳 표시가 나온다. 놓은 곳에 들어가고, 원래 자리는 이웃 창이 메운다.
+//   들어갈 수 없는 곳(최소 크기를 못 지킴)의 표시는 끌기 시작할 때 미리 계산해 숨긴다 (dock/drop.ts).
 // - 창 사이 경계를 끌면 크기 조절 (맞닿은 창부터 줄고, 되돌리면 원래대로: dock/splitTree.ts organicResize).
 // - [기능 창] 메뉴에서 켜면 가운데에 떠 있고, 머리줄을 끌어 놓을 곳에 놓는다 (ESC = 취소). 닫기는 머리줄 [X].
 // - 잠그면(기능 창 잠그기) 옮기기·크기 조절·닫기를 막는다.
 // - 방송 엔진 미리보기는 웹 화면 위에 그려지는 창이라, 끄는 동안 표시들은 data-floating으로 미리보기를 잠깐 숨긴다 (Display.tsx overlapsFloating).
 import { ArrowLeftRight, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, PanelBottom, PanelLeft, PanelRight, PanelTop } from 'lucide-react';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../state/app';
 import { useStore } from '../../state/store';
 import { TileContext } from '../editor/Panels';
 import { studioStore } from '../store';
-import { insertAtEdge, moveToEdge, previewRect, removeTile, resizableEdges, swapTiles, type MinSize } from './grid';
+import { dropOptions, planDrop, type DropSource } from './drop';
+import { removeTile, resizableEdges, type MinSize } from './grid';
 import { PANELS } from './panels';
 import { PANEL_IDS, isFixedPanel, type PanelId } from './presets';
-import { dockInto, organicResize } from './splitTree';
+import { organicResize } from './splitTree';
 import type { CanvasEdge, DockDirection, DropTarget, Rect, Tiles } from './types';
 
 const GAP = 10;
@@ -23,7 +25,7 @@ const FLOAT_H = 280;
 /** 경계를 끌 때 같은 묶음 크기의 10%까지 줄어든다 (리모컨과 같음) */
 const MIN_RATIO = 0.1;
 
-type Source = 'tile' | 'placing';
+type Source = DropSource;
 interface Drag {
   id: PanelId;
   source: Source;
@@ -83,12 +85,8 @@ export function TileCanvas() {
   /** 놓기. 최소 크기를 못 지키면 놓지 않는다 */
   const place = useCallback(
     (id: PanelId, d: DropTarget, source: Source): boolean => {
-      const current = studioStore.get().panels;
-      let next: Tiles | null = null;
-      if (d.kind === 'edge') next = source === 'tile' ? moveToEdge(current, id, d.edge, min) : insertAtEdge(current, id, d.edge, min);
-      else if (d.dir === 'center') next = source === 'tile' ? swapTiles(current, id, d.target) : null;
-      else if (source === 'tile') next = d.target === id ? null : dockInto(removeTile(current, id), d.target, id, d.dir, min, MIN_RATIO);
-      else next = dockInto(current, d.target, id, d.dir, min, MIN_RATIO);
+      const next = planDrop(studioStore.get().panels, id, d, source, min, MIN_RATIO);
+      // 들어갈 수 없는 곳은 화살표를 숨기므로 보통은 오지 않는다 (끄는 사이 창 크기가 바뀐 경우 대비)
       if (!next) {
         api.toast('자리가 좁아 여기에 놓을 수 없어요. 다른 곳에 놓아 주세요.', 'error');
         return false;
@@ -135,7 +133,6 @@ export function TileCanvas() {
       if (!active) return;
       const d = readDrop(ev.clientX, ev.clientY);
       if (!d) return;
-      if (source === 'placing' && d.kind === 'dock' && d.dir === 'center') return;
       if (place(id, d, source) && source === 'placing') studioStore.set({ placingPanel: null });
     };
     target.addEventListener('pointermove', move);
@@ -180,7 +177,14 @@ export function TileCanvas() {
 
   const showIndicators = !!drag || !!placing;
   const indicatorSource: Source | null = drag?.source ?? (placing ? 'placing' : null);
-  const preview = drop ? previewRect(tiles, drop) : null;
+  const movingId: PanelId | null = drag?.id ?? placing ?? null;
+  // 놓을 수 있는 곳만 화살표를 보여 준다 (끄는 동안 배치는 그대로라 한 번만 계산)
+  const options = useMemo(
+    () => (showIndicators && movingId && indicatorSource ? dropOptions(tiles, movingId, indicatorSource, min, MIN_RATIO) : null),
+    [showIndicators, movingId, indicatorSource, tiles, min],
+  );
+  // 미리보기 = 실제로 놓였을 때 그 창의 자리 (이웃을 밀어 자리를 만드는 경우도 그대로 보인다)
+  const preview = drop && movingId && indicatorSource ? (planDrop(tiles, movingId, drop, indicatorSource, min, MIN_RATIO)?.[movingId] ?? null) : null;
   const px = (r: Rect) => ({
     left: r.x * size.w + GAP / 2,
     top: r.y * size.h + GAP / 2,
@@ -209,14 +213,14 @@ export function TileCanvas() {
                   {edges.right && <div role="separator" aria-label={`${meta.title} 오른쪽 크기 조절`} className="absolute -right-[7px] inset-y-2 w-[9px] cursor-ew-resize z-10" onPointerDown={(e) => startResize(e, id, 'right')} />}
                 </>
               )}
-              {showIndicators && !isDragged && <DockIndicator target={id} active={drop?.kind === 'dock' && drop.target === id ? drop.dir : null} centerDisabled={indicatorSource !== 'tile'} />}
+              {showIndicators && !isDragged && !!options?.dock[id]?.length && <DockIndicator target={id} active={drop?.kind === 'dock' && drop.target === id ? drop.dir : null} allowed={options.dock[id]!} />}
             </div>
           );
         })}
 
         {preview && <div data-floating className="absolute pointer-events-none rounded-control bg-brand/20 border-2 border-brand z-30 transition-all duration-150" style={px(preview)} />}
 
-        {showIndicators && <EdgeIndicators active={drop?.kind === 'edge' ? drop.edge : null} />}
+        {showIndicators && options && <EdgeIndicators active={drop?.kind === 'edge' ? drop.edge : null} allowed={options.edge} />}
 
         {/* 추가 중인 기능 창: 가운데에 떠 있다. 끄는 동안에도 머리줄이 포인터를 잡고 있어야 해서 숨기기만 한다 */}
         {placing && PANELS[placing] && (
@@ -235,13 +239,13 @@ export function TileCanvas() {
         {drag && (
           <div data-floating className="absolute z-50 pointer-events-none rounded-card bg-surface/90 border-2 border-brand shadow-float flex flex-col" style={{ left: drag.x - Math.min(drag.ox, drag.w - 20), top: drag.y - Math.min(drag.oy, 30), width: drag.w, height: drag.h }}>
             <div className="h-9 px-3 flex items-center text-[0.9375rem] font-bold text-text">{PANELS[drag.id].title}</div>
-            <div className="flex-1 flex items-center justify-center px-3 text-center text-caption text-text-tertiary">놓을 곳의 화살표나 화면 가장자리 표시에 놓아 주세요</div>
+            <div className="flex-1 flex items-center justify-center px-3 text-center text-caption text-text-tertiary">{options && !options.any ? '놓을 자리가 없어요. 다른 기능 창을 닫거나 프로그램 창을 키워 주세요' : '놓을 곳의 화살표나 화면 가장자리 표시에 놓아 주세요'}</div>
           </div>
         )}
       </div>
       {placing && !drag && (
         <div data-floating className="fixed top-24 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-control bg-brand text-white text-caption font-semibold shadow-float pointer-events-none whitespace-nowrap">
-          기능 창 머리줄을 끌어 놓을 곳의 화살표에 놓아 주세요 (ESC: 취소)
+          {options && !options.any ? '놓을 자리가 없어요. 다른 기능 창을 닫거나 프로그램 창을 키워 주세요 (ESC: 취소)' : '기능 창 머리줄을 끌어 놓을 곳의 화살표에 놓아 주세요 (ESC: 취소)'}
         </div>
       )}
     </div>
@@ -255,32 +259,34 @@ const DIRS: { dir: Exclude<DockDirection, 'center'>; Icon: typeof ChevronUp; cls
   { dir: 'right', Icon: ChevronRight, cls: 'top-1/2 -translate-y-1/2 right-0', label: '오른쪽에 놓기' },
 ];
 
-/** 창 가운데 5방향 표시. 추가할 때는 가운데(자리 바꾸기)를 쓸 수 없다 */
-function DockIndicator({ target, active, centerDisabled }: { target: PanelId; active: DockDirection | null; centerDisabled: boolean }) {
+/** 창 가운데 5방향 표시. 들어갈 수 없는 방향은 그리지 않는다 (추가할 때는 가운데 = 자리 바꾸기도 없음) */
+function DockIndicator({ target, active, allowed }: { target: PanelId; active: DockDirection | null; allowed: DockDirection[] }) {
   const btn = (on: boolean) => `absolute w-10 h-10 rounded-control border flex items-center justify-center shadow-float transition-all ${on ? 'bg-brand border-brand text-white scale-110' : 'bg-surface-raised border-line-strong text-text-secondary'}`;
   return (
     <div data-floating className="absolute inset-0 flex items-center justify-center z-20 pointer-events-none">
       <div className="relative w-[136px] h-[136px] pointer-events-auto">
-        {DIRS.map(({ dir, Icon, cls, label }) => (
+        {DIRS.filter((d) => allowed.includes(d.dir)).map(({ dir, Icon, cls, label }) => (
           <div key={dir} data-drop={JSON.stringify({ kind: 'dock', target, dir })} data-testid={`drop-${target}-${dir}`} aria-label={`${PANELS[target].title} ${label}`} className={`${btn(active === dir)} ${cls}`}>
             <Icon size={20} className="pointer-events-none" />
           </div>
         ))}
-        <div
-          data-drop={centerDisabled ? undefined : JSON.stringify({ kind: 'dock', target, dir: 'center' })}
-          data-testid={`drop-${target}-center`}
-          aria-label={`${PANELS[target].title}와 자리 바꾸기`}
-          className={`${btn(active === 'center')} left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 ${centerDisabled ? 'opacity-30' : ''}`}
-        >
-          <ArrowLeftRight size={18} className="pointer-events-none" />
-        </div>
+        {allowed.includes('center') && (
+          <div
+            data-drop={JSON.stringify({ kind: 'dock', target, dir: 'center' })}
+            data-testid={`drop-${target}-center`}
+            aria-label={`${PANELS[target].title}와 자리 바꾸기`}
+            className={`${btn(active === 'center')} left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2`}
+          >
+            <ArrowLeftRight size={18} className="pointer-events-none" />
+          </div>
+        )}
       </div>
     </div>
   );
 }
 
-/** 화면 가장자리 4곳 표시: 놓으면 그 가장자리에 긴 띠로 들어간다 */
-function EdgeIndicators({ active }: { active: CanvasEdge | null }) {
+/** 화면 가장자리 4곳 표시: 놓으면 그 가장자리에 긴 띠로 들어간다. 들어갈 수 없는 가장자리는 그리지 않는다 */
+function EdgeIndicators({ active, allowed }: { active: CanvasEdge | null; allowed: CanvasEdge[] }) {
   const items: { edge: CanvasEdge; Icon: typeof PanelTop; cls: string; label: string }[] = [
     { edge: 'top', Icon: PanelTop, cls: 'top-1 left-1/2 -translate-x-1/2', label: '맨 위' },
     { edge: 'bottom', Icon: PanelBottom, cls: 'bottom-1 left-1/2 -translate-x-1/2', label: '맨 아래' },
@@ -289,7 +295,7 @@ function EdgeIndicators({ active }: { active: CanvasEdge | null }) {
   ];
   return (
     <>
-      {items.map(({ edge, Icon, cls, label }) => (
+      {items.filter((it) => allowed.includes(it.edge)).map(({ edge, Icon, cls, label }) => (
         <div
           key={edge}
           data-floating
