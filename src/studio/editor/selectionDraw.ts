@@ -49,6 +49,19 @@ const rect = (w: number, h: number, color: string, sw: number, dash = false) =>
 const rotKnob = (h: number) =>
   `<line x1="0" y1="${n(-h / 2)}" x2="0" y2="${n(-h / 2 - ROT_KNOB)}" stroke="${SEL_COLOR}" stroke-width="2"/><circle cx="0" cy="${n(-h / 2 - ROT_KNOB)}" r="4.5" fill="${SEL_COLOR}"/>`;
 
+export const HATCH_COLOR = 'rgba(150,150,150,0.8)';
+
+/** 선택한 소스 중 화면(0,0~width,height) 밖 부분의 빗금. id는 칸 크기로 구분한다 (가로·세로 화면이 한 문서에 같이 있어도 안 섞이게) */
+function overflowHatch(s: DrawBox, width: number, height: number) {
+  const id = `toona-ov-${Math.round(width)}x${Math.round(height)}`;
+  const big = Math.max(width, height) * 4;
+  return (
+    `<defs><pattern id="${id}-p" patternUnits="userSpaceOnUse" width="14" height="14" patternTransform="rotate(45)"><rect width="7" height="14" fill="${HATCH_COLOR}"/></pattern>` +
+    `<mask id="${id}-m" maskUnits="userSpaceOnUse" x="${n(-big)}" y="${n(-big)}" width="${n(big * 2 + width)}" height="${n(big * 2 + height)}"><rect x="${n(-big)}" y="${n(-big)}" width="${n(big * 2 + width)}" height="${n(big * 2 + height)}" fill="#fff"/><rect x="0" y="0" width="${n(width)}" height="${n(height)}" fill="#000"/></mask></defs>` +
+    `<g mask="url(#${id}-m)">${boxG(s, width, height, (w, h) => `<rect x="${n(-w / 2)}" y="${n(-h / 2)}" width="${n(w)}" height="${n(h)}" fill="rgba(0,0,0,0.55)"/><rect x="${n(-w / 2)}" y="${n(-h / 2)}" width="${n(w)}" height="${n(h)}" fill="url(#${id}-p)"/>`)}</g>`
+  );
+}
+
 /** SVG 조각 (바깥 <svg>는 쓰는 쪽이 감싼다). width·height = 칸 크기(CSS 픽셀) */
 export function selectionSvg(d: SelectionDrawing, width: number, height: number): string {
   if (!(width > 0 && height > 0)) return '';
@@ -59,6 +72,8 @@ export function selectionSvg(d: SelectionDrawing, width: number, height: number)
     out += boxG(d.group, width, height, (w, h) => rect(w, h, SEL_COLOR, 2, true) + `<rect x="${n(w / 2 - 4)}" y="${n(h / 2 - 4)}" width="8" height="8" fill="${SEL_COLOR}"/>`);
   if (d.sel) {
     const s = d.sel;
+    // 화면 밖으로 나간 부분은 빗금 (OBS와 같음). 화면 안은 가리고(mask) 선택 상자 넓이만큼 칠한다
+    if (s.x < 0 || s.y < 0 || s.x + s.w > 1 || s.y + s.h > 1 || s.rot) out += overflowHatch(s, width, height);
     // 거리 선: 캔버스 픽셀로 계산해 칸 크기로 줄인다
     const kx = width / d.canvasW;
     const ky = height / d.canvasH;

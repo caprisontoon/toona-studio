@@ -140,3 +140,16 @@ describe('selectionDraw', () => {
     expect(hasDrawing({ canvasW: 1, canvasH: 1, hints: [] })).toBe(false);
   });
 });
+
+describe('화면 밖 빗금 (OBS와 같음)', () => {
+  it('선택한 소스가 화면 밖으로 나가면 빗금을 그리고, 안에 있으면 안 그린다', () => {
+    const out = selectionSvg({ canvasW: 1920, canvasH: 1080, sel: { x: 0.7, y: 0.2, w: 0.5, h: 0.5 } }, 960, 540);
+    expect(out).toContain('toona-ov-960x540-p');
+    expect(out).toContain('mask="url(#toona-ov-960x540-m)"');
+    const inside = selectionSvg({ canvasW: 1920, canvasH: 1080, sel: { x: 0.2, y: 0.2, w: 0.5, h: 0.5 } }, 960, 540);
+    expect(inside).not.toContain('toona-ov');
+  });
+  it('마우스만 올린 소스는 밖으로 나가도 빗금이 없다', () => {
+    expect(selectionSvg({ canvasW: 1920, canvasH: 1080, hover: { x: 0.8, y: 0, w: 0.5, h: 0.5 } }, 960, 540)).not.toContain('toona-ov');
+  });
+});

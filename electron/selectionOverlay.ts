@@ -110,7 +110,8 @@ export class SelectionOverlays {
       o.win.setBounds(bounds);
       o.bounds = key;
     }
-    const inner = `<g transform="translate(${PAD} ${PAD})">${selectionSvg(p.draw, p.region.width, p.region.height)}</g>`;
+    // 엔진 화면(칸) 안만 그린다: 칸 밖(회색 칸)은 웹 화면이 그대로 보이고 거기서 같은 그림을 그린다 (겹쳐 그리면 빗금이 진해짐)
+    const inner = `<svg x="${PAD}" y="${PAD}" width="${p.region.width}" height="${p.region.height}" overflow="hidden">${selectionSvg(p.draw, p.region.width, p.region.height)}</svg>`;
     void o.win.webContents.executeJavaScript(`window.draw(${bounds.width},${bounds.height},${JSON.stringify(inner)})`).catch(() => undefined);
     if (!o.win.isVisible()) o.win.showInactive();
   }

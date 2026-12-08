@@ -293,9 +293,11 @@ function Canvas({ scene, orientation, editable, chip, noEngine }: { scene: Scene
       data-testid={`display-${orientation}${editable ? '' : '-program'}`}
       onPointerDown={() => editable && studioStore.set({ selectedSourceId: null, selectedGroupId: null })}
       onDoubleClick={() => sel && editable && studioStore.set(isWidget(sel.kind) ? { widgetEditor: sel.kind } : { sourceEditor: sel.id })}
-      className="absolute inset-0 bg-black overflow-hidden select-none"
+      className="absolute inset-0 bg-black select-none"
       style={{ containerType: 'size' }}
     >
+      {/* 소스 그림은 화면 안만 보인다. 선택 상자·손잡이·빗금은 화면 밖 회색 칸까지 나온다 (OBS와 같음: 밖으로 나간 소스도 잡을 수 있다) */}
+      <div className="absolute inset-0 overflow-hidden">
       {[...scene.sources].reverse().map((src) => {
         if (!shows(src, orientation)) return null;
         const r = rectOf(src, orientation);
@@ -314,6 +316,7 @@ function Canvas({ scene, orientation, editable, chip, noEngine }: { scene: Scene
           </div>
         );
       })}
+      </div>
 
       {/* 선택 표시 그림 (마우스는 통과) */}
       {svg && <svg aria-hidden className="absolute inset-0 pointer-events-none overflow-visible" width={size!.w} height={size!.h} dangerouslySetInnerHTML={{ __html: svg }} />}
