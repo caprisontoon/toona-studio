@@ -37,7 +37,7 @@ export function DisplayArea() {
   if (studio) {
     return (
       <div className="h-full flex items-stretch gap-3 p-3">
-        <Labeled label="미리보기" sub={scene.name}>
+        <Labeled label="미리보기" sub={scene.name} onPointerDown={deselectOutside}>
           <Canvases scene={scene} editable dual={false} />
         </Labeled>
         <StudioControls />
@@ -48,10 +48,17 @@ export function DisplayArea() {
     );
   }
   return (
-    <div className="h-full p-3">
+    <div className="h-full p-3" data-testid="display-area" onPointerDown={deselectOutside}>
       <Canvases scene={scene} editable dual={dual} />
     </div>
   );
+}
+
+/** 화면 밖 회색 칸을 누르면 선택 해제 (OBS와 같음). 화면 안·손잡이는 각자 처리하고 여기까지 올라오지 않는다 */
+function deselectOutside(e: React.PointerEvent) {
+  if (e.button !== 0) return;
+  const s = studioStore.get();
+  if (s.selectedSourceId || s.selectedGroupId) studioStore.set({ selectedSourceId: null, selectedGroupId: null });
 }
 
 /** 프로그램(방송) 화면: T바를 끄는 중이면 미리보기 장면을 그만큼 겹쳐 보이고, 검정 화면으로 페이드면 검게 */
@@ -72,10 +79,10 @@ function ProgramView({ scene, preview }: { scene: Scene; preview: Scene }) {
   );
 }
 
-function Labeled({ label, sub, live, children }: { label: string; sub: string; live?: boolean; children: React.ReactNode }) {
+function Labeled({ label, sub, live, onPointerDown, children }: { label: string; sub: string; live?: boolean; onPointerDown?: (e: React.PointerEvent) => void; children: React.ReactNode }) {
   const isLive = useStore(studioStore, (s) => s.live.state === 'live');
   return (
-    <div className="flex-1 min-w-0 flex flex-col gap-1.5">
+    <div className="flex-1 min-w-0 flex flex-col gap-1.5" onPointerDown={onPointerDown}>
       <div className="h-5 flex items-center gap-1 text-caption">
         <span className="font-bold text-text">{label}:</span>
         <span className="text-text-secondary truncate">{sub}</span>
