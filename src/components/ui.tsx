@@ -46,6 +46,19 @@ function AlertShell({ children, onBackdrop }: { children: ReactNode; onBackdrop?
  */
 export function Confirm({ message, note, confirmLabel, cancelLabel, danger, backdropCancel = true, onConfirm, onCancel }: { message: ReactNode; note?: ReactNode; confirmLabel?: string; cancelLabel?: string; danger?: boolean; /** 바깥을 누르면 취소 (끄면 버튼으로만 닫힘) */ backdropCancel?: boolean; onConfirm: () => void; onCancel: () => void }) {
   const t = useT();
+  // Esc = 취소. 먼저 잡아서 아래 창(안쪽 창 닫기 등)의 Esc는 막는다
+  const cancelRef = useRef(onCancel);
+  cancelRef.current = onCancel;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      cancelRef.current();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, []);
   return (
     <AlertShell onBackdrop={backdropCancel ? onCancel : undefined}>
       <p className="text-[0.9375rem] font-semibold text-text whitespace-pre-line">{message}</p>

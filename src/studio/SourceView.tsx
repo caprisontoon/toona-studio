@@ -273,11 +273,11 @@ function ChatLine({ o, nick, color, text, platform, fs, raw }: { o: WidgetOption
     <div style={{ fontSize: cq(fs) }} className={`shrink-0 text-white leading-snug [text-shadow:0_1px_2px_rgba(0,0,0,.9)] ${two ? 'flex flex-col' : 'truncate'} ${box ? 'bg-black/55 rounded-[0.8cqh] px-[3%] py-[1%]' : ''} ${style.endsWith('messenger') ? 'self-start max-w-[90%] rounded-[1.4cqh]' : ''}`}>
       <span className="inline-flex items-center gap-[0.4em]">
         {!o.hideIcons && <span style={{ background: PLATFORM_DOT[platform] ?? '#18c9ff' }} className="inline-block w-[0.6em] h-[0.6em] rounded-full shrink-0" />}
-        <b translate="no" style={{ color: nickColor }} className={bgOn ? 'bg-white px-[0.3em] rounded-[0.2em]' : ''}>
+        <b translate={raw === false ? undefined : 'no'} style={{ color: nickColor }} className={bgOn ? 'bg-white px-[0.3em] rounded-[0.2em]' : ''}>
           {nick}
         </b>
       </span>{' '}
-      {/* raw: 시청자가 쓴 채팅이라 번역하지 않는다 */}
+      {/* raw: 시청자가 쓴 채팅이라 번역하지 않는다 (false = 예시 글이라 번역, 닉네임은 예시일 때만 번역) */}
       <span translate={raw ? 'no' : undefined} className={two ? 'truncate' : ''}>
         {text}
       </span>
