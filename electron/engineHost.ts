@@ -33,7 +33,7 @@ for (const [name, level] of [['warn', 'warn'], ['error', 'error'], ['info', 'inf
 }
 
 /** 메인 프로세스가 부를 수 있는 것만 */
-const METHODS = new Set(['start', 'sync', 'setVideo', 'startStream', 'stopStream', 'startRecording', 'stopRecording', 'startReplay', 'stopReplay', 'saveReplay', 'startVirtualCam', 'stopVirtualCam', 'listDevices', 'showDisplay', 'hideDisplay', 'screenshot', 'filterReport', 'itemReport', 'audioReport', 'transitionReport', 'studioReport', 'optimize', 'shutdown', 'getStatus']);
+const METHODS = new Set(['start', 'sync', 'setVideo', 'startStream', 'stopStream', 'startRecording', 'stopRecording', 'startReplay', 'stopReplay', 'saveReplay', 'startVirtualCam', 'stopVirtualCam', 'listDevices', 'showDisplay', 'hideDisplay', 'screenshot', 'filterReport', 'itemReport', 'audioReport', 'transitionReport', 'studioReport', 'optimize', 'shutdown', 'teardown', 'getStatus']);
 
 let pendingSync: unknown = null;
 function flushSync() {
@@ -67,8 +67,8 @@ port.on('message', async (e: { data: Msg }) => {
     const args = [...m.args];
     // 창 핸들은 메시지로 오면서 Uint8Array가 된다 → OSN이 받는 Buffer로
     if (m.method === 'showDisplay' && args[0] instanceof Uint8Array) args[0] = Buffer.from(args[0]);
-    const fn = (engine as unknown as Record<string, (...a: unknown[]) => unknown>)[m.method];
-    const result = await fn.apply(engine, args);
+    // teardown = 연결은 두고 정리만 (메인이 이 프로세스를 OBS 엔진 서버까지 한꺼번에 끝낸다)
+    const result = m.method === 'teardown' ? engine.shutdown(false) : await (engine as unknown as Record<string, (...a: unknown[]) => unknown>)[m.method].apply(engine, args);
     if (m.id !== undefined) post({ type: 'reply', id: m.id, result });
     if (m.method === 'shutdown') setTimeout(() => process.exit(0), 50);
   } catch (err) {

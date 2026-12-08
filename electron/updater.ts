@@ -110,10 +110,14 @@ async function install(info: UpdateDownloadedEvent, hooks: InstallHooks) {
   // 윈도우: 설치 폴더 밖의 도우미가 설치를 끝까지 지켜보고 다시 켠다
   if (process.platform === 'win32' && file && fs.existsSync(file)) {
     const ps = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-    const script = relaunchScript({ pid: process.pid, installer: file, exe: process.execPath, logDir: logDir(), from, to });
-    const started = await new Promise<boolean>((resolve) => {
+    const startedFile = path.join(app.getPath('temp'), `toona-studio-update-${process.pid}.ok`);
+    fs.rmSync(startedFile, { force: true });
+    const script = relaunchScript({ pid: process.pid, installer: file, exe: process.execPath, logDir: logDir(), from, to, startedFile });
+    let helper: ReturnType<typeof spawn> | null = null;
+    const spawned = await new Promise<boolean>((resolve) => {
       try {
         const child = spawn(ps, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-EncodedCommand', encodePs(script)], { detached: true, stdio: 'ignore', windowsHide: true });
+        helper = child;
         child.once('spawn', () => resolve(true));
         child.once('error', (e) => {
           appLog('warn', '[업데이트] 설치 도우미를 띄우지 못했어요:', e);
@@ -125,6 +129,24 @@ async function install(info: UpdateDownloadedEvent, hooks: InstallHooks) {
         resolve(false);
       }
     });
+    // 띄운 것만으로는 모른다: 보안 프로그램이 숨은 PowerShell을 막으면 프로세스는 생겨도 아무것도 안 한다.
+    // 도우미가 첫 줄에서 표시 파일을 만들 때까지 8초 기다리고, 안 생기면 도우미를 끄고 기본 방식으로 설치한다.
+    let started = false;
+    if (spawned) {
+      for (let i = 0; i < 40 && !started; i++) {
+        await new Promise((r) => setTimeout(r, 200));
+        started = fs.existsSync(startedFile);
+      }
+      if (!started) {
+        appLog('warn', '[업데이트] 설치 도우미가 8초 안에 시작하지 않았어요 (보안 프로그램이 막았을 수 있어요). 기본 방식으로 설치해요');
+        try {
+          (helper as ReturnType<typeof spawn> | null)?.kill();
+        } catch {
+          /* 이미 끝남 */
+        }
+      }
+    }
+    fs.rmSync(startedFile, { force: true });
     if (started) {
       appLog('info', '[업데이트] 설치 도우미를 띄웠어요. 프로그램을 끄고 설치해요');
       hooks.quit();

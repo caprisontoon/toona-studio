@@ -19,6 +19,14 @@ describe('업데이트 설치 도우미', () => {
     expect(s).toContain('helper started (0.4.7 -> 0.4.8)');
   });
 
+  it('시작 표시 파일을 맨 먼저 만든다 (메인이 도우미가 막혔는지 안다)', () => {
+    const s = relaunchScript({ pid: 1, installer: 'C:\\i.exe', exe: 'C:\\a.exe', logDir: 'C:\\L', from: '1', to: '2', startedFile: 'C:\\T\\up.ok' });
+    const mark = s.indexOf("Set-Content -LiteralPath 'C:\\T\\up.ok' -Value 'ok'");
+    expect(mark).toBeGreaterThan(0);
+    expect(mark).toBeLessThan(s.indexOf('Wait-Process'));
+    expect(relaunchScript({ pid: 1, installer: 'C:\\i.exe', exe: 'C:\\a.exe', logDir: 'C:\\L', from: '1', to: '2' })).not.toContain('Set-Content');
+  });
+
   it('인코딩된 명령은 UTF-16LE로 되돌릴 수 있다', () => {
     const s = "L '투네이션'";
     expect(Buffer.from(encodePs(s), 'base64').toString('utf16le')).toBe(s);

@@ -15,6 +15,8 @@ import { initialData } from '../src/api/mock';
 import { DEFAULT_WIDGET_SETTINGS } from '../src/studio/store';
 import { BLACK_SCENE_ID, PROGRAM_COPY_PREFIX, type EngineEvent, type EngineSnapshot, type OverlayState } from '../src/studio/engineSpec';
 
+// 시험 끝에 창을 닫아도 바로 끝나지 않게 (남은 프로세스 확인을 마치고 app.exit로 끝낸다)
+app.on('window-all-closed', () => undefined);
 const out = path.resolve(process.env.TOONA_SMOKE_OUT ?? 'smoke-out');
 fs.mkdirSync(out, { recursive: true });
 
@@ -538,6 +540,10 @@ app.whenReady().then(async () => {
   await engine.shutdown();
   check(Date.now() - t1 < 4000, `엔진 끄기 (${Date.now() - t1}ms)`);
   overlay.stop();
+  // 엔진을 끈 뒤 미리보기가 붙어 있던 창을 닫아도 멈추지 않아야 한다 (예전엔 여기서 프로그램이 멈춰 남았다)
+  const tc = Date.now();
+  win.destroy();
+  check(Date.now() - tc < 2000, `엔진 끈 뒤 창 닫기 (${Date.now() - tc}ms)`);
   if (process.platform === 'win32') await checkLeftovers();
   log(failed ? '결과: 실패' : '결과: 모두 통과');
   app.exit(failed ? 1 : 0);

@@ -1838,10 +1838,16 @@ export class ObsEngine {
     return this.streamState !== 'off' || this.recordingState !== 'off' || this.replayState !== 'off' || this.extra.size > 0;
   }
 
-  shutdown() {
+  /**
+   * 엔진 정리. disconnect=false면 엔진 서버와의 연결은 끊지 않는다
+   * (윈도우: 메인이 엔진 프로세스를 OBS 엔진 서버까지 한꺼번에 끝낸다 → engineClient.shutdown).
+   * 돌려주는 값: 녹화·리플레이 버퍼가 돌고 있었는지 (녹화 파일 마무리를 기다려야 하는지)
+   */
+  shutdown(disconnect = true): { busy: boolean } {
     clearInterval(this.statsTimer);
     clearInterval(this.levelsTimer);
-    if (!this.osn) return;
+    if (!this.osn) return { busy: false };
+    const busy = this.recordingState !== 'off' || this.replayState !== 'off';
     // 단계마다 기록을 남겨 어디서 멈추는지 알 수 있게 한다 (OSN 호출은 동기라 멈추면 앱도 멈춘다)
     const step = (name: string, fn: () => void) => {
       console.info(`[engine] 끄기: ${name}`);
@@ -1894,8 +1900,9 @@ export class ObsEngine {
       this.video?.destroy();
     });
     step('알림 끊기', () => this.osn.NodeObs.OBS_service_removeCallback?.());
-    step('엔진 연결 끊기', () => this.safeDisconnect());
+    if (disconnect) step('엔진 연결 끊기', () => this.safeDisconnect());
     console.info('[engine] 끄기: 끝');
+    return { busy };
   }
 
   private safeDisconnect() {

@@ -173,13 +173,23 @@ function createMain() {
   main.on('maximize', () => main?.webContents.send('window:maximized', true));
   main.on('unmaximize', () => main?.webContents.send('window:maximized', false));
   main.on('close', (e) => {
+    if (engineDown) return;
     rememberMain();
     appLog('info', `창 닫기${live && !forceClose ? ' (방송 중이라 확인을 물어요)' : ''}`);
     // 방송 중이면 바로 닫지 않고 화면에 확인 모달을 띄운다
     if (live && !forceClose) {
       e.preventDefault();
       main?.webContents.send('app:confirmClose');
+      return;
     }
+    // 창을 없애기 전에 방송 엔진을 먼저 끝낸다. 엔진 미리보기는 엔진 서버(obs64.exe)의 창이 우리 창 안에 붙은 것이라,
+    // 엔진이 살아 있는 채로 우리 창을 없애면 두 프로그램이 서로를 기다리며 멈춰 작업 관리자에 남는다.
+    e.preventDefault();
+    main?.hide();
+    void shutdownEngineFirst().then(() => {
+      engineDown = true;
+      if (main && !main.isDestroyed()) main.close();
+    });
   });
   // 화면이 죽으면(메모리 부족·오류) 빈 창으로 두지 않고 다시 불러온다. 방송 엔진은 따로 돌아서 송출은 계속된다
   main.webContents.on('render-process-gone', (_e, d) => {
@@ -209,6 +219,23 @@ function createMain() {
     projectors?.closeAll();
     app.quit();
   });
+}
+
+/** 창을 없애기 전에 엔진·보조 창 정리 (한 번만, 최대 8초) */
+let engineDown = false;
+let needCleanup = false;
+let engineShutdown: Promise<void> | null = null;
+function shutdownEngineFirst() {
+  engineShutdown ??= (async () => {
+    const t0 = Date.now();
+    projectors?.closeAll();
+    overlays.closeAll();
+    const done = await Promise.race([engine.shutdown(4000).then(() => true), new Promise<boolean>((r) => setTimeout(() => r(false), 8000))]);
+    // 엔진이 제때 안 꺼졌을 때만 끈 뒤 정리 도우미를 띄운다 (숨은 PowerShell은 보안 프로그램이 의심할 수 있어 매번 쓰지 않음)
+    if (!done) needCleanup = true;
+    appLog(done ? 'info' : 'warn', done ? `방송 엔진을 껐어요 (${Date.now() - t0}ms)` : '방송 엔진이 8초 안에 꺼지지 않았어요. 프로그램이 꺼진 뒤 남은 것을 정리해요');
+  })();
+  return engineShutdown;
 }
 
 function showMain() {
@@ -409,7 +436,8 @@ ipcMain.handle('hotkeys:setGlobal', (_e, list: { accelerator: string; id: string
   }
   return failed;
 });
-app.on('will-quit', () => globalShortcut.unregisterAll());
+// 두 번째로 켠 프로그램은 준비 전에 바로 끝나므로 준비됐을 때만 (준비 전에 부르면 오류)
+app.on('will-quit', () => app.isReady() && globalShortcut.unregisterAll());
 
 // 프로젝터 (다른 모니터·창에 방송 화면이나 장면 크게 보기)
 let projectors: Projectors | null = null;
@@ -496,7 +524,7 @@ if (!app.requestSingleInstanceLock()) {
     if (!quitStarted) {
       quitStarted = true;
       appLog('info', '프로그램을 끕니다');
-      startCleanupHelper();
+      if (needCleanup) startCleanupHelper();
       // 정리가 어디서 멈춰도 프로그램은 반드시 끝낸다 (작업 관리자에 남지 않게)
       setTimeout(() => {
         appLog('warn', '끄기가 10초 넘게 걸려 강제로 끝냅니다');

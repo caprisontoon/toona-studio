@@ -18,6 +18,8 @@ export interface RelaunchPlan {
   logDir: string;
   from: string;
   to: string;
+  /** 도우미가 실제로 시작했다는 표시 파일 (보안 프로그램이 PowerShell을 막으면 안 생긴다 → 메인이 다른 방식으로 설치) */
+  startedFile?: string;
 }
 
 /** PowerShell 작은따옴표 문자열 */
@@ -29,6 +31,7 @@ export function relaunchScript(p: RelaunchPlan): string {
     "$ErrorActionPreference = 'SilentlyContinue'",
     `$logDir = ${psQuote(p.logDir)}`,
     `function L($t) { $f = Join-Path $logDir ('studio-' + (Get-Date -Format 'yyyy-MM-dd') + '.log'); Add-Content -LiteralPath $f -Value ((Get-Date -Format 'HH:mm:ss') + ' [info] [update] ' + $t) }`,
+    ...(p.startedFile ? [`Set-Content -LiteralPath ${psQuote(p.startedFile)} -Value 'ok'`] : []),
     `L ${psQuote(`helper started (${tag})`)}`,
     // 1) 프로그램이 끝날 때까지 (최대 30초)
     `Wait-Process -Id ${Math.trunc(p.pid)} -Timeout 30`,

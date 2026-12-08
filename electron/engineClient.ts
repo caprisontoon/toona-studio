@@ -258,17 +258,31 @@ export class EngineClient {
     return this.call<string | null>('screenshot', [dir, vertical], 20_000).catch(() => null);
   }
 
-  /** 엔진 끄기: 정리를 기다리다 timeoutMs가 지나면 프로세스를 끊는다 */
+  /**
+   * 엔진 끄기. 끝나면 엔진 프로세스는 물론 그 아래 OBS 엔진 서버(obs64.exe)·브라우저 소스까지 모두 끝나 있다.
+   *
+   * 윈도우: 엔진이 출력·장면을 정리(teardown)한 뒤, 메인이 엔진 프로세스를 자식까지 한꺼번에 끝낸다 (taskkill /T).
+   * 예전처럼 엔진이 연결만 끊고 나가면 OBS 엔진 서버가 혼자 남아 정리하는데, 그 사이 미리보기 창(엔진 서버의 창)이
+   * 우리 창 안에 붙어 있어 우리 창을 닫다가 두 프로그램이 서로를 기다리며 멈추고 작업 관리자에 남았다.
+   * 녹화·리플레이 버퍼가 돌고 있었으면 파일 마무리를 위해 조금 더 기다린다.
+   * 그 밖(시험용 리눅스 등): 엔진이 연결을 끊고 스스로 나간다.
+   */
   async shutdown(timeoutMs = 4000) {
     this.quitting = true;
     const child = this.child;
     if (!child) return;
-    const exited = new Promise<void>((r) => child.once('exit', () => r()));
+    const exited = new Promise<'exit'>((r) => child.once('exit', () => r('exit')));
+    const timer = (ms: number) => new Promise<'timeout'>((r) => setTimeout(() => r('timeout'), ms));
+    if (process.platform === 'win32') {
+      const r = await Promise.race([this.call<{ busy?: boolean }>('teardown', [], timeoutMs).catch(() => null), exited.then(() => null)]);
+      if (r?.busy) await timer(3000);
+      await killTree(child.pid, () => child.kill());
+      await Promise.race([exited, timer(1000)]);
+      return;
+    }
     this.send('shutdown');
-    const timer = new Promise<'timeout'>((r) => setTimeout(() => r('timeout'), timeoutMs));
-    if ((await Promise.race([exited, timer])) === 'timeout') {
+    if ((await Promise.race([exited, timer(timeoutMs)])) === 'timeout') {
       console.warn('[engine] 정리가 늦어 엔진 프로세스를 끊습니다');
-      // 엔진 프로세스만 끊으면 그 아래 OBS 엔진 서버(obs64.exe)·브라우저 소스가 남으므로 자식까지 함께 끊는다
       await killTree(child.pid, () => child.kill());
     }
   }
