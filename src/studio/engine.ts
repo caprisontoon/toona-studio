@@ -223,7 +223,8 @@ function onEvent(ev: EngineEvent) {
       } else if (ev.state === 'reconnecting') api.toast('방송 서버와 연결이 끊겨 다시 연결하는 중이에요…', 'error', 5000);
       else if (ev.state === 'stopping') studioStore.set({ live: { state: 'stopping' } });
       else {
-        studioStore.set({ live: { state: 'off' }, stats: { fps: 0, kbps: 0, cpu: 0, dropped: 0 }, notice: null });
+        // 방송이 끝나면 함께 송출 대상 상태도 비운다 (다음 방송에 지난 상태가 남지 않게)
+        studioStore.set({ live: { state: 'off' }, stats: { fps: 0, kbps: 0, cpu: 0, dropped: 0 }, notice: null, targetStatus: {} });
         if (ev.error) api.toast(ev.error, 'error', 8000);
       }
       break;

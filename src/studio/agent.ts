@@ -880,7 +880,7 @@ export function startStream() {
     studioStore.set({ live: { state: 'starting' } });
     void desktop.engine.startStream({ server: st.stream.server, key: st.stream.key.trim(), encoder: st.stream.encoder, bitrate: st.stream.bitrate, targets }).then((r) => {
       if (r.ok) return;
-      studioStore.set({ live: { state: 'off' } });
+      studioStore.set({ live: { state: 'off' }, targetStatus: {} });
       api.toast(r.error, 'error', 8000);
     });
     return true;

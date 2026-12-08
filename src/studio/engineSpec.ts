@@ -384,7 +384,14 @@ export function parseResolution(r: string): { width: number; height: number } {
 }
 
 /** OBS 출력 오류 코드 → 쉬운 문구 */
-export function outputErrorText(code: number, error: string): string {
+export function outputErrorText(code: number, error: string, kind: 'stream' | 'record' = 'stream'): string {
+  // 녹화·리플레이 버퍼: 서버 관련 코드는 해당하지 않으니 녹화용 문구로
+  if (kind === 'record') {
+    if (code === -7) return '디스크 공간이 부족해요. 녹화 폴더의 공간을 비워 주세요.';
+    if (code === -8 || code === -65) return '인코더를 시작하지 못했어요. 설정 › 출력에서 녹화 인코더를 소프트웨어(x264)로 바꿔 보세요.';
+    if (code === -1 || code === -2 || code === -3) return '녹화 파일을 만들지 못했어요. 설정 › 출력의 녹화 폴더를 확인해 주세요.';
+    return error ? `녹화 오류: ${error}` : `녹화 오류 (코드 ${code})`;
+  }
   switch (code) {
     case -1:
       return '송출 주소가 잘못됐어요. 설정 › 방송의 서버 주소를 확인해 주세요.';

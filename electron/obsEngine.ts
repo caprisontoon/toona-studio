@@ -361,14 +361,17 @@ export class ObsEngine {
     }
   }
 
+  /** 끄는 중: 장면 맞추기·화면 설정 바꾸기·새 출력 시작을 하지 않는다 (정리하는 동안 엔진을 다시 건드리지 않게) */
+  private closing = false;
+
   private ready() {
-    return this.status.state === 'ready' && !!this.osn;
+    return this.status.state === 'ready' && !!this.osn && !this.closing;
   }
 
   // ---------------------------------------------------------------- 비디오·오디오
 
   private applyVideo() {
-    if (!this.video) return;
+    if (!this.video || this.closing) return;
     const { width, height, fps } = this.videoConfig;
     this.video.video = videoInfo(CANVAS, width, height, fps);
     this.applyVertical();
@@ -499,6 +502,8 @@ export class ObsEngine {
     this.audio.delete(id);
     delete this.levels[id];
     try {
+      for (const f of a.filters.map.values()) this.dropFilter(a.input, f);
+      a.filters.map.clear();
       this.osn.Global.setOutputSource(a.channel, null);
       a.volmeter.detach();
       a.volmeter.destroy();
@@ -617,7 +622,13 @@ export class ObsEngine {
       const nesting = acceptedNesting(snap.scenes);
       // 장면 복제 복사본은 원래 장면의 입력을 쓰므로 원래 장면들을 먼저 맞춘다
       const ordered = [...snap.scenes].sort((a, b) => Number(!!a.copyOf) - Number(!!b.copyOf));
-      for (const sc of ordered) this.syncScene(this.scenes.get(sc.id)!, sc.sources, sc.copyOf ? null : snap.selectedSourceId, sc.id, nesting, sc.copyOf);
+      // 장면 하나가 실패해도 나머지 장면·방송 장면 바꾸기는 계속한다
+      for (const sc of ordered)
+        try {
+          this.syncScene(this.scenes.get(sc.id)!, sc.sources, sc.copyOf ? null : snap.selectedSourceId, sc.id, nesting, sc.copyOf);
+        } catch (e) {
+          console.warn('[engine] 장면 맞추기 실패', sc.id, e);
+        }
       this.applyTransition(snap);
       // 스튜디오 모드 T바
       let tbarDone = false;
@@ -674,88 +685,94 @@ export class ObsEngine {
     const seen = new Set<string>();
     // 아래(마지막)부터 추가해야 OBS 순서가 맞는다
     for (const src of [...sources].reverse()) {
-      const plan = planInput(src, this.overlayBase);
-      // 장면 안에 장면: 없는 장면·돌고 도는 넣기는 건너뛴다 (있던 항목은 아래에서 정리)
-      const nested = plan.type.startsWith('scene:') ? plan.type.slice(6) : null;
-      if (nested !== null && (!this.scenes.has(nested) || !nesting.has(`${sceneId}/${src.id}`))) continue;
-      // 복사본: 원래 장면에 아직(또는 이제) 없는 입력은 건너뛴다
-      const shared = copyOf && nested === null ? this.scenes.get(copyOf)?.items.get(src.id) : undefined;
-      if (copyOf && nested === null && !shared) continue;
-      seen.add(src.id);
-      const settingsKey = JSON.stringify(plan.settings);
-      let t = entry.items.get(src.id);
-      if (t && (t.type !== plan.type || (shared && t.input !== shared.input))) {
-        this.dropItem(t);
-        entry.items.delete(src.id);
-        t = undefined;
+      // 소스 하나가 실패해도(장치 없음 등) 다른 소스는 계속 맞춘다. 이미 있던 항목은 지우지 않는다
+      try {
+        const plan = planInput(src, this.overlayBase);
+        // 장면 안에 장면: 없는 장면·돌고 도는 넣기는 건너뛴다 (있던 항목은 아래에서 정리)
+        const nested = plan.type.startsWith('scene:') ? plan.type.slice(6) : null;
+        if (nested !== null && (!this.scenes.has(nested) || !nesting.has(`${sceneId}/${src.id}`))) continue;
+        // 복사본: 원래 장면에 아직(또는 이제) 없는 입력은 건너뛴다
+        const shared = copyOf && nested === null ? this.scenes.get(copyOf)?.items.get(src.id) : undefined;
+        if (copyOf && nested === null && !shared) continue;
+        seen.add(src.id);
+        const settingsKey = JSON.stringify(plan.settings);
+        let t = entry.items.get(src.id);
+        if (t && (t.type !== plan.type || (shared && t.input !== shared.input))) {
+          this.dropItem(t);
+          entry.items.delete(src.id);
+          t = undefined;
+        }
+        if (!t && nested) {
+          const input = this.scenes.get(nested)!.scene.source;
+          const item = entry.scene.add(input);
+          // 항목을 가로 화면(캔버스)에 붙인다. 엔진은 미리보기와 같은 캔버스의 항목에만 선택 테두리를 그린다 (설치 파일 분석: OSN DrawSelectedSource)
+          this.setCanvas(item, this.video);
+          item.boundsAlignment = 0;
+          t = { input, item, settingsKey, type: plan.type, transformKey: '', visible: true, filters: newFilterSet(), crop: null, cropKey: '', overlay: false, volume: 1, fader: null, adv: '', ref: true };
+          entry.items.set(src.id, t);
+          entry.order = '';
+          this.itemsAdded = true;
+        } else if (!t && shared) {
+          // 복사본 항목: 원래 장면의 입력을 그대로 넣는다 (속성·필터·소리는 원래 장면 쪽에서 맞춘다)
+          const item = entry.scene.add(shared.input);
+          this.setCanvas(item, this.video);
+          item.boundsAlignment = 0;
+          t = { input: shared.input, item, settingsKey, type: plan.type, transformKey: '', visible: true, filters: newFilterSet(), crop: null, cropKey: '', overlay: false, volume: 1, fader: null, adv: '', ref: true };
+          entry.items.set(src.id, t);
+          entry.order = '';
+        } else if (!t) {
+          const input: OsnInput = osn.InputFactory.create(plan.type, obsInputName(src.id), plan.settings);
+          // 위젯 소리(TTS·영상 후원)는 방송에 섞고 스트리머도 듣게 한다 (위젯 화면만: 사용자가 넣은 웹 페이지는 다른 소스처럼)
+          if (plan.type === 'browser_source' && plan.fit === 'exact') input.monitoringType = 2;
+          // 장면 소스 소리(미디어·웹 페이지 등)는 1번 트랙(전체 소리)에만. 위젯 화면은 믹서의 위젯 소리 설정을 따른다
+          else
+            try {
+              input.audioMixers = 1;
+            } catch {
+              /* 소리가 없는 소스 */
+            }
+          // 캔버스가 하나라 지정하지 않는다 (지정하려면 transform도 함께 줘야 함)
+          const item = entry.scene.add(input);
+          // 항목을 가로 화면(캔버스)에 붙인다. 엔진은 미리보기와 같은 캔버스의 항목에만 선택 테두리를 그린다 (설치 파일 분석: OSN DrawSelectedSource)
+          this.setCanvas(item, this.video);
+          item.boundsAlignment = 0;
+          t = { input, item, settingsKey, type: plan.type, transformKey: '', visible: true, filters: newFilterSet(), crop: null, cropKey: '', overlay: plan.type === 'browser_source' && plan.fit === 'exact', volume: 1, fader: null, adv: '' };
+          entry.items.set(src.id, t);
+          entry.order = '';
+          this.itemsAdded = true;
+        } else if (t.settingsKey !== settingsKey && !t.ref) {
+          t.input.update(plan.settings);
+          t.settingsKey = settingsKey;
+        }
+        const tr = planTransform(src, plan);
+        const transformKey = JSON.stringify(tr);
+        if (t.transformKey !== transformKey) {
+          applyTransform(t.item, tr, t.transformKey ? t.tr : undefined);
+          t.tr = tr;
+          t.transformKey = transformKey;
+        }
+        this.syncVertical(entry, t, src, plan);
+        t.crop = hasCrop(src.xf?.crop) ? clampCrop(src.xf?.crop) : null;
+        this.applyCrop(t);
+        const hv = horizontalVisible(src);
+        if (t.visible !== hv) {
+          t.item.visible = hv;
+          t.visible = hv;
+        }
+        // (선택 표시는 화면 위 투명한 창이 그린다. OBS에도 알려 두되, 값을 읽지 않고 바뀔 때만 보낸다)
+        // 선택 여부 (엔진 쪽 상태 맞추기). 값을 읽지 않고 바뀔 때만 보낸다
+        const sel = src.id === selected;
+        if (t.sel !== sel) {
+          t.item.selected = sel;
+          if (t.vitem) t.vitem.selected = sel;
+          t.sel = sel;
+        }
+        // 장면에 건 필터는 그 장면을 쓰는 모든 곳에 걸리므로 장면 소스에는 필터를 쓰지 않는다
+        if (!t.ref) this.syncFilters(t.input, t.filters, src.filters, src.id);
+      } catch (e) {
+        if (entry.items.has(src.id)) seen.add(src.id);
+        console.warn('[engine] 소스 맞추기 실패', src.id, e);
       }
-      if (!t && nested) {
-        const input = this.scenes.get(nested)!.scene.source;
-        const item = entry.scene.add(input);
-        // 항목을 가로 화면(캔버스)에 붙인다. 엔진은 미리보기와 같은 캔버스의 항목에만 선택 테두리를 그린다 (설치 파일 분석: OSN DrawSelectedSource)
-        this.setCanvas(item, this.video);
-        item.boundsAlignment = 0;
-        t = { input, item, settingsKey, type: plan.type, transformKey: '', visible: true, filters: newFilterSet(), crop: null, cropKey: '', overlay: false, volume: 1, fader: null, adv: '', ref: true };
-        entry.items.set(src.id, t);
-        entry.order = '';
-        this.itemsAdded = true;
-      } else if (!t && shared) {
-        // 복사본 항목: 원래 장면의 입력을 그대로 넣는다 (속성·필터·소리는 원래 장면 쪽에서 맞춘다)
-        const item = entry.scene.add(shared.input);
-        this.setCanvas(item, this.video);
-        item.boundsAlignment = 0;
-        t = { input: shared.input, item, settingsKey, type: plan.type, transformKey: '', visible: true, filters: newFilterSet(), crop: null, cropKey: '', overlay: false, volume: 1, fader: null, adv: '', ref: true };
-        entry.items.set(src.id, t);
-        entry.order = '';
-      } else if (!t) {
-        const input: OsnInput = osn.InputFactory.create(plan.type, obsInputName(src.id), plan.settings);
-        // 위젯 소리(TTS·영상 후원)는 방송에 섞고 스트리머도 듣게 한다
-        if (plan.type === 'browser_source') input.monitoringType = 2;
-        // 장면 소스 소리(미디어·웹 페이지 등)는 1번 트랙(전체 소리)에만. 위젯 화면은 믹서의 위젯 소리 설정을 따른다
-        else
-          try {
-            input.audioMixers = 1;
-          } catch {
-            /* 소리가 없는 소스 */
-          }
-        // 캔버스가 하나라 지정하지 않는다 (지정하려면 transform도 함께 줘야 함)
-        const item = entry.scene.add(input);
-        // 항목을 가로 화면(캔버스)에 붙인다. 엔진은 미리보기와 같은 캔버스의 항목에만 선택 테두리를 그린다 (설치 파일 분석: OSN DrawSelectedSource)
-        this.setCanvas(item, this.video);
-        item.boundsAlignment = 0;
-        t = { input, item, settingsKey, type: plan.type, transformKey: '', visible: true, filters: newFilterSet(), crop: null, cropKey: '', overlay: plan.type === 'browser_source' && plan.fit === 'exact', volume: 1, fader: null, adv: '' };
-        entry.items.set(src.id, t);
-        entry.order = '';
-        this.itemsAdded = true;
-      } else if (t.settingsKey !== settingsKey && !t.ref) {
-        t.input.update(plan.settings);
-        t.settingsKey = settingsKey;
-      }
-      const tr = planTransform(src, plan);
-      const transformKey = JSON.stringify(tr);
-      if (t.transformKey !== transformKey) {
-        applyTransform(t.item, tr, t.transformKey ? t.tr : undefined);
-        t.tr = tr;
-        t.transformKey = transformKey;
-      }
-      this.syncVertical(entry, t, src, plan);
-      t.crop = hasCrop(src.xf?.crop) ? clampCrop(src.xf?.crop) : null;
-      this.applyCrop(t);
-      const hv = horizontalVisible(src);
-      if (t.visible !== hv) {
-        t.item.visible = hv;
-        t.visible = hv;
-      }
-      // (선택 표시는 화면 위 투명한 창이 그린다. OBS에도 알려 두되, 값을 읽지 않고 바뀔 때만 보낸다)
-      // 선택 여부 (엔진 쪽 상태 맞추기). 값을 읽지 않고 바뀔 때만 보낸다
-      const sel = src.id === selected;
-      if (t.sel !== sel) {
-        t.item.selected = sel;
-        if (t.vitem) t.vitem.selected = sel;
-        t.sel = sel;
-      }
-      // 장면에 건 필터는 그 장면을 쓰는 모든 곳에 걸리므로 장면 소스에는 필터를 쓰지 않는다
-      if (!t.ref) this.syncFilters(t.input, t.filters, src.filters, src.id);
     }
     for (const [id, t] of entry.items) {
       if (seen.has(id)) continue;
@@ -978,6 +995,12 @@ export class ObsEngine {
 
   private dropItem(t: Tracked) {
     try {
+      // 이 항목이 붙인 필터도 놓는다 (안 놓으면 엔진 쪽에 남는다)
+      // 방송 중인 장면 복제 복사본이 아직 보여 주는 입력이면 필터도 그대로 둔다 (방송 화면이 바뀌지 않게)
+      if (!t.ref && !this.shownByCopy(t.input)) {
+        for (const f of t.filters.map.values()) this.dropFilter(t.input, f);
+        t.filters.map.clear();
+      }
       if (t.fader) {
         t.fader.detach();
         t.fader.destroy();
@@ -1324,6 +1347,8 @@ export class ObsEngine {
       const tracks = opts.trackSplit && opts.format !== 'flv';
       const rec = tracks ? this.makeTrackRecording(opts) : this.makeRecording(opts, 'rec');
       this.recordingAdvanced = tracks;
+      // 바로 붙잡아 둔다: 아래에서 실패해도 releaseRecording이 정리한다
+      this.recording = rec;
       if (opts.splitMinutes > 0) {
         rec.enableFileSplit = true;
         rec.splitType = 0; // 시간마다
@@ -1331,13 +1356,13 @@ export class ObsEngine {
         rec.fileResetTimestamps = true;
       }
       rec.signalHandler = (s) => this.onRecordingSignal(s);
-      this.recording = rec;
       this.setRecording('starting');
       rec.start();
       return { ok: true };
     } catch (e) {
       this.releaseRecording();
       this.setRecording('off', e instanceof Error ? e.message : String(e));
+      this.applyVideoIfIdle();
       return { ok: false, error: e instanceof Error ? e.message : String(e) };
     }
   }
@@ -1360,7 +1385,7 @@ export class ObsEngine {
         break;
       case 'stop':
         // 정상 종료면 파일을 다 쓴 뒤('wrote') 끝낸다
-        if (s.code) this.finishRecording(outputErrorText(s.code, s.error));
+        if (s.code) this.finishRecording(outputErrorText(s.code, s.error, 'record'));
         break;
       case 'wrote':
         this.finishRecording();
@@ -1411,7 +1436,8 @@ export class ObsEngine {
   }
 
   private applyVideoIfIdle() {
-    if (this.streamState === 'off' && this.recordingState === 'off' && this.replayState === 'off' && !this.stream && !this.recording && !this.replay && !this.extra.size) this.applyVideo();
+    // 가상 카메라도 화면 설정을 쓰므로 켜져 있으면 바꾸지 않는다 (끌 때 다시 맞춘다)
+    if (this.streamState === 'off' && this.recordingState === 'off' && this.replayState === 'off' && this.vcamState === 'off' && !this.stream && !this.recording && !this.replay && !this.extra.size) this.applyVideo();
   }
 
   // ---------------------------------------------------------------- 리플레이 버퍼 (방금 장면 저장)
@@ -1420,16 +1446,21 @@ export class ObsEngine {
     if (!this.ready() || !this.video) return { ok: false, error: '방송 엔진이 준비되지 않았어요.' };
     if (this.replayState !== 'off') return { ok: false, error: '리플레이 버퍼가 이미 켜져 있어요.' };
     const osn = this.osn;
+    // 만든 것을 기억해 두고, 다 만들기 전에 실패하면 여기서 정리한다
+    let rec: OsnOutput | null = null;
+    let str: OsnOutput | null = null;
     try {
       this.applyVideoIfIdle();
       // 단순 리플레이 버퍼는 녹화 객체(화질·인코더)와 송출 객체를 같이 받는다. 둘 다 시작하지 않는다
-      const rec = this.makeRecording(opts, 'replay-rec');
-      const str: OsnOutput = osn.SimpleStreamingFactory.create();
-      str.videoEncoder = osn.VideoEncoderFactory.create(this.encoderId(opts.encoder), 'toona-replay-str-video', { rate_control: 'CBR', bitrate: 6000, keyint_sec: 2 });
-      str.audioEncoder = osn.AudioEncoderFactory.create('ffmpeg_aac', 'toona-replay-str-audio');
-      str.video = this.video;
+      const recOut = this.makeRecording(opts, 'replay-rec');
+      rec = recOut;
+      const strOut: OsnOutput = osn.SimpleStreamingFactory.create();
+      str = strOut;
+      strOut.videoEncoder = osn.VideoEncoderFactory.create(this.encoderId(opts.encoder), 'toona-replay-str-video', { rate_control: 'CBR', bitrate: 6000, keyint_sec: 2 });
+      strOut.audioEncoder = osn.AudioEncoderFactory.create('ffmpeg_aac', 'toona-replay-str-audio');
+      strOut.video = this.video;
       const rb: OsnOutput = osn.SimpleReplayBufferFactory.create();
-      rb.path = rec.path;
+      rb.path = recOut.path;
       rb.format = opts.format;
       rb.fileFormat = '%CCYY-%MM-%DD %hh-%mm-%ss';
       rb.overwrite = false;
@@ -1438,15 +1469,23 @@ export class ObsEngine {
       rb.suffix = '';
       rb.duration = opts.replaySeconds;
       rb.usesStream = false;
-      rb.recording = rec;
-      rb.streaming = str;
+      rb.recording = recOut;
+      rb.streaming = strOut;
       rb.video = this.video;
       rb.signalHandler = (s) => this.onReplaySignal(s);
-      this.replay = { rb, rec, str };
+      this.replay = { rb, rec: recOut, str: strOut };
       this.setReplay('starting');
       rb.start();
       return { ok: true };
     } catch (e) {
+      if (!this.replay) {
+        try {
+          if (rec) this.osn.SimpleRecordingFactory.destroy(rec);
+          if (str) this.osn.SimpleStreamingFactory.destroy(str);
+        } catch {
+          /* 정리 실패는 무시 */
+        }
+      }
       this.releaseReplay();
       this.setReplay('off', e instanceof Error ? e.message : String(e));
       return { ok: false, error: e instanceof Error ? e.message : String(e) };
@@ -1495,7 +1534,7 @@ export class ObsEngine {
         break;
       case 'stop':
         this.releaseReplay();
-        this.setReplay('off', s.code ? outputErrorText(s.code, s.error) : undefined);
+        this.setReplay('off', s.code ? outputErrorText(s.code, s.error, 'record') : undefined);
         this.applyVideoIfIdle();
         break;
     }
@@ -1558,6 +1597,7 @@ export class ObsEngine {
     }
     this.vcamState = 'off';
     this.emit({ type: 'vcam', state: 'off' });
+    this.applyVideoIfIdle();
   }
 
   // ---------------------------------------------------------------- 성능 수치
@@ -1835,7 +1875,7 @@ export class ObsEngine {
   // ---------------------------------------------------------------- 끄기
 
   isBusy() {
-    return this.streamState !== 'off' || this.recordingState !== 'off' || this.replayState !== 'off' || this.extra.size > 0;
+    return this.streamState !== 'off' || this.recordingState !== 'off' || this.replayState !== 'off' || this.vcamState !== 'off' || this.extra.size > 0;
   }
 
   /**
@@ -1846,6 +1886,7 @@ export class ObsEngine {
   shutdown(disconnect = true): { busy: boolean } {
     clearInterval(this.statsTimer);
     clearInterval(this.levelsTimer);
+    this.closing = true;
     if (!this.osn) return { busy: false };
     const busy = this.recordingState !== 'off' || this.replayState !== 'off';
     // 단계마다 기록을 남겨 어디서 멈추는지 알 수 있게 한다 (OSN 호출은 동기라 멈추면 앱도 멈춘다)

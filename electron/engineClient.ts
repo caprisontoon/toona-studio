@@ -19,6 +19,8 @@ export class EngineClient {
   private recording: OutputState = 'off';
   private replay: OutputState = 'off';
   private vcam: OutputState = 'off';
+  /** 함께 송출 대상별 상태 (화면을 다시 불러오면 다시 알려 준다) */
+  private targets = new Map<string, OutputState>();
   private quitting = false;
   /** 다시 켤 때 그대로 보낼 마지막 값들 */
   private overlayBase = '';
@@ -81,6 +83,8 @@ export class EngineClient {
       if (this.recording !== 'off') this.onEvent({ type: 'recording', state: 'off', error: '방송 엔진이 멈춰 녹화가 끊겼어요.' });
       if (this.replay !== 'off') this.onEvent({ type: 'replay', state: 'off', error: '방송 엔진이 멈춰 리플레이 버퍼가 꺼졌어요.' });
       if (this.vcam !== 'off') this.onEvent({ type: 'vcam', state: 'off', error: '방송 엔진이 멈춰 가상 카메라가 꺼졌어요.' });
+      for (const [id, st] of this.targets) if (st !== 'off') this.onEvent({ type: 'target', id, state: 'off' });
+      this.targets.clear();
       const now = Date.now();
       this.crashes = [...this.crashes.filter((t) => now - t < 5 * 60_000), now];
       if (this.crashes.length > 3) {
@@ -111,6 +115,7 @@ export class EngineClient {
     if (this.recording !== 'off') this.emit({ type: 'recording', state: this.recording });
     if (this.replay !== 'off') this.emit({ type: 'replay', state: this.replay });
     if (this.vcam !== 'off') this.emit({ type: 'vcam', state: this.vcam });
+    for (const [id, state] of this.targets) if (state !== 'off') this.emit({ type: 'target', id, state });
   }
 
   private onEvent(ev: EngineEvent) {
@@ -119,6 +124,8 @@ export class EngineClient {
     else if (ev.type === 'recording') this.recording = ev.state;
     else if (ev.type === 'replay') this.replay = ev.state;
     else if (ev.type === 'vcam') this.vcam = ev.state;
+    else if (ev.type === 'target') this.targets.set(ev.id, ev.state);
+    if (ev.type === 'stream' && ev.state === 'off') this.targets.clear();
     this.emit(ev);
   }
 
