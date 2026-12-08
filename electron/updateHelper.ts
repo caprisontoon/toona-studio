@@ -23,7 +23,8 @@ export interface RelaunchPlan {
 }
 
 /** PowerShell 작은따옴표 문자열 */
-export const psQuote = (s: string) => `'${s.replace(/'/g, "''")}'`;
+/** PowerShell 작은따옴표 문자열. PowerShell은 ‘ ’ ‚ ‛ 도 작은따옴표로 보므로 같이 두 번 쓴다 */
+export const psQuote = (s: string) => `'${s.replace(/['\u2018-\u201B]/g, (m) => m + m)}'`;
 
 export function relaunchScript(p: RelaunchPlan): string {
   const tag = `${p.from} -> ${p.to}`.replace(/[^0-9A-Za-z.\- >]/g, '');

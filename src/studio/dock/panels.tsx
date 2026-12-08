@@ -14,6 +14,7 @@ import { requestStudioMode } from '../modes';
 import { targetLabel } from '../streamTargets';
 import { TRANSITION_META, TRANSITION_TYPES, type TransitionType } from '../transitions';
 import type { PanelId } from './presets';
+import { DraftNumber } from '../../components/ui';
 
 export interface PanelMeta {
   title: string;
@@ -80,7 +81,7 @@ function TransitionsPanel() {
           <label className="block">
             <span className="block mb-1 text-micro font-semibold text-text-tertiary">걸리는 시간</span>
             <span className="flex items-center gap-1.5">
-              <input aria-label="걸리는 시간" type="number" min={100} max={3000} step={50} value={t.duration} onChange={(e) => setTransition({ duration: Math.max(100, Math.min(3000, Number(e.target.value) || 100)) })} className="w-full h-8 px-2 rounded-control bg-surface-raised border border-line text-body font-num text-text" />
+              <DraftNumber aria-label="걸리는 시간" min={100} max={3000} step={50} value={t.duration} onCommit={(v) => setTransition({ duration: v })} className="w-full h-8 px-2 rounded-control bg-surface-raised border border-line text-body font-num text-text" />
               <span className="text-caption text-text-tertiary">ms</span>
             </span>
           </label>

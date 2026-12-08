@@ -167,17 +167,21 @@ function Canvas({ scene, orientation, editable, chip, noEngine }: { scene: Scene
       moved = true;
       if (!raf) raf = requestAnimationFrame(run);
     };
-    const up = () => {
+    const up = (ev?: PointerEvent) => {
       if (raf) cancelAnimationFrame(raf);
-      run();
-      if (!moved) onClick?.();
+      const canceled = ev?.type === 'pointercancel';
+      if (!canceled) run();
+      if (!moved && !canceled) onClick?.();
       setDragging(false);
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
     };
     setDragging(true);
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
+    // 터치·펜은 끌기 중에 pointercancel이 올 수 있다: 이것도 끝으로 본다 (안 그러면 소스가 마우스를 계속 따라다님)
+    window.addEventListener('pointercancel', up);
     return { k, el };
   };
 
@@ -293,7 +297,7 @@ function Canvas({ scene, orientation, editable, chip, noEngine }: { scene: Scene
       data-testid={`display-${orientation}${editable ? '' : '-program'}`}
       onPointerDown={() => editable && studioStore.set({ selectedSourceId: null, selectedGroupId: null })}
       onDoubleClick={() => sel && editable && studioStore.set(isWidget(sel.kind) ? { widgetEditor: sel.kind } : { sourceEditor: sel.id })}
-      className="absolute inset-0 bg-black select-none"
+      className="absolute inset-0 bg-black select-none touch-none"
       style={{ containerType: 'size' }}
     >
       {/* 소스 그림은 화면 안만 보인다. 선택 상자·손잡이·빗금은 화면 밖 회색 칸까지 나온다 (OBS와 같음: 밖으로 나간 소스도 잡을 수 있다) */}

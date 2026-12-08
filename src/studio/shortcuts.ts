@@ -60,7 +60,10 @@ export function runHotkey(id: string) {
   }
 }
 
-const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName));
+/** 글자를 입력하는 중인지. 볼륨 슬라이더·T바·체크박스처럼 글자를 받지 않는 칸은 빼서, 만진 뒤에도 단축키가 먹게 한다 */
+const NON_TEXT = ['range', 'checkbox', 'radio', 'button', 'submit', 'reset', 'color', 'file'];
+const typing = (t: EventTarget | null) =>
+  t instanceof HTMLElement && (t.isContentEditable || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || (t instanceof HTMLInputElement && !NON_TEXT.includes(t.type)));
 
 const modalOpen = () => {
   const s = studioStore.get();
@@ -74,6 +77,8 @@ export function useShortcuts() {
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
       if (captureState.on) return;
+      // 키를 누르고 있을 때 되풀이되는 입력은 방향키(소스 옮기기)만 받는다: M·T·Ctrl+D가 계속 되풀이되지 않게
+      if (e.repeat && !e.key.startsWith('Arrow')) return;
       const s = studioStore.get();
       const combo = comboFromEvent(e);
       const map = bindingMap(currentActions(s), s.hotkeys);
@@ -127,10 +132,21 @@ function useGlobalHotkeys() {
   useEffect(() => {
     const hk = desktop?.hotkeys;
     if (!hk) return;
-    const list = on ? [...bindingMap(buildActions(scenes, mixer), overrides)].filter(([k]) => canBeGlobal(k)).map(([k, id]) => ({ accelerator: toAccelerator(k), id })) : [];
+    // '프로그램' 묶음(에이전트·설정·통계 창 열기)은 전역으로 걸지 않는다: 다른 프로그램의 Ctrl+K 같은 키를 빼앗지 않게
+    const appOnly = new Set(buildActions(scenes, mixer).filter((a) => a.group === '프로그램').map((a) => a.id));
+    const list = on ? [...bindingMap(buildActions(scenes, mixer), overrides)].filter(([k, id]) => canBeGlobal(k) && !appOnly.has(id)).map(([k, id]) => ({ accelerator: toAccelerator(k), id })) : [];
     void hk.setGlobal(list).then((failed) => {
       if (failed.length) api.toast(`다른 프로그램이 쓰고 있어 전역으로 못 쓴 단축키: ${failed.join(', ')}`, 'error', 6000);
     });
   }, [on, overrides, scenes, mixer]);
-  useEffect(() => desktop?.hotkeys?.onFire((id) => !captureState.on && runHotkey(id)), []);
+  useEffect(
+    () =>
+      desktop?.hotkeys?.onFire((id) => {
+        if (captureState.on) return;
+        // 우리 창에서 글자를 치는 중이면(숫자패드로 비트레이트 입력 등) 단축키로 쓰지 않는다
+        if (document.hasFocus() && (typing(document.activeElement) || modalOpen())) return;
+        runHotkey(id);
+      }),
+    [],
+  );
 }

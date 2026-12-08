@@ -39,7 +39,8 @@ export function DockRail() {
 /** 방송 중 감사 인사를 아직 안 한 후원 수 (에이전트 아이콘 위 빨간 점) */
 function ThanksBadge() {
   const live = useStore(studioStore, (s) => s.live.state === 'live');
-  useData((d) => d.donations.length);
+  // 목록은 최근 100건만 남아 길이가 그대로일 수 있다 → 목록 자체가 바뀌면 다시 센다
+  useData((d) => d.donations);
   useStore(studioStore, (s) => s.agentThanked.length);
   if (!live) return null;
   const n = unthanked().length;

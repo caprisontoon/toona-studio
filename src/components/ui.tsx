@@ -154,8 +154,9 @@ export function Popover({ anchor, open, onClose, align = 'left', side = 'bottom'
       if (panel.current?.contains(t) || anchor?.contains(t)) return;
       onClose();
     };
-    document.addEventListener('pointerdown', h);
-    return () => document.removeEventListener('pointerdown', h);
+    // 잡기 단계에서 듣는다: 미리보기 소스·손잡이처럼 이벤트 전파를 막는 곳을 눌러도 닫히게 (열린 메뉴가 엔진 화면을 계속 가리지 않게)
+    document.addEventListener('pointerdown', h, true);
+    return () => document.removeEventListener('pointerdown', h, true);
   }, [open, anchor, onClose]);
   if (!open || !pos) return null;
   return createPortal(
@@ -163,5 +164,43 @@ export function Popover({ anchor, open, onClose, align = 'left', side = 'bottom'
       {children}
     </div>,
     document.body,
+  );
+}
+
+/**
+ * 숫자 칸: 치는 동안에는 글자만 들고 있다가 칸을 벗어나거나 Enter를 누르면 범위에 맞춰 저장한다.
+ * (한 글자마다 범위로 고치면 1280을 치려다 첫 글자 1이 최솟값 8로 바뀌어 8280이 된다)
+ */
+export function DraftNumber({
+  value,
+  onCommit,
+  min = -Infinity,
+  max = Infinity,
+  round = true,
+  ...rest
+}: { value: number; onCommit: (v: number) => void; min?: number; max?: number; round?: boolean } & Omit<React.InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'min' | 'max'>) {
+  const [text, setText] = useState<string | null>(null);
+  const commit = () => {
+    if (text === null) return;
+    const n = Number(text);
+    setText(null);
+    if (text.trim() === '' || !Number.isFinite(n)) return; // 비우거나 잘못 치면 원래 값 그대로
+    const v = Math.max(min, Math.min(max, round ? Math.round(n) : n));
+    if (v !== value) onCommit(v);
+  };
+  return (
+    <input
+      type="number"
+      min={Number.isFinite(min) ? min : undefined}
+      max={Number.isFinite(max) ? max : undefined}
+      {...rest}
+      value={text ?? String(value)}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') commit();
+        if (e.key === 'Escape') setText(null);
+      }}
+    />
   );
 }

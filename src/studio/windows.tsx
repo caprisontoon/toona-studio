@@ -3,7 +3,7 @@ import { Radio, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
 import { useStore } from '../state/store';
 import { api } from '../state/app';
-import { Toggle } from '../components/ui';
+import { DraftNumber, Toggle } from '../components/ui';
 import { SBtn, Seg, Tag, inputCls, RangeField } from './parts';
 import { SourceView } from './SourceView';
 import { ChildWindow } from './Window';
@@ -14,7 +14,7 @@ import { targetKeys, updateTarget } from './streamKey';
 import { goLiveCheck, planTargets, targetLabel } from './streamTargets';
 import { requestDualOutput } from './modes';
 import { desktop } from '../platform';
-import { KIND_META, activeScene, addSource, bitrateRange, canNestScene, findSource, isWidget, openFilters, openSettings, resLabel, streamReady, studioStore, updateSource, type SourceKind, type StreamSettings } from './store';
+import { KIND_META, activeScene, makeSource, addSource, bitrateRange, canNestScene, findSource, isWidget, openFilters, openSettings, resLabel, streamReady, studioStore, updateSource, type SourceKind, type StreamSettings } from './store';
 
 // ------------------------------------------------------------------ 소스 추가
 
@@ -119,7 +119,7 @@ export function SourceEditor({ id }: { id: string }) {
         <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-4 border-t border-line">
           <label className="block">
             <span className="block text-caption text-text-secondary mb-1">소스 이름</span>
-            <input aria-label="소스 이름" value={src.name} onChange={(e) => updateSource(src.id, { name: e.target.value })} className={inputCls} />
+            <input aria-label="소스 이름" value={src.name} onChange={(e) => updateSource(src.id, { name: e.target.value })} onBlur={(e) => !e.target.value.trim() && updateSource(src.id, { name: makeSource(src.kind).name })} className={inputCls} />
           </label>
           {cap && (src.kind === 'image' || src.kind === 'media') && hasEngine && (
             <div>
@@ -163,7 +163,7 @@ export function SourceEditor({ id }: { id: string }) {
               <span className="block text-caption text-text-secondary mb-1">{cap.label}</span>
               <select aria-label={cap.label} value={capValue} onChange={(e) => setOpt('target', e.target.value)} className={inputCls}>
                 {Array.from(new Set([capValue, ...cap.options])).map((v) => (
-                  <option key={v}>{v}</option>
+                  <option key={v} value={v}>{v}</option>
                 ))}
               </select>
               <span className="block mt-1 text-micro text-text-tertiary">{hasEngine ? '방송 엔진이 켜지면 이 PC의 실제 게임·창·장치가 보여요.' : '목록은 예시예요. 설치형 프로그램에서는 이 PC의 실제 게임·창·장치가 보여요.'}</span>
@@ -207,7 +207,7 @@ export function SourceEditor({ id }: { id: string }) {
                 {(['width', 'height'] as const).map((k) => (
                   <label key={k} className="block">
                     <span className="block text-caption text-text-secondary mb-1">{k === 'width' ? '너비' : '높이'} (px)</span>
-                    <input type="number" aria-label={k === 'width' ? '너비' : '높이'} value={Number(o[k] ?? 0)} onChange={(e) => setOpt(k, Number(e.target.value))} className={`${inputCls} font-num`} />
+                    <DraftNumber aria-label={k === 'width' ? '너비' : '높이'} min={8} max={7680} value={Number(o[k] ?? 0)} onCommit={(v) => setOpt(k, v)} className={`${inputCls} font-num`} />
                   </label>
                 ))}
               </div>

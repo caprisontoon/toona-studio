@@ -10,7 +10,7 @@
 // 우리 캔버스는 항상 길로틴 분할이라, 타일 사각형에서 같은 그룹 트리를 다시 만들 수 있다.
 
 import type { CanvasEdge, DockDirection, Rect, Tiles, WidgetId } from './types';
-import { splitInto, type MinSize } from './grid';
+import { isValidLayout, splitInto, type MinSize } from './grid';
 
 const E = 1e-6;
 type Axis = 'x' | 'y';
@@ -121,7 +121,9 @@ function enforceMins(node: SplitNode, min: MinSize): SplitNode {
   const mins = node.children.map((c) => minOf(c, a, min));
   let sizes = node.children.map((c) => size(c.rect, a));
   const deficit = sizes.reduce((n, s, i) => n + Math.max(0, mins[i] - s), 0);
-  if (deficit > E) {
+  // 최소 크기 합이 그룹보다 크면(창이 아주 작을 때) 다 지킬 수 없다 → 비율 배치 그대로 둔다 (지키려다 화면 밖으로 밀려 나가지 않게)
+  const fits = mins.reduce((n, m) => n + m, 0) <= size(node.rect, a) + E;
+  if (deficit > E && fits) {
     sizes = sizes.map((s, i) => Math.max(s, mins[i]));
     let over = deficit;
     const order = sizes.map((s, i) => [s - mins[i], i] as const).sort((p, q) => q[0] - p[0]);
@@ -194,7 +196,9 @@ export function organicResize(base: Tiles, id: WidgetId, edge: CanvasEdge, delta
   const mins = group.children.map((c) => Math.max(minOf(c, axis, min), floor));
   const nextSizes = adjustSizes(sizes, mins, pivot, delta);
   const resized = enforceChildren(group, nextSizes, min);
-  return leaves(replace(tree, group, resized));
+  const next = leaves(replace(tree, group, resized));
+  // 혹시라도 빈틈·겹침·화면 밖이 생기면 바꾸지 않는다 (잘못된 배치가 저장되면 다음 실행에 기본 배치로 돌아간다)
+  return isValidLayout(next) ? next : base;
 }
 
 const minAlong = (m: { w: number; h: number }, a: Axis) => (a === 'x' ? m.w : m.h);

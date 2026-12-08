@@ -16,7 +16,7 @@ import { buildRecap, thanksList, thanksSince } from './streamRecap';
 import { addRule, setSceneRules } from './donationScenes';
 import { goLiveCheck, planTargets } from './streamTargets';
 import { targetKeys } from './streamKey';
-import { outputsBusy } from './modes';
+import { dualOutputBlock, MODE_MESSAGES, outputsBusy } from './modes';
 import { makeFilter } from './filters';
 import {
   bitrateRange,
@@ -42,8 +42,11 @@ import {
 } from './store';
 
 type Snapshot = Pick<StudioState, 'scenes' | 'activeSceneId' | 'programSceneId' | 'mixer' | 'stream' | 'record' | 'dualOutput' | 'globalHotkeys' | 'sceneRules' | 'away'> & { pausedAlert: boolean; usage: boolean };
-/** 적용 전 상태 (되돌리기용) */
-const undoStack = new Map<string, Snapshot>();
+/**
+ * 되돌리기 기록: 적용 직전(before)·직후(after) 상태.
+ * 되돌릴 때는 지금 값이 after와 같은 항목만 before로 돌린다 → 적용한 뒤 사용자가(또는 다른 카드가) 바꾼 것은 덮어쓰지 않는다.
+ */
+const undoStack = new Map<string, { before: Snapshot; after: Snapshot; collectionId: string }>();
 /** 승인 대기 중인 계획의 실행 함수: 적용 뒤 요약을 돌려준다 */
 type Result = { summary: string; sub?: string; after?: () => void };
 const pending = new Map<string, () => Result>();
@@ -58,10 +61,10 @@ const patchMsg = (id: string, patch: Partial<AgentMessage>) => studioStore.set((
 const msg = (id: string) => studioStore.get().agent.find((x) => x.id === id);
 const isLive = (s = studioStore.get()) => s.live.state === 'live' || s.live.state === 'starting';
 
-function snapshot(id: string) {
+function takeSnapshot(): Snapshot {
   const s = studioStore.get();
   const d = dataStore.get();
-  undoStack.set(id, {
+  return {
     scenes: structuredClone(s.scenes),
     activeSceneId: s.activeSceneId,
     programSceneId: s.programSceneId,
@@ -74,8 +77,10 @@ function snapshot(id: string) {
     away: s.away,
     pausedAlert: d.paused.alert,
     usage: d.usageMaster,
-  });
+  };
 }
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 /** 어디서든 에이전트 부르기 ([소스] 탭 아래 입력 버튼, Ctrl+K) */
 export function focusAgent() {
@@ -169,8 +174,11 @@ function handle(i: Intent | null, t: string) {
 function proposePlan(text: string, plan: { title: string; items: PlanItem[]; risk?: 'confirm'; sceneName?: string }, run: () => Result) {
   const id = push({ role: 'agent', text, plan: { ...plan, status: 'pending' } });
   pending.set(id, () => {
-    snapshot(id);
-    return run();
+    const before = takeSnapshot();
+    const collectionId = studioStore.get().collectionId;
+    const r = run();
+    undoStack.set(id, { before, after: takeSnapshot(), collectionId });
+    return r;
   });
   studioStore.set({ dock: { open: true, tab: 'agent' } });
   return id;
@@ -203,17 +211,50 @@ export function cancelPlan(id: string) {
 export const canUndo = (id: string) => undoStack.has(id);
 
 export function undo(id: string) {
-  const snap = undoStack.get(id);
-  if (!snap) return;
+  const rec = undoStack.get(id);
+  if (!rec) return;
+  const m = msg(id);
+  if (rec.collectionId !== studioStore.get().collectionId) {
+    // 다른 컬렉션의 장면을 지금 컬렉션에 덮어쓰면 장면이 사라진다
+    undoStack.delete(id);
+    if (m?.plan) patchMsg(id, { plan: { ...m.plan, sub: '장면 컬렉션을 바꿔서 되돌릴 수 없어요' } });
+    else patchMsg(id, { undoable: false });
+    return say('그 뒤에 장면 컬렉션을 바꿔서 되돌릴 수 없어요. 원래 컬렉션으로 돌아간 뒤에도 직접 고쳐 주세요.');
+  }
   undoStack.delete(id);
-  const { pausedAlert, usage, ...rest } = snap;
-  studioStore.set({ ...rest, selectedSourceId: null });
+  const { before, after } = rec;
+  const now = takeSnapshot();
+  const keys = ['scenes', 'activeSceneId', 'programSceneId', 'mixer', 'stream', 'record', 'dualOutput', 'globalHotkeys', 'sceneRules', 'away'] as const;
+  const patch: Partial<StudioState> = {};
+  let skipped = 0;
+  for (const k of keys) {
+    if (same(before[k], after[k])) continue; // 이 카드가 바꾸지 않은 것
+    if (same(now[k], after[k])) (patch as Record<string, unknown>)[k] = before[k];
+    else skipped++; // 적용한 뒤 또 바뀜 → 그대로 둔다
+  }
+  // 방송 중에는 가로/세로 모드를 바꾸지 않는다 (modes.ts 규칙)
+  if ('dualOutput' in patch && dualOutputBlock(studioStore.get(), patch.dualOutput!)) {
+    delete patch.dualOutput;
+    skipped++;
+  }
+  // 없어진 장면을 가리키지 않게
+  const scenesAfter = patch.scenes ?? studioStore.get().scenes;
+  if (patch.activeSceneId && !scenesAfter.some((x) => x.id === patch.activeSceneId)) delete patch.activeSceneId;
+  studioStore.set({ ...patch, selectedSourceId: null });
   setHighlight(null);
   const d = dataStore.get();
-  if (d.paused.alert !== pausedAlert) api.togglePause('alert');
-  if (d.usageMaster !== usage) api.setUsageMaster(usage);
-  const m = msg(id);
-  if (m?.plan) patchMsg(id, { plan: { ...m.plan, status: 'undone', summary: `되돌림 · ${m.plan.title}`, sub: undefined } });
+  if (before.pausedAlert !== after.pausedAlert) {
+    if (d.paused.alert === after.pausedAlert) {
+      api.togglePause('alert');
+      cancelAlertTimer();
+    } else skipped++;
+  }
+  if (before.usage !== after.usage) {
+    if (d.usageMaster === after.usage) api.setUsageMaster(before.usage);
+    else skipped++;
+  }
+  const sub = skipped ? '적용한 뒤 직접 바꾼 것은 그대로 뒀어요' : undefined;
+  if (m?.plan) patchMsg(id, { plan: { ...m.plan, status: 'undone', summary: `되돌림 · ${m.plan.title}`, sub } });
   else patchMsg(id, { undoable: false });
 }
 
@@ -262,12 +303,13 @@ function planTemplate(tpl: SceneTemplate) {
     { title: `새 장면 「${name}」`, sceneName: name, items: tpl.sources.map((x) => ({ icon: x.kind, name: x.name ?? kindName(x.kind), desc: x.desc, op: '추가' as const })) },
     () => {
       const scene = addTemplateScene(tpl);
-      if (!live) selectScene(scene.id);
+      const liveNow = isLive();
+      if (!liveNow) selectScene(scene.id);
       setHighlight({ sceneId: scene.id, sourceIds: scene.sources.map((x) => x.id), newScene: true });
       return {
         summary: `적용됨 · 새 장면 「${scene.name}」`,
         sub: `소스 ${scene.sources.length}개 추가 · 방금`,
-        after: () => say(live ? `「${scene.name}」 장면을 만들어 두었어요. 장면 목록에서 눌러 바꿀 수 있어요.` : `「${scene.name}」으로 바꿨어요. 미리보기에 점선으로 표시한 게 새로 넣은 소스예요. 위치는 끌어서 바꾸면 돼요.`),
+        after: () => say(liveNow ? `「${scene.name}」 장면을 만들어 두었어요. 장면 목록에서 눌러 바꿀 수 있어요.` : `「${scene.name}」으로 바꿨어요. 미리보기에 점선으로 표시한 게 새로 넣은 소스예요. 위치는 끌어서 바꾸면 돼요.`),
       };
     },
   );
@@ -477,6 +519,7 @@ function planStartStream() {
       ],
     },
     () => {
+      if (studioStore.get().live.state !== 'off') return { summary: '하지 않음 · 이미 방송 중이에요' };
       startStream();
       return { summary: '실행됨 · 방송을 시작했어요' };
     },
@@ -490,10 +533,18 @@ function planStopStream() {
     `방송을 끝낼까요?${n ? ` 아직 감사 인사를 못 한 후원이 ${n}개 있어요.` : ''} 끝나면 오늘 방송을 정리해 드려요.`,
     { title: '방송 종료', risk: 'confirm', items: [{ icon: 'stream', name: '송출을 멈추고 방송을 끝내요', op: '변경' }] },
     () => {
+      if (studioStore.get().live.state !== 'live') return { summary: '하지 않음 · 지금은 방송 중이 아니에요' };
       stopStream();
       return { summary: '실행됨 · 방송을 끝냈어요' };
     },
   );
+}
+
+/** 「알림 N분 멈춤」 타이머 (되돌리기·다시 켜기·새로 멈추기 때 취소) */
+let alertTimer: ReturnType<typeof setTimeout> | null = null;
+function cancelAlertTimer() {
+  if (alertTimer) clearTimeout(alertTimer);
+  alertTimer = null;
 }
 
 function planPauseAlerts(minutes: number) {
@@ -502,12 +553,16 @@ function planPauseAlerts(minutes: number) {
     `알림을 ${minutes}분 동안 멈출까요? 그동안 온 후원은 쌓였다가 다시 켜면 차례로 나와요.`,
     { title: `알림 ${minutes}분 일시 정지`, items: [{ icon: 'bell', name: '후원 알림 일시 정지', desc: `${minutes}분 뒤 자동으로 다시 켜요`, op: '변경' }] },
     () => {
-      api.togglePause('alert');
-      setTimeout(() => {
-        if (dataStore.get().paused.alert && !studioStore.get().away) {
-          api.togglePause('alert');
-          say('알림 일시 정지가 끝나 다시 켰어요.');
-        }
+      if (!dataStore.get().paused.alert) api.togglePause('alert');
+      cancelAlertTimer();
+      alertTimer = setTimeout(() => {
+        alertTimer = null;
+        if (!dataStore.get().paused.alert) return;
+        const away = studioStore.get().away;
+        // 자리 비움 중이면 돌아올 때 켜지게 표시만 바꾼다 (자리 비움이 "원래 멈춰 있었음"으로 기억하고 있어서)
+        if (away) return studioStore.set({ away: { ...away, alertsPaused: false } });
+        api.togglePause('alert');
+        say('알림 일시 정지가 끝나 다시 켰어요.');
       }, minutes * 60_000);
       return { summary: `적용됨 · 알림 ${minutes}분 일시 정지`, sub: '방금' };
     },
@@ -517,6 +572,7 @@ function planPauseAlerts(minutes: number) {
 function planResumeAlerts() {
   if (!dataStore.get().paused.alert) return say('알림은 이미 켜져 있어요.');
   proposePlan('알림 일시 정지를 풀까요? 쌓인 후원이 차례로 나와요.', { title: '알림 다시 켜기', items: [{ icon: 'bell', name: '후원 알림 일시 정지 해제', op: '변경' }] }, () => {
+    cancelAlertTimer();
     if (dataStore.get().paused.alert) api.togglePause('alert');
     return { summary: '적용됨 · 알림 다시 켬', sub: '방금' };
   });
@@ -547,6 +603,7 @@ function planSwitchScene(name: string) {
     `「${hit.name}」 장면으로 바꿀까요?${isLive(s) ? ' 방송 중이라 시청자 화면도 바로 바뀌어요.' : ''}`,
     { title: `「${hit.name}」 장면으로 전환`, items: [{ icon: 'scene', name: hit.name, desc: `소스 ${hit.sources.length}개`, op: '변경' }] },
     () => {
+      if (!studioStore.get().scenes.some((x) => x.id === hit.id)) return { summary: `하지 않음 · 「${hit.name}」 장면이 없어졌어요` };
       goScene(hit.id);
       return { summary: `적용됨 · 「${hit.name}」 장면으로 전환`, sub: '방금' };
     },
@@ -557,14 +614,21 @@ function planSwitchScene(name: string) {
 
 const settingsCtx = (s = studioStore.get()) => ({ stream: s.stream, record: s.record, dualOutput: s.dualOutput, studioMode: s.studioMode, live: s.live.state !== 'off', outputs: outputsBusy(s), globalHotkeys: s.globalHotkeys, scenes: s.scenes, sceneRules: s.sceneRules });
 
-function applySettings(patch: SettingsPatch) {
+/** 설정 적용. 카드를 만든 뒤 상태가 바뀌었을 수 있어 지금 상태로 다시 검사하고, 못 한 것을 돌려준다 */
+function applySettings(patch: SettingsPatch): string[] {
+  const failed: string[] = [];
   if (patch.stream) studioStore.set((s) => ({ stream: { ...s.stream, ...patch.stream } }));
   if (patch.record) setRecord(patch.record);
   if (patch.studioMode === false) setStudioMode(false);
-  if (patch.dualOutput !== undefined) studioStore.set({ dualOutput: patch.dualOutput });
+  if (patch.dualOutput !== undefined) {
+    const block = dualOutputBlock(studioStore.get(), patch.dualOutput);
+    if (block) failed.push(block === 'live' ? MODE_MESSAGES.dualWhileLive : block === 'output' ? MODE_MESSAGES.dualWhileOutput : MODE_MESSAGES.studioInDual);
+    else studioStore.set({ dualOutput: patch.dualOutput });
+  }
   if (patch.globalHotkeys !== undefined) studioStore.set({ globalHotkeys: patch.globalHotkeys });
-  if (patch.addRule) addRule(patch.addRule);
+  if (patch.addRule && !addRule(patch.addRule)) failed.push('후원 장면 규칙이 가득 차서(최대 10개) 더 넣지 못했어요.');
   if (patch.sceneRulesEnabled !== undefined) setSceneRules({ enabled: patch.sceneRulesEnabled });
+  return failed;
 }
 
 const changeItems = (changes: SettingChange[]): PlanItem[] => changes.map((c) => ({ icon: c.icon, name: c.label, desc: `${c.from} → ${c.to}`, op: c.from === '없음' ? '추가' : '변경' }));
@@ -578,11 +642,14 @@ function proposeSettings(p: SettingsPlan, intro?: string) {
   const later = p.streamChanged && busy ? ' 방송·녹화 중이라 송출 설정은 끝난 뒤(다음 방송부터) 적용돼요.' : '';
   const title = p.changes.length === 1 ? `${p.changes[0].label} 바꾸기` : `설정 ${p.changes.length}개 바꾸기`;
   proposePlan(`${intro ?? '이렇게 바꿀까요?'}${notes ? ` ${notes}` : ''}${later}`, { title, items: changeItems(p.changes) }, () => {
-    applySettings(p.patch);
+    const failed = applySettings(p.patch);
     return {
-      summary: `적용됨 · ${title}`,
+      summary: failed.length ? `일부만 적용됨 · ${title}` : `적용됨 · ${title}`,
       sub: p.changes.map((c) => `${c.label} ${c.to}`).join(' · '),
-      after: p.patch.addRule || p.patch.sceneRulesEnabled !== undefined ? () => say('후원 장면 규칙은 [설정 › 후원 장면 전환]에서 보고 고칠 수 있어요.') : undefined,
+      after: () => {
+        for (const f of failed) say(f);
+        if (p.patch.addRule || p.patch.sceneRulesEnabled !== undefined) say('후원 장면 규칙은 [설정 › 후원 장면 전환]에서 보고 고칠 수 있어요.');
+      },
     };
   });
 }
@@ -593,8 +660,15 @@ async function agentOptimize() {
   if (s.live.state !== 'off' || s.recording) return say('방송·녹화 중에는 자동 최적화를 할 수 없어요. 끝난 뒤에 다시 말해 주세요.');
   say('이 PC가 영상을 얼마나 빨리 압축하는지 재 볼게요. 30초~1분쯤 걸려요.');
   studioStore.set({ agentBusy: true });
-  const r = await runOptimize();
-  studioStore.set({ agentBusy: false });
+  let r: Awaited<ReturnType<typeof runOptimize>>;
+  try {
+    r = await runOptimize();
+  } catch (e) {
+    return say(`자동 최적화를 하지 못했어요: ${e instanceof Error ? e.message : String(e)}`);
+  } finally {
+    // 실패해도 입력창이 막혀 있지 않게
+    studioStore.set({ agentBusy: false });
+  }
   if (!r.ok) return say(`자동 최적화를 하지 못했어요: ${r.error}`);
   const rec = optimizeToSettings(r);
   const sc = streamChanges(studioStore.get().stream, rec);

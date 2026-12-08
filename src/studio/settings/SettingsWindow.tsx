@@ -509,7 +509,7 @@ function Output() {
       </Row>
       <Row label="비트레이트" desc={`유튜브 권장: ${lo.toLocaleString()}~${hi.toLocaleString()} kbps`}>
         <span className="relative block w-56">
-          <input aria-label="비트레이트" inputMode="numeric" value={s.bitrate.toLocaleString()} onChange={(e) => setStream({ bitrate: Math.min(50000, Number(e.target.value.replace(/[^\d]/g, '')) || 0) })} className={`${inputCls} pr-14 font-num`} />
+          <BitrateBox value={s.bitrate} onChange={(bitrate) => setStream({ bitrate })} />
           <span className="absolute right-3 top-1/2 -translate-y-1/2 text-caption text-text-tertiary">kbps</span>
         </span>
       </Row>
@@ -565,6 +565,28 @@ function RecordRows() {
       </Row>
       {busy && <Note>녹화나 리플레이 버퍼가 켜져 있는 동안 바꾼 설정은 다음에 켤 때 적용돼요.</Note>}
     </>
+  );
+}
+
+/** 비트레이트 칸: 치는 동안은 글자만, 벗어나면 500~50000으로 맞춰 저장 (0으로 방송이 시작되지 않게) */
+function BitrateBox({ value, onChange }: { value: number; onChange: (v: number) => void }) {
+  const [text, setText] = useState<string | null>(null);
+  const commit = () => {
+    if (text === null) return;
+    const n = Number(text.replace(/[^\d]/g, ''));
+    setText(null);
+    if (n) onChange(Math.max(500, Math.min(50000, n)));
+  };
+  return (
+    <input
+      aria-label="비트레이트"
+      inputMode="numeric"
+      value={text ?? value.toLocaleString()}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => e.key === 'Enter' && commit()}
+      className={`${inputCls} pr-14 font-num`}
+    />
   );
 }
 

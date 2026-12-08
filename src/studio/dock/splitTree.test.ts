@@ -163,3 +163,18 @@ describe('dockInto (공간 만들기)', () => {
     expect(dockInto(t, 'donations', 'pending', 'left', m)).not.toBeNull();
   });
 });
+
+describe('창이 작을 때 (검토에서 찾은 것)', () => {
+  it('최소 크기를 다 지킬 수 없어도 배치가 화면 밖으로 나가지 않는다', async () => {
+    const { presetTiles } = await import('./presets');
+    const M: Record<string, { w: number; h: number }> = { display: { w: 320, h: 200 }, scenes: { w: 180, h: 120 }, sources: { w: 180, h: 120 }, mixer: { w: 200, h: 120 } };
+    for (const H of [500, 650, 750, 820]) {
+      const W = 1300;
+      const min = (id: string) => ({ w: Math.min(0.9, (M[id]?.w ?? 160) / W), h: Math.min(0.9, (M[id]?.h ?? 100) / H) });
+      for (const d of [0.02, -0.02, 0.1]) {
+        const r = organicResize(presetTiles('pyramid'), 'sources', 'right', d, min, 0.1);
+        expect(isValidLayout(r)).toBe(true);
+      }
+    }
+  });
+});
