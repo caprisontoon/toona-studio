@@ -6,7 +6,8 @@ import { api } from '../state/app';
 import { useStore } from '../state/store';
 import { desktop } from '../platform';
 import { toggleDock } from './Dock';
-import { toggleAway } from './agent';
+import { outputActive, startAll, startOutputs, stopAllTargets, stopOutputs, toggleAway } from './agent';
+import { targetLabel } from './streamTargets';
 import { saveReplay, toggleRecording, toggleReplay, toggleVirtualCam } from './engine';
 import { askDeleteSource } from './editor/SourceMenu';
 import { bindingMap, buildActions, canBeGlobal, comboFromEvent, toAccelerator } from './hotkeys';
@@ -15,7 +16,7 @@ import { requestStudioMode } from './modes';
 
 /** 지금 장면·믹서로 만든 단축키 목록 */
 export function currentActions(s = studioStore.get()) {
-  return buildActions(s.scenes, s.mixer);
+  return buildActions(s.scenes, s.mixer, s.stream.targets.map((t, i) => ({ id: t.id, name: targetLabel(t, i) })));
 }
 
 /** 동작 하나 실행 */
@@ -32,7 +33,18 @@ export function runHotkey(id: string) {
     updateChannel(ch.id, { muted: !ch.muted });
     return api.toast(ch.muted ? `${ch.name} 소리를 켰어요` : `${ch.name} 소리를 껐어요`);
   }
+  if (id.startsWith('target:')) {
+    const tid = id.slice(7);
+    if (!s.stream.targets.some((t) => t.id === tid)) return;
+    if (outputActive(tid, s)) stopOutputs([tid]);
+    else startOutputs({ main: false, targets: [tid] });
+    return;
+  }
   switch (id) {
+    case 'targetsStart':
+      return void startAll();
+    case 'targetsStop':
+      return stopAllTargets();
     case 'golive':
       if (s.live.state === 'off' || s.live.state === 'live') studioStore.set({ goLiveOpen: true });
       return;
@@ -129,16 +141,18 @@ function useGlobalHotkeys() {
   const overrides = useStore(studioStore, (s) => s.hotkeys);
   const scenes = useStore(studioStore, (s) => s.scenes);
   const mixer = useStore(studioStore, (s) => s.mixer);
+  const targets = useStore(studioStore, (s) => s.stream.targets);
   useEffect(() => {
     const hk = desktop?.hotkeys;
     if (!hk) return;
     // '프로그램' 묶음(에이전트·설정·통계 창 열기)은 전역으로 걸지 않는다: 다른 프로그램의 Ctrl+K 같은 키를 빼앗지 않게
-    const appOnly = new Set(buildActions(scenes, mixer).filter((a) => a.group === '프로그램').map((a) => a.id));
-    const list = on ? [...bindingMap(buildActions(scenes, mixer), overrides)].filter(([k, id]) => canBeGlobal(k) && !appOnly.has(id)).map(([k, id]) => ({ accelerator: toAccelerator(k), id })) : [];
+    const actions = currentActions({ ...studioStore.get(), scenes, mixer });
+    const appOnly = new Set(actions.filter((a) => a.group === '프로그램').map((a) => a.id));
+    const list = on ? [...bindingMap(actions, overrides)].filter(([k, id]) => canBeGlobal(k) && !appOnly.has(id)).map(([k, id]) => ({ accelerator: toAccelerator(k), id })) : [];
     void hk.setGlobal(list).then((failed) => {
       if (failed.length) api.toast(`다른 프로그램이 쓰고 있어 전역으로 못 쓴 단축키: ${failed.join(', ')}`, 'error', 6000);
     });
-  }, [on, overrides, scenes, mixer]);
+  }, [on, overrides, scenes, mixer, targets]);
   useEffect(
     () =>
       desktop?.hotkeys?.onFire((id) => {

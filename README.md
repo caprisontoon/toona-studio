@@ -30,7 +30,7 @@
 | 오디오 채널 설정 | 믹서 [+] (입력·출력 장치, 프로그램 소리, 위젯 소리) · 채널 이름/⚙ | `src/studio/ChannelWindow.tsx` |
 | 변형 편집 (Ctrl+E) | 위치·크기(픽셀) · 회전 · 뒤집기 · 자르기 | `src/studio/TransformWindow.tsx`, `src/studio/transform.ts` |
 | 소스 오른쪽 클릭 메뉴 · 삭제 확인 | 소스 목록·미리보기에서 | `src/studio/editor/SourceMenu.tsx` |
-| 함께 송출 · 세로 송출 | 설정 > 송출 > 함께 송출 · 라이브 하기 창 · 상태 줄 [함께 송출 n/m] | `src/studio/streamTargets.ts`, `src/studio/streamKey.ts`, `electron/obsEngine.ts` |
+| 다중 송출(함께 송출) · 세로 송출 | 설정 > 송출 > 함께 송출 · 편집기 [다중 송출] 기능 창 · 라이브 하기 창 · 상태 줄 [다중 송출 n/m] | `src/studio/streamTargets.ts`, `src/studio/streamKey.ts`, `electron/obsEngine.ts` |
 | 통계 창 · 자동 최적화 | 상태 줄 성능 버튼 · 설정 > 출력 > 자동으로 맞추기. 끊김 원인 3가지(그리기·압축·인터넷)와 고치는 법, 이 PC에 맞는 송출 설정 추천 | `src/studio/StatsWindow.tsx`, `src/studio/engineSpec.ts`(`optimizeToSettings`·`estimateSettings`) |
 | 후원 장면 전환 | 설정 > 후원 장면 전환: 「이런 후원이 오면 이 장면으로 N초」 규칙 (금액·종류, 끝나면 원래 장면으로) | `src/studio/sceneRules.ts`(규칙·계산), `src/studio/donationScenes.ts`(실행) |
 | 단축키 | 설정 > 단축키에서 키 바꾸기·전역 단축키 | `src/studio/hotkeys.ts`(목록·기본 키), `src/studio/shortcuts.ts`(실행) |

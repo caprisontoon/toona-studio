@@ -316,8 +316,8 @@ export interface StudioState {
   /** 위젯 설정 (계정 단위: 같은 위젯 소스는 모두 같은 설정, 스트림랩스와 같다) */
   widgetSettings: Record<WidgetKind, WidgetOptions>;
   live: LiveState;
-  /** 함께 송출 대상마다 상태 (방송 중에만, 저장하지 않음) */
-  targetStatus: Record<string, { state: 'off' | 'starting' | 'live' | 'reconnecting' | 'stopping'; error?: string }>;
+  /** 출력마다 상태 ('main' = 기본 송출, 나머지는 함께 송출 대상 id. 방송 중에만, 저장하지 않음) */
+  targetStatus: Record<string, { state: 'off' | 'starting' | 'live' | 'reconnecting' | 'stopping'; error?: string; /** 나가기 시작한 시각 */ since?: number; /** 기본 송출 압축을 같이 씀 */ shared?: boolean }>;
   recording: { since: number } | null;
   /** 녹화·리플레이 버퍼 설정 (설정 › 출력) */
   record: RecordSettings;

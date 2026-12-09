@@ -6,7 +6,7 @@ import { utilityProcess, type BrowserWindow, type UtilityProcess } from 'electro
 import type { EnginePaths } from './obsEngine';
 import { appLog } from './appLog';
 import { killTree } from './quitCleanup';
-import type { DeviceKind, DeviceList, DisplayRect, EngineEvent, EngineSnapshot, EngineStatus, OptimizeRequest, OptimizeResult, OutputState, RecordOptions, StreamStart, VideoConfig } from '../src/studio/engineSpec';
+import type { DeviceKind, DeviceList, DisplayRect, EngineEvent, EngineSnapshot, EngineStatus, OptimizeRequest, OptimizeResult, OutputState, RecordOptions, StreamStart, TargetsStart, VideoConfig } from '../src/studio/engineSpec';
 
 type Result = { ok: true } | { ok: false; error: string };
 
@@ -174,6 +174,21 @@ export class EngineClient {
 
   stopStream() {
     this.send('stopStream');
+  }
+
+  /** 함께 송출 대상만 시작 (키는 메시지로 엔진 프로세스 메모리에만) */
+  startTargets(opts: TargetsStart) {
+    return this.result('startTargets', [opts]);
+  }
+
+  /** 함께 송출 대상 멈추기 (ids가 없으면 모두) */
+  stopTargets(ids?: string[]) {
+    this.send('stopTargets', [ids]);
+  }
+
+  /** 기본 송출만 멈추기 */
+  stopMain() {
+    this.send('stopMain');
   }
 
   startRecording(opts: RecordOptions) {

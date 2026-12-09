@@ -72,7 +72,7 @@ export type EngineEvent =
   /** crashed: 엔진이 멈춰 끊김 (튕긴 뒤 이어가기 정보를 지우지 않는다, electron/liveResume.ts) */
   | { type: 'stream'; state: OutputState; error?: string; crashed?: boolean }
   /** 함께 송출(동시 송출) 대상 하나의 상태 */
-  | { type: 'target'; id: string; state: OutputState; error?: string }
+  | { type: 'target'; id: string; state: OutputState; error?: string; /** 기본 송출 압축을 같이 씀 */ shared?: boolean }
   | { type: 'recording'; state: OutputState; error?: string; file?: string }
   /** 리플레이 버퍼: 켜짐/꺼짐, 저장하면 file */
   | { type: 'replay'; state: OutputState; error?: string; file?: string }
@@ -145,9 +145,26 @@ export interface VideoConfig {
 export interface StreamTargetStart {
   id: string;
   name: string;
+  /** 보내는 방식 (예전 이어가기 정보에는 없을 수 있음 → rtmp) */
+  protocol?: 'rtmp' | 'srt' | 'whip';
   server: string;
+  /** RTMP 스트림 키 · SRT 스트림 ID · WHIP Bearer 토큰 (메인 프로세스에만, 기록하지 않음) */
   key: string;
   canvas: 'horizontal' | 'vertical';
+  /** 기본 송출이 멈추면 같이 멈춤 */
+  syncStop?: boolean;
+  /** 따로 압축할 때 인코더·비트레이트. 없으면 기본 송출과 같게 (가로 화면이면 기본 송출 압축을 같이 씀) */
+  video?: { encoder: StreamSettings['encoder']; bitrate: number } | null;
+  /** 소리 비트레이트(kbps), 없으면 160 */
+  audioBitrate?: number;
+}
+
+/** 대상만 따로 시작 (기본 송출과 관계없이) */
+export interface TargetsStart {
+  targets: StreamTargetStart[];
+  /** 화질 같게인 대상에 쓸 기본 송출 설정 */
+  encoder: StreamSettings['encoder'];
+  bitrate: number;
 }
 
 export interface StreamStart {

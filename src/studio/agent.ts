@@ -857,14 +857,43 @@ export function unmuteMic() {
 let statsTimer: ReturnType<typeof setInterval> | undefined;
 let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 
-export function startStream() {
+type OutState = StudioState['targetStatus'][string]['state'];
+const ACTIVE: OutState[] = ['starting', 'live', 'reconnecting'];
+/** 지금 나가고 있는(시작·다시 연결 포함) 출력인지. 'main' = 기본 송출 */
+export const outputActive = (id: string, s = studioStore.get()) => ACTIVE.includes(s.targetStatus[id]?.state ?? 'off');
+
+/**
+ * 송출 시작 (다중 송출).
+ * - main: 기본 송출(설정 › 방송)도 시작
+ * - targets: sync = 켜짐 + 같이 시작인 대상, all = 켜진 대상 모두, 또는 대상 id 목록
+ * 이미 나가는 출력은 그대로 둔다. 시작했으면 true
+ */
+export function startOutputs(o: { main: boolean; targets: 'sync' | 'all' | string[] }) {
   const st = studioStore.get();
-  if (!streamReady() || st.live.state !== 'off') return false;
-  // 시작 전 검사 (라이브 하기 창 말고 단축키·에이전트로 시작해도 같은 규칙)
-  const check = goLiveCheck(planTargets(st.stream.targets, targetKeys.get(), st.dualOutput).start, { dual: st.dualOutput, bitrate: st.stream.bitrate, encoder: st.stream.encoder });
-  if (check.block) {
-    api.toast(check.block, 'error', 8000);
+  const fresh = st.live.state === 'off';
+  if (!fresh && st.live.state === 'stopping') return false;
+  const main = o.main && !outputActive('main', st);
+  if (main && !streamReady()) {
+    api.toast('기본 송출의 스트림 키가 없어요. 설정 › 송출에서 넣어 주세요.', 'error', 6000);
     return false;
+  }
+  if (main && st.stream.method !== 'key') {
+    api.toast('계정 연결 송출은 다음 단계예요. 지금은 스트림 키로 방송해 주세요.', 'error', 5000);
+    return false;
+  }
+  const plan = planTargets(st.stream.targets, targetKeys.get(), st.dualOutput, o.targets);
+  const targets = plan.start.filter((t) => !outputActive(t.id, st));
+  if (!main && !targets.length) {
+    if (plan.skipped.length) api.toast(`보낼 수 없어요 — ${plan.skipped.map((x) => `${x.name}: ${x.reason}`).join(' · ')}`, 'error', 8000);
+    return false;
+  }
+  // 시작 전 검사 (라이브 하기 창 말고 단축키·에이전트·기능 창으로 시작해도 같은 규칙). 처음 시작할 때만
+  if (fresh) {
+    const check = goLiveCheck(targets, { dual: st.dualOutput, bitrate: st.stream.bitrate, encoder: st.stream.encoder });
+    if (check.block) {
+      api.toast(check.block, 'error', 8000);
+      return false;
+    }
   }
   if (desktop?.engine) {
     const problem = engineProblem();
@@ -872,73 +901,75 @@ export function startStream() {
       api.toast(problem, 'error', 6000);
       return false;
     }
-    if (st.stream.method !== 'key') {
-      api.toast('계정 연결 송출은 다음 단계예요. 지금은 스트림 키로 방송해 주세요.', 'error', 5000);
-      return false;
-    }
-    const targets = startTargets();
-    studioStore.set({ live: { state: 'starting' } });
-    void desktop.engine.startStream({ server: st.stream.server, key: st.stream.key.trim(), encoder: st.stream.encoder, bitrate: st.stream.bitrate, targets }).then((r) => {
-      if (r.ok) return;
-      studioStore.set({ live: { state: 'off' }, targetStatus: {} });
-      api.toast(r.error, 'error', 8000);
-    });
+  }
+  if (plan.skipped.length) api.toast(`함께 송출에서 뺐어요 — ${plan.skipped.map((x) => `${x.name}: ${x.reason}`).join(' · ')}`, 'error', 8000);
+  const starting = [...(main ? ['main'] : []), ...targets.map((t) => t.id)];
+  studioStore.set((s) => ({
+    ...(fresh ? { live: { state: 'starting' as const } } : {}),
+    targetStatus: { ...(fresh ? {} : s.targetStatus), ...Object.fromEntries(starting.map((id) => [id, { state: 'starting' as const }])) },
+  }));
+  if (desktop?.engine) {
+    const fail = (ids: string[], error: string) => {
+      studioStore.set((s) => {
+        const next = { ...s.targetStatus };
+        for (const id of ids) next[id] = { state: 'off', error };
+        const anyOn = Object.values(next).some((t) => t.state !== 'off');
+        return { targetStatus: anyOn ? next : {}, ...(anyOn ? {} : { live: { state: 'off' as const } }) };
+      });
+      api.toast(error, 'error', 8000);
+    };
+    const enc = { encoder: st.stream.encoder, bitrate: st.stream.bitrate };
+    if (main)
+      void desktop.engine.startStream({ server: st.stream.server, key: st.stream.key.trim(), ...enc, targets }).then((r) => {
+        if (!r.ok) fail(starting, r.error);
+      });
+    else
+      void desktop.engine.startTargets({ targets, ...enc }).then((r) => {
+        if (!r.ok) fail(starting, r.error);
+      });
     return true;
   }
-  const targets = startTargets();
-  studioStore.set({ live: { state: 'starting' } });
-  setTimeout(() => {
-    studioStore.set({ live: { state: 'live', since: Date.now() }, targetStatus: Object.fromEntries(targets.map((t) => [t.id, { state: 'live' as const }])) });
-    clearInterval(statsTimer);
-    // 웹 흉내: 통계 창에 보일 그리기·압축 수치도 같이 만든다
-    const sim = { frames: 0, lagged: 0, skipped: 0 };
-    statsTimer = setInterval(() => {
-      const st = studioStore.get();
-      const target = st.stream.bitrate;
-      const stats = { fps: st.stream.fps - (Math.random() < 0.1 ? 1 : 0), kbps: Math.round(target * (0.94 + Math.random() * 0.08)), cpu: Math.round(18 + Math.random() * 9), dropped: st.stats.dropped + (Math.random() < 0.03 ? 1 : 0) };
-      studioStore.set({ stats });
-      sim.frames += st.stream.fps;
-      if (Math.random() < 0.2) sim.lagged += 1;
-      if (Math.random() < 0.1) sim.skipped += 1;
-      const total = sim.frames + stats.dropped;
-      recordStats({
-        ...stats,
-        total,
-        renderLagged: sim.lagged,
-        renderTotal: sim.frames,
-        renderMs: 4 + Math.round(Math.random() * 30) / 10,
-        encodeSkipped: sim.skipped,
-        encodeTotal: sim.frames,
-        memoryMb: 820 + Math.round(Math.random() * 40),
-        diskMb: 182_000,
-        outputs: [
-          { id: 'main', kbps: stats.kbps, dropped: stats.dropped, total },
-          ...Object.keys(studioStore.get().targetStatus).map((id) => ({ id, kbps: Math.round(target * (0.95 + Math.random() * 0.05)), dropped: 0, total: sim.frames })),
-        ],
-      });
-    }, 1000);
-    // 목업: 방송 8초 뒤 끊긴 프레임이 늘어난 상황을 만들고, 에이전트가 먼저 알린다
-    clearTimeout(noticeTimer);
-    noticeTimer = setTimeout(() => {
-      if (studioStore.get().live.state !== 'live') return;
-      studioStore.set((st) => ({
-        stats: { ...st.stats, dropped: Math.max(128, st.stats.dropped) },
-        notice: { id: sid('n'), title: '인터넷 끊김이 많아요', text: '최근 10초 중 3번, 보낸 화면의 5% 넘게 끊겼어요. 유선 인터넷으로 바꾸거나 비트레이트를 낮춰 보세요. (웹 화면: 흉내)', actions: ['optimize', 'bitrate'] },
-      }));
-    }, 8000);
-  }, 1500);
+  simStart(starting);
   return true;
 }
 
-/** 함께 송출 대상 고르기: 보낼 수 없는 대상은 이유를 알리고 뺀다 */
-function startTargets() {
-  const st = studioStore.get();
-  const { start, skipped } = planTargets(st.stream.targets, targetKeys.get(), st.dualOutput);
-  if (skipped.length) api.toast(`함께 송출에서 뺐어요 — ${skipped.map((x) => `${x.name}: ${x.reason}`).join(' · ')}`, 'error', 8000);
-  studioStore.set({ targetStatus: Object.fromEntries(start.map((t) => [t.id, { state: 'starting' as const }])) });
-  return start;
+/** [라이브 하기]: 기본 송출 + 같이 시작할 대상 */
+export function startStream() {
+  if (studioStore.get().live.state !== 'off') return false;
+  if (!streamReady()) return false;
+  return startOutputs({ main: true, targets: 'sync' });
 }
 
+/** [모두 시작]: 기본 송출(스트림 키가 있으면) + 켜진 대상 모두 */
+export function startAll() {
+  return startOutputs({ main: streamReady(), targets: 'all' });
+}
+
+/** 출력 멈추기: 'main' = 기본 송출, 나머지는 대상 id (기본 송출을 멈추면 '같이 멈춤' 대상도 멈춘다) */
+export function stopOutputs(ids: string[]) {
+  const st = studioStore.get();
+  const on = ids.filter((id) => (st.targetStatus[id]?.state ?? 'off') !== 'off' && st.targetStatus[id]?.state !== 'stopping');
+  if (!on.length) return;
+  // 남는 출력이 없으면 [방송 종료]와 같다
+  const rest = Object.entries(st.targetStatus).filter(([id, t]) => !on.includes(id) && t.state !== 'off' && t.state !== 'stopping');
+  const syncStops = on.includes('main') ? st.stream.targets.filter((t) => t.syncStop).map((t) => t.id) : [];
+  if (rest.every(([id]) => syncStops.includes(id))) return stopStream();
+  if (desktop?.engine) {
+    studioStore.set((s) => ({ targetStatus: { ...s.targetStatus, ...Object.fromEntries(on.map((id) => [id, { state: 'stopping' as const }])) } }));
+    const targets = on.filter((id) => id !== 'main');
+    if (targets.length) desktop.engine.stopTargets(targets);
+    if (on.includes('main')) desktop.engine.stopMain();
+    return;
+  }
+  simStop([...on, ...syncStops.filter((id) => outputActive(id, st))]);
+}
+
+/** 켜진 대상 모두 멈추기 (기본 송출은 그대로) */
+export function stopAllTargets() {
+  stopOutputs(Object.keys(studioStore.get().targetStatus).filter((id) => id !== 'main'));
+}
+
+/** [방송 종료]: 모두 멈춘다 */
 export function stopStream() {
   if (desktop?.engine) {
     studioStore.set({ live: { state: 'stopping' } });
@@ -951,6 +982,68 @@ export function stopStream() {
     clearInterval(statsTimer);
     studioStore.set({ live: { state: 'off' }, stats: { fps: 0, kbps: 0, cpu: 0, dropped: 0 }, notice: null, targetStatus: {} });
   }, 900);
+}
+
+// 웹(개발용) 흉내: 출력마다 1.5초 뒤 나가고, 하나라도 나가면 방송 중
+
+function simStart(ids: string[]) {
+  setTimeout(() => {
+    const now = Date.now();
+    studioStore.set((s) => ({ targetStatus: { ...s.targetStatus, ...Object.fromEntries(ids.filter((id) => s.targetStatus[id]?.state === 'starting').map((id) => [id, { state: 'live' as const, since: now }])) } }));
+    if (studioStore.get().live.state === 'starting') simBegin();
+  }, 1500);
+}
+
+function simStop(ids: string[]) {
+  studioStore.set((s) => ({ targetStatus: { ...s.targetStatus, ...Object.fromEntries(ids.map((id) => [id, { state: 'stopping' as const }])) } }));
+  setTimeout(() => {
+    studioStore.set((s) => ({ targetStatus: Object.fromEntries(Object.entries(s.targetStatus).filter(([id]) => !ids.includes(id))) }));
+    if (!Object.values(studioStore.get().targetStatus).some((t) => t.state !== 'off')) stopStream();
+  }, 900);
+}
+
+function simBegin() {
+  studioStore.set({ live: { state: 'live', since: Date.now() } });
+  clearInterval(statsTimer);
+  // 웹 흉내: 통계 창에 보일 그리기·압축 수치도 같이 만든다
+  const sim = { frames: 0, lagged: 0, skipped: 0, per: {} as Record<string, number> };
+  statsTimer = setInterval(() => {
+    const st = studioStore.get();
+    const target = st.stream.bitrate;
+    const stats = { fps: st.stream.fps - (Math.random() < 0.1 ? 1 : 0), kbps: Math.round(target * (0.94 + Math.random() * 0.08)), cpu: Math.round(18 + Math.random() * 9), dropped: st.stats.dropped + (Math.random() < 0.03 ? 1 : 0) };
+    studioStore.set({ stats });
+    sim.frames += st.stream.fps;
+    if (Math.random() < 0.2) sim.lagged += 1;
+    if (Math.random() < 0.1) sim.skipped += 1;
+    const total = sim.frames + stats.dropped;
+    const live = Object.entries(st.targetStatus).filter(([, t]) => t.state === 'live');
+    for (const [id] of live) sim.per[id] = (sim.per[id] ?? 0) + st.stream.fps;
+    recordStats({
+      ...stats,
+      total,
+      renderLagged: sim.lagged,
+      renderTotal: sim.frames,
+      renderMs: 4 + Math.round(Math.random() * 30) / 10,
+      encodeSkipped: sim.skipped,
+      encodeTotal: sim.frames,
+      memoryMb: 820 + Math.round(Math.random() * 40),
+      diskMb: 182_000,
+      outputs: live.map(([id]) => {
+        const t = st.stream.targets.find((x) => x.id === id);
+        const kbps = t?.video.mode === 'custom' ? t.video.bitrate : target;
+        return { id, kbps: Math.round(kbps * (0.95 + Math.random() * 0.05)), dropped: id === 'main' ? stats.dropped : 0, total: sim.per[id] };
+      }),
+    });
+  }, 1000);
+  // 목업: 방송 8초 뒤 끊긴 프레임이 늘어난 상황을 만들고, 에이전트가 먼저 알린다
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => {
+    if (studioStore.get().live.state !== 'live') return;
+    studioStore.set((st) => ({
+      stats: { ...st.stats, dropped: Math.max(128, st.stats.dropped) },
+      notice: { id: sid('n'), title: '인터넷 끊김이 많아요', text: '최근 10초 중 3번, 보낸 화면의 5% 넘게 끊겼어요. 유선 인터넷으로 바꾸거나 비트레이트를 낮춰 보세요. (웹 화면: 흉내)', actions: ['optimize', 'bitrate'] },
+    }));
+  }, 8000);
 }
 
 /** 끊긴 프레임이 이 수 이상이면 경고색 */

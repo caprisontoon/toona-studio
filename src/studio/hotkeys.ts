@@ -59,7 +59,7 @@ export const FIXED_KEYS: { keys: string; label: string }[] = [
 export const RESERVED = new Set(['Ctrl+D', 'Ctrl+E', 'F2', 'Ctrl+C', 'Ctrl+V', 'Ctrl+X', 'Ctrl+A', 'Ctrl+Z']);
 
 /** 바꿀 수 있는 단축키 목록 (장면·믹서 채널마다 하나씩 생긴다) */
-export function buildActions(scenes: { id: string; name: string }[], mixer: { id: string; name: string; kind: string }[]): HotkeyAction[] {
+export function buildActions(scenes: { id: string; name: string }[], mixer: { id: string; name: string; kind: string }[], targets: { id: string; name: string }[] = []): HotkeyAction[] {
   return [
     { id: 'golive', label: '라이브 하기 / 방송 종료 창 열기', group: '방송', def: 'Ctrl+Shift+L' },
     { id: 'record', label: '녹화 시작 / 중지', group: '방송', def: '' },
@@ -67,6 +67,9 @@ export function buildActions(scenes: { id: string; name: string }[], mixer: { id
     { id: 'replaySave', label: '리플레이 저장', group: '방송', def: 'Ctrl+Shift+S' },
     { id: 'vcam', label: '가상 카메라 켜기 / 끄기', group: '방송', def: '' },
     { id: 'away', label: '자리 비움 / 돌아오기 (장면·마이크·알림)', group: '방송', def: '' },
+    { id: 'targetsStart', label: '다중 송출: 모두 시작', group: '방송', def: '' },
+    { id: 'targetsStop', label: '다중 송출: 함께 송출 모두 멈춤', group: '방송', def: '' },
+    ...targets.map((t) => ({ id: `target:${t.id}`, label: `함께 송출 시작 / 멈춤: ${t.name}`, group: '방송' as const, def: '' })),
     { id: 'transition', label: '스튜디오 모드: 화면 전환 (미리보기 → 프로그램)', group: '장면', def: 'T' },
     { id: 'studioMode', label: '스튜디오 모드 켜기 / 끄기', group: '장면', def: '' },
     ...scenes.map((s, i) => ({ id: `scene:${s.id}`, label: `장면 바꾸기: ${s.name}`, group: '장면' as const, def: i < 9 ? String(i + 1) : '' })),

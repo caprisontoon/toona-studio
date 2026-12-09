@@ -3,7 +3,7 @@ import type { Donation } from './types';
 import type { LiveStatus } from './api/toonation';
 import type { HttpResult, LoginResult, ServerCall, ServerCommand, ServerEvent, ServerFetch, ServerInfo } from './api/toonaServer';
 import type { SelectionDrawing } from './studio/editor/selectionDraw';
-import type { DeviceKind, DeviceList, DisplayRect, EngineEvent, EngineSnapshot, EngineStatus, OptimizeRequest, OptimizeResult, OverlayState, RecordOptions, StreamStart, VideoConfig } from './studio/engineSpec';
+import type { DeviceKind, DeviceList, DisplayRect, EngineEvent, EngineSnapshot, EngineStatus, OptimizeRequest, OptimizeResult, OverlayState, RecordOptions, StreamStart, TargetsStart, VideoConfig } from './studio/engineSpec';
 
 export type UpdateStatus =
   | { state: 'idle'; checkedAt?: number }
@@ -127,6 +127,12 @@ export interface DesktopBridge {
     publishOverlay(state: OverlayState): void;
     startStream(opts: StreamStart): Promise<{ ok: true } | { ok: false; error: string }>;
     stopStream(): void;
+    /** 함께 송출 대상만 시작 (기본 송출과 관계없이) */
+    startTargets(opts: TargetsStart): Promise<{ ok: true } | { ok: false; error: string }>;
+    /** 함께 송출 대상 멈추기 (ids가 없으면 모두) */
+    stopTargets(ids?: string[]): void;
+    /** 기본 송출만 멈추기 */
+    stopMain(): void;
     startRecording(opts: RecordOptions): Promise<{ ok: true } | { ok: false; error: string }>;
     /** 리플레이 버퍼 (방금 장면 저장) */
     startReplay(opts: RecordOptions): Promise<{ ok: true } | { ok: false; error: string }>;

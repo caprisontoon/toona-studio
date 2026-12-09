@@ -11,7 +11,7 @@ import { SearchBox, Showcase } from './widgets/Showcase';
 import { startStream, stopStream } from './agent';
 import { hasEngine, useDevices, useEngineNotice } from './engine';
 import { targetKeys, updateTarget } from './streamKey';
-import { goLiveCheck, planTargets, targetLabel } from './streamTargets';
+import { goLiveCheck, planTarget, planTargets, targetLabel } from './streamTargets';
 import { requestDualOutput } from './modes';
 import { desktop } from '../platform';
 import { KIND_META, activeScene, makeSource, addSource, bitrateRange, canNestScene, findSource, isWidget, openFilters, openSettings, resLabel, streamReady, studioStore, updateSource, type SourceKind, type StreamSettings } from './store';
@@ -336,12 +336,11 @@ function GoLive({ onClose }: { onClose: () => void }) {
   );
 }
 
-/** 라이브 하기 창의 함께 송출 목록: 이번 방송에 같이 보낼 곳을 켜고 끈다 */
+/** 라이브 하기 창의 함께 송출 목록: [방송 시작]과 같이 시작할 곳을 켜고 끈다 (나머지는 다중 송출 기능 창에서 따로 시작) */
 function GoLiveTargets({ dual }: { dual: boolean }) {
   const targets = useStore(studioStore, (x) => x.stream.targets);
   const keys = useStore(targetKeys, (k) => k);
   const vres = useStore(studioStore, (x) => x.stream.verticalResolution);
-  const { skipped } = planTargets(targets, keys, dual);
   return (
     <section className="space-y-2">
       <div className="flex items-center gap-2">
@@ -353,26 +352,35 @@ function GoLiveTargets({ dual }: { dual: boolean }) {
       {targets.length === 0 ? (
         <p className="text-caption text-text-tertiary">다른 플랫폼이나 세로 화면(쇼츠)도 같이 보내려면 설정 › 송출 › 함께 송출에 추가하세요.</p>
       ) : (
-        <ul className="space-y-1.5">
-          {targets.map((t, i) => {
-            const name = targetLabel(t, i);
-            const why = skipped.find((x) => x.name === name)?.reason;
-            return (
-              <li key={t.id} className="flex items-center gap-3 text-body">
-                <Toggle size="sm" label={`${name} 함께 송출`} on={t.enabled} onChange={(enabled) => updateTarget(t.id, { enabled })} />
-                <span className="flex-1 min-w-0 truncate text-text">{name}</span>
-                <Tag tone="muted">{t.canvas === 'vertical' ? `세로 ${vres.replace('x', '×')}` : '가로'}</Tag>
-                {t.enabled && (why ? <span className="text-caption text-danger-text">{why}</span> : <Tag tone="success">보낼 준비됨</Tag>)}
-              </li>
-            );
-          })}
-        </ul>
+        <>
+          <ul className="space-y-1.5">
+            {targets.map((t, i) => {
+              const name = targetLabel(t, i);
+              const together = t.enabled && t.syncStart;
+              const r = planTarget(t, i, keys, dual);
+              const why = 'reason' in r ? r.reason : null;
+              return (
+                <li key={t.id} className="flex items-center gap-3 text-body">
+                  <Toggle size="sm" label={`${name} 같이 시작`} on={together} onChange={(on) => updateTarget(t.id, on ? { enabled: true, syncStart: true } : { syncStart: false })} />
+                  <span className="flex-1 min-w-0 truncate text-text" translate="no">
+                    {name}
+                  </span>
+                  {t.protocol !== 'rtmp' && <Tag tone="muted">{t.protocol.toUpperCase()}</Tag>}
+                  <Tag tone="muted">{t.canvas === 'vertical' ? `세로 ${vres.replace('x', '×')}` : '가로'}</Tag>
+                  {together ? why ? <span className="text-caption text-danger-text">{why}</span> : <Tag tone="success">같이 시작</Tag> : <span className="text-caption text-text-tertiary">{t.enabled ? '나중에 따로' : '꺼짐'}</span>}
+                </li>
+              );
+            })}
+          </ul>
+          <p className="text-caption text-text-tertiary">방송 중에도 편집기의 [다중 송출] 기능 창에서 곳마다 따로 시작하고 멈출 수 있어요.</p>
+        </>
       )}
     </section>
   );
 }
 
 function StopConfirm({ onClose }: { onClose: () => void }) {
+  const count = useStore(studioStore, (s) => Object.values(s.targetStatus).filter((t) => t.state !== 'off').length);
   return (
     <ChildWindow
       testId="stop-window"
@@ -399,7 +407,7 @@ function StopConfirm({ onClose }: { onClose: () => void }) {
         </>
       }
     >
-      <div className="p-5 text-body text-text">방송을 끝낼까요? 시청자 화면에서 방송이 바로 끝나요.</div>
+      <div className="p-5 text-body text-text">{count > 1 ? `지금 나가는 ${count}곳을 모두 멈출까요? 시청자 화면에서 방송이 바로 끝나요. 한 곳만 멈추려면 [다중 송출] 기능 창을 쓰세요.` : '방송을 끝낼까요? 시청자 화면에서 방송이 바로 끝나요.'}</div>
     </ChildWindow>
   );
 }

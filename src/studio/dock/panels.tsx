@@ -1,13 +1,13 @@
 // 기능 창 목록 (OBS '독'과 같은 것). 편집기에서 리모컨 위젯처럼 추가·닫기·옮기기·크기 조절을 한다 (TileCanvas.tsx).
 // 장면·소스·믹서는 원래 있던 칸(editor/Panels.tsx), 미리보기는 editor/Display.tsx, 나머지 넷은 이 파일에서 만든다.
-import { ArrowRight, Circle, Gauge, ListVideo, Monitor, MonitorUp, Radio, Save, SlidersHorizontal, Square, Clapperboard, Volume2, Webcam, Columns2, Settings, Layers, type LucideIcon } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { ArrowRight, Circle, Play, Gauge, ListVideo, Monitor, MonitorUp, Radio, Save, SlidersHorizontal, Square, Clapperboard, Volume2, Webcam, Columns2, Settings, Layers, type LucideIcon } from 'lucide-react';
+import { useMemo, useRef, type ReactNode } from 'react';
 import { useStore } from '../../state/store';
 import { useNow } from '../../lib/hooks';
 import { DisplayArea } from '../editor/Display';
 import { HeadBtn, MixerPanel, Panel, ScenesPanel, SourcesPanel } from '../editor/Panels';
-import { DROPPED_WARN } from '../agent';
-import { hasEngine, saveReplay, toggleRecording, toggleReplay, toggleVirtualCam } from '../engine';
+import { DROPPED_WARN, startAll, startOutputs, stopAllTargets, stopOutputs } from '../agent';
+import { engineStore, hasEngine, saveReplay, toggleRecording, toggleReplay, toggleVirtualCam } from '../engine';
 import { SBtn } from '../parts';
 import { openSettings, setTransition, studioStore, transition } from '../store';
 import { requestStudioMode } from '../modes';
@@ -176,36 +176,117 @@ function StatsPanel() {
 
 // ------------------------------------------------------------------ 다중 송출
 
+const OUT_TEXT = { live: '나가는 중', starting: '연결 중…', reconnecting: '다시 연결 중…', stopping: '끝내는 중…', off: '멈춤' } as const;
+
+/** 출력마다 초당 프레임 (엔진 통계의 보낸 프레임 수 차이로 잰다) */
+function useOutputFps() {
+  const detail = useStore(engineStore, (e) => e.detail);
+  const prev = useRef<Record<string, { total: number; t: number; fps: number }>>({});
+  return useMemo(() => {
+    const now = Date.now();
+    const out: Record<string, { kbps: number; fps: number }> = {};
+    for (const o of detail?.outputs ?? []) {
+      const p = prev.current[o.id];
+      const dt = p ? (now - p.t) / 1000 : 0;
+      const fps = p && dt > 0.3 && o.total >= p.total ? Math.round((o.total - p.total) / dt) : (p?.fps ?? 0);
+      prev.current[o.id] = { total: o.total, t: now, fps };
+      out[o.id] = { kbps: o.kbps, fps };
+    }
+    return out;
+  }, [detail]);
+}
+
+const clock = (sec: number) => `${Math.floor(sec / 3600)}:${String(Math.floor((sec % 3600) / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
+
 function TargetsPanel() {
   const targets = useStore(studioStore, (s) => s.stream.targets);
   const status = useStore(studioStore, (s) => s.targetStatus);
-  const text = { live: '나가는 중', starting: '연결 중…', reconnecting: '다시 연결 중…', stopping: '끝내는 중…', off: '멈춤' } as const;
+  const liveState = useStore(studioStore, (s) => s.live.state);
+  const rates = useOutputFps();
+  const now = useNow();
+  const on = (id: string) => (status[id]?.state ?? 'off') !== 'off';
+  const anyTargetOn = targets.some((t) => on(t.id));
+  const startable = targets.some((t) => t.enabled && !on(t.id)) || !on('main');
+  const row = (id: string, name: string, tags: string[], dim: boolean) => {
+    const st = status[id];
+    const state = st?.state ?? 'off';
+    const busy = state === 'stopping' || liveState === 'stopping';
+    const r = rates[id];
+    const active = state === 'live' || state === 'reconnecting';
+    return (
+      <div key={id} className={`px-2 py-1.5 rounded-control bg-surface-raised ${dim ? 'opacity-60' : ''}`} data-testid={`out-${id}`}>
+        <div className="flex items-center gap-2 text-caption">
+          <span
+            className={`w-2 h-2 shrink-0 rounded-pill ${state === 'live' ? 'bg-success' : state === 'off' ? (st?.error ? 'bg-danger' : 'bg-line-strong') : 'bg-warning'}`}
+            title={OUT_TEXT[state]}
+          />
+          <span className="flex-1 min-w-0 truncate font-semibold text-text" translate={id === 'main' ? undefined : 'no'}>
+            {name}
+          </span>
+          {tags.map((t) => (
+            <span key={t} className="shrink-0 text-micro text-text-tertiary">
+              {t}
+            </span>
+          ))}
+          <span className="shrink-0 text-micro text-text-secondary">{OUT_TEXT[state]}</span>
+          {state === 'off' ? (
+            <button
+              type="button"
+              aria-label={`${name} 시작`}
+              title="시작"
+              disabled={busy}
+              onClick={() => startOutputs(id === 'main' ? { main: true, targets: [] } : { main: false, targets: [id] })}
+              className="w-6 h-6 shrink-0 rounded-control flex items-center justify-center text-text-secondary hover:text-success-text hover:bg-surface disabled:opacity-40"
+            >
+              <Play size={13} />
+            </button>
+          ) : (
+            <button
+              type="button"
+              aria-label={`${name} 멈춤`}
+              title="멈춤"
+              disabled={busy}
+              onClick={() => stopOutputs([id])}
+              className="w-6 h-6 shrink-0 rounded-control flex items-center justify-center text-text-secondary hover:text-danger-text hover:bg-surface disabled:opacity-40"
+            >
+              <Square size={12} />
+            </button>
+          )}
+        </div>
+        {active && (
+          <div className="pl-4 flex flex-wrap gap-x-2 text-micro text-text-tertiary font-num">
+            <span>{clock(st?.since ? Math.max(0, Math.floor((now - st.since) / 1000)) : 0)}</span>
+            {r && <span>{r.kbps.toLocaleString()} kbps</span>}
+            {r && r.fps > 0 && <span>{r.fps} fps</span>}
+            {st?.shared && <span title="기본 송출의 압축을 같이 써서 컴퓨터가 덜 바빠요">압축 같이 씀</span>}
+          </div>
+        )}
+        {st?.error && state === 'off' && <div className="pl-4 text-micro text-danger-text">{st.error}</div>}
+      </div>
+    );
+  };
   return (
     <Panel
       title="다중 송출"
       testId="panel-targets"
       actions={
-        <HeadBtn label="함께 송출 설정" onClick={() => openSettings('stream')}>
-          <Settings size={14} />
-        </HeadBtn>
+        <>
+          <HeadBtn label="모두 시작" onClick={startAll} disabled={!startable || liveState === 'stopping'}>
+            <Play size={14} />
+          </HeadBtn>
+          <HeadBtn label="함께 송출 모두 멈춤" onClick={stopAllTargets} disabled={!anyTargetOn}>
+            <Square size={13} />
+          </HeadBtn>
+          <HeadBtn label="함께 송출 설정" onClick={() => openSettings('stream')}>
+            <Settings size={14} />
+          </HeadBtn>
+        </>
       }
     >
       <div className="flex-1 min-h-0 overflow-y-auto p-2 space-y-1">
-        {targets.length === 0 && <p className="px-1 py-2 text-caption text-text-tertiary">함께 송출할 곳이 없어요. 설정 › 방송에서 다른 플랫폼을 더하면 한 번에 같이 내보내요.</p>}
-        {targets.map((t, i) => {
-          const st = status[t.id];
-          return (
-            <div key={t.id} className="px-2 py-1.5 rounded-control bg-surface-raised">
-              <div className="flex items-center gap-2 text-caption">
-                <span className={`w-2 h-2 shrink-0 rounded-pill ${!st ? (t.enabled ? 'bg-line-strong' : 'bg-transparent border border-line-strong') : st.state === 'live' ? 'bg-success' : st.state === 'off' ? 'bg-danger' : 'bg-warning'}`} />
-                <span className="flex-1 min-w-0 truncate font-semibold text-text">{targetLabel(t, i)}</span>
-                <span className="shrink-0 text-micro text-text-tertiary">{t.canvas === 'vertical' ? '세로' : '가로'}</span>
-                <span className="shrink-0 text-micro text-text-secondary">{st ? text[st.state] : t.enabled ? '대기' : '꺼짐'}</span>
-              </div>
-              {st?.error && <div className="pl-4 text-micro text-danger-text">{st.error}</div>}
-            </div>
-          );
-        })}
+        {row('main', '기본 송출', [], false)}
+        {targets.map((t, i) => row(t.id, targetLabel(t, i), [...(t.protocol !== 'rtmp' ? [t.protocol.toUpperCase()] : []), t.canvas === 'vertical' ? '세로' : '가로'], !t.enabled && !on(t.id)))}
+        {targets.length === 0 && <p className="px-1 py-2 text-caption text-text-tertiary">함께 송출할 곳이 없어요. 설정 › 송출에서 다른 플랫폼을 더하면 한 번에 같이 내보내요.</p>}
       </div>
     </Panel>
   );
