@@ -38,7 +38,12 @@ if (location.hash.startsWith('#/overlay')) {
       const next = lang();
       if (next === shown) return;
       shown = next;
-      void loadLanguage(next).then(draw);
+      // 늦게 끝난 이전 요청은 loadLanguage가 버린다. 번역표를 못 불러오면 한국어 그대로 다시 그린다
+      void loadLanguage(next)
+        .catch(() => (lang() === next ? loadLanguage('ko') : undefined))
+        .then(() => {
+          if (lang() === next) draw();
+        });
     });
   });
 }

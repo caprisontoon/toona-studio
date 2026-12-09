@@ -87,12 +87,26 @@ export interface InstallHooks {
   beforeInstall: () => Promise<void>;
   /** 정리가 끝난 뒤 프로그램을 끈다 (방송 중 닫기 확인 없이) */
   quit: () => void;
+  /** 기본 방식(quitAndInstall)으로 끄기 전에 방송 중 닫기 확인을 끈다 */
+  allowQuit: () => void;
+  /** 방송·녹화·리플레이 버퍼 중인지 (그동안은 설치를 미룬다) */
+  isBusy: () => boolean;
+}
+
+/** 방송·녹화가 끝날 때까지 기다린다 (10초마다 확인) */
+async function waitIdle(hooks: InstallHooks) {
+  if (!hooks.isBusy()) return;
+  appLog('info', '[업데이트] 방송·녹화 중이라 끝난 뒤에 설치해요');
+  while (hooks.isBusy()) await new Promise((r) => setTimeout(r, 10_000));
+  appLog('info', '[업데이트] 방송·녹화가 끝나 설치를 시작해요');
 }
 
 let installing = false;
 async function install(info: UpdateDownloadedEvent, hooks: InstallHooks) {
   if (installing) return;
   installing = true;
+  // 방송 중에 엔진을 끄면 송출이 끊긴다: 끝날 때까지 미룬다
+  await waitIdle(hooks);
   const from = app.getVersion();
   const to = info.version;
   const file = info.downloadedFile;
@@ -155,6 +169,7 @@ async function install(info: UpdateDownloadedEvent, hooks: InstallHooks) {
   }
   // 도우미를 못 띄우면 electron-updater 기본 방식 (조용히 설치, 설치 후 실행)
   appLog('info', '[업데이트] 기본 방식으로 설치해요');
+  hooks.allowQuit();
   autoUpdater.quitAndInstall(true, true);
 }
 

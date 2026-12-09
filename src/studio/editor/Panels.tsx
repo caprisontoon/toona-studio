@@ -236,7 +236,8 @@ function SceneMenu({ id, name, onRename, canDelete }: { id: string; name: string
     fn();
   };
   return (
-    <span onClick={(e) => e.stopPropagation()}>
+    // 메뉴는 화면 맨 위(포털)에 그려져도 React 이벤트는 장면 줄까지 올라온다: 두 번 누르기(이름 바꾸기·방송 장면 바꾸기)도 막는다
+    <span onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()} onContextMenu={(e) => e.stopPropagation()}>
       <button ref={btn} aria-label="장면 메뉴" onClick={() => setOpen((v) => !v)} className="w-6 h-6 rounded-tag flex items-center justify-center text-text-tertiary opacity-0 group-hover:opacity-100 focus:opacity-100 hover:text-text">
         <MoreHorizontal size={15} />
       </button>
@@ -409,7 +410,7 @@ function GroupRow({ g, members }: { g: SourceGroup; members: StudioSource[] }) {
       <RowIcon label={allHidden ? '그룹 보이기' : '그룹 숨기기'} on={allHidden} onClick={() => updateGroupSources(g.id, { visible: allHidden })}>
         {allHidden ? <EyeOff size={14} /> : <Eye size={14} />}
       </RowIcon>
-      <span onClick={(e) => e.stopPropagation()}>
+      <span onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()} onContextMenu={(e) => e.stopPropagation()}>
         <button ref={btn} aria-label="그룹 메뉴" onClick={() => setOpen((v) => !v)} className="w-6 h-6 rounded-tag flex items-center justify-center text-text-tertiary opacity-0 group-hover:opacity-100 focus:opacity-100 hover:text-text">
           <MoreHorizontal size={15} />
         </button>

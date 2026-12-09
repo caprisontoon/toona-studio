@@ -12,6 +12,7 @@ import { ChildWindow } from '../Window';
 import { KIND_META, activeScene, addSource, setWidgetOption, studioStore, updateSource, type WidgetKind, type WidgetOptions } from '../store';
 import { WIDGET_INFO, WIDGET_TABS, type Field } from './catalog';
 import { fireTest } from '../testWidgets';
+import { DraftNumber } from '../../components/ui';
 
 export function WidgetEditor({ kind }: { kind: WidgetKind }) {
   const options = useStore(studioStore, (s) => s.widgetSettings[kind]);
@@ -186,7 +187,7 @@ function SourceSection({ kind }: { kind: WidgetKind }) {
         ).map(([l, k, base]) => (
           <label key={k} className="block">
             <span className="block text-caption text-text-secondary mb-1">{l} (px)</span>
-            <input type="number" aria-label={l} disabled={src.locked} value={Math.round(src[k] * base)} onChange={(e) => updateSource(src.id, { [k]: Number(e.target.value) / base })} className={`${inputCls} font-num`} />
+            <DraftNumber aria-label={l} disabled={src.locked} min={k === 'w' || k === 'h' ? 8 : -base} max={base * 2} value={Math.round(src[k] * base)} onCommit={(v) => updateSource(src.id, { [k]: v / base })} className={`${inputCls} font-num`} />
           </label>
         ))}
       </div>

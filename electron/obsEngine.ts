@@ -14,6 +14,7 @@ import { FILTER_META, obsFilterSettings, type SourceFilter } from '../src/studio
 import { clampCrop, cropPixels, hasCrop, type Crop } from '../src/studio/transform';
 import type { AudioChannel } from '../src/studio/store';
 import { planTransition } from '../src/studio/transitions';
+import { MAX_TARGETS, sharesMainEncoder } from '../src/studio/streamTargets';
 import {
   CANVAS,
   VCANVAS,
@@ -40,6 +41,7 @@ import {
   type OptimizeRequest,
   type OptimizeResult,
   type StreamTargetStart,
+  type TargetsStart,
   type DeviceKind,
   type DeviceList,
   type DisplayRect,
@@ -108,8 +110,21 @@ interface OsnOutput {
 type Osn = any;
 
 const SERVICE_NAME = 'toona-service';
-/** 함께 송출 대상 최대 수 (기본 송출 빼고) */
-const MAX_TARGETS = 4;
+
+/** 함께 송출 대상 하나의 출력 */
+interface TargetOut {
+  out: OsnOutput;
+  state: OutputState;
+  t: StreamTargetStart;
+  /** 화질 같게인 대상이 따로 압축할 때 쓰는 기본 송출 설정 */
+  enc: { encoder: StreamStart['encoder']; bitrate: number };
+  /** 기본 송출 압축을 같이 씀 */
+  shared: boolean;
+  /** 따로 압축으로 다시 시작한 것 (또 다시 하지 않는다) */
+  retried: boolean;
+  /** 한 번이라도 나갔음 */
+  live: boolean;
+}
 
 /** 엔진이 쓰는 경로 (엔진은 별도 프로세스라 electron app을 못 써서 메인 프로세스가 알려 준다) */
 export interface EnginePaths {
@@ -255,7 +270,7 @@ export class ObsEngine {
   private itemsAdded = false;
   private lastRecordFolder = '';
   /** 함께 송출: 대상 id → 출력 */
-  private extra = new Map<string, { out: OsnOutput; state: OutputState }>();
+  private extra = new Map<string, TargetOut>();
   /** 세로 화면이 만들어지기 전에 온 세로 미리보기 요청 (만들어지면 연다) */
   private pendingVertical: { handle: Buffer; rect: DisplayRect; dark: boolean } | null = null;
   private videoConfig: VideoConfig = { width: 1280, height: 720, fps: 30 };
@@ -281,8 +296,6 @@ export class ObsEngine {
   /** 기본 송출(설정 › 방송)만의 상태 */
   private mainState: OutputState = 'off';
   private mainError: string | undefined;
-  /** 함께 송출이 있는 방송 (기본 송출 상태도 대상처럼 'main'으로 알린다) */
-  private multi = false;
   /** 사용자가 [방송 종료]를 눌렀음 (이때 끝나는 건 오류로 알리지 않는다) */
   private userStopping = false;
   private recordingState: OutputState = 'off';
@@ -361,14 +374,17 @@ export class ObsEngine {
     }
   }
 
+  /** 끄는 중: 장면 맞추기·화면 설정 바꾸기·새 출력 시작을 하지 않는다 (정리하는 동안 엔진을 다시 건드리지 않게) */
+  private closing = false;
+
   private ready() {
-    return this.status.state === 'ready' && !!this.osn;
+    return this.status.state === 'ready' && !!this.osn && !this.closing;
   }
 
   // ---------------------------------------------------------------- 비디오·오디오
 
   private applyVideo() {
-    if (!this.video) return;
+    if (!this.video || this.closing) return;
     const { width, height, fps } = this.videoConfig;
     this.video.video = videoInfo(CANVAS, width, height, fps);
     this.applyVertical();
@@ -499,6 +515,8 @@ export class ObsEngine {
     this.audio.delete(id);
     delete this.levels[id];
     try {
+      for (const f of a.filters.map.values()) this.dropFilter(a.input, f);
+      a.filters.map.clear();
       this.osn.Global.setOutputSource(a.channel, null);
       a.volmeter.detach();
       a.volmeter.destroy();
@@ -617,7 +635,13 @@ export class ObsEngine {
       const nesting = acceptedNesting(snap.scenes);
       // 장면 복제 복사본은 원래 장면의 입력을 쓰므로 원래 장면들을 먼저 맞춘다
       const ordered = [...snap.scenes].sort((a, b) => Number(!!a.copyOf) - Number(!!b.copyOf));
-      for (const sc of ordered) this.syncScene(this.scenes.get(sc.id)!, sc.sources, sc.copyOf ? null : snap.selectedSourceId, sc.id, nesting, sc.copyOf);
+      // 장면 하나가 실패해도 나머지 장면·방송 장면 바꾸기는 계속한다
+      for (const sc of ordered)
+        try {
+          this.syncScene(this.scenes.get(sc.id)!, sc.sources, sc.copyOf ? null : snap.selectedSourceId, sc.id, nesting, sc.copyOf);
+        } catch (e) {
+          console.warn('[engine] 장면 맞추기 실패', sc.id, e);
+        }
       this.applyTransition(snap);
       // 스튜디오 모드 T바
       let tbarDone = false;
@@ -674,88 +698,94 @@ export class ObsEngine {
     const seen = new Set<string>();
     // 아래(마지막)부터 추가해야 OBS 순서가 맞는다
     for (const src of [...sources].reverse()) {
-      const plan = planInput(src, this.overlayBase);
-      // 장면 안에 장면: 없는 장면·돌고 도는 넣기는 건너뛴다 (있던 항목은 아래에서 정리)
-      const nested = plan.type.startsWith('scene:') ? plan.type.slice(6) : null;
-      if (nested !== null && (!this.scenes.has(nested) || !nesting.has(`${sceneId}/${src.id}`))) continue;
-      // 복사본: 원래 장면에 아직(또는 이제) 없는 입력은 건너뛴다
-      const shared = copyOf && nested === null ? this.scenes.get(copyOf)?.items.get(src.id) : undefined;
-      if (copyOf && nested === null && !shared) continue;
-      seen.add(src.id);
-      const settingsKey = JSON.stringify(plan.settings);
-      let t = entry.items.get(src.id);
-      if (t && (t.type !== plan.type || (shared && t.input !== shared.input))) {
-        this.dropItem(t);
-        entry.items.delete(src.id);
-        t = undefined;
+      // 소스 하나가 실패해도(장치 없음 등) 다른 소스는 계속 맞춘다. 이미 있던 항목은 지우지 않는다
+      try {
+        const plan = planInput(src, this.overlayBase);
+        // 장면 안에 장면: 없는 장면·돌고 도는 넣기는 건너뛴다 (있던 항목은 아래에서 정리)
+        const nested = plan.type.startsWith('scene:') ? plan.type.slice(6) : null;
+        if (nested !== null && (!this.scenes.has(nested) || !nesting.has(`${sceneId}/${src.id}`))) continue;
+        // 복사본: 원래 장면에 아직(또는 이제) 없는 입력은 건너뛴다
+        const shared = copyOf && nested === null ? this.scenes.get(copyOf)?.items.get(src.id) : undefined;
+        if (copyOf && nested === null && !shared) continue;
+        seen.add(src.id);
+        const settingsKey = JSON.stringify(plan.settings);
+        let t = entry.items.get(src.id);
+        if (t && (t.type !== plan.type || (shared && t.input !== shared.input))) {
+          this.dropItem(t);
+          entry.items.delete(src.id);
+          t = undefined;
+        }
+        if (!t && nested) {
+          const input = this.scenes.get(nested)!.scene.source;
+          const item = entry.scene.add(input);
+          // 항목을 가로 화면(캔버스)에 붙인다. 엔진은 미리보기와 같은 캔버스의 항목에만 선택 테두리를 그린다 (설치 파일 분석: OSN DrawSelectedSource)
+          this.setCanvas(item, this.video);
+          item.boundsAlignment = 0;
+          t = { input, item, settingsKey, type: plan.type, transformKey: '', visible: true, filters: newFilterSet(), crop: null, cropKey: '', overlay: false, volume: 1, fader: null, adv: '', ref: true };
+          entry.items.set(src.id, t);
+          entry.order = '';
+          this.itemsAdded = true;
+        } else if (!t && shared) {
+          // 복사본 항목: 원래 장면의 입력을 그대로 넣는다 (속성·필터·소리는 원래 장면 쪽에서 맞춘다)
+          const item = entry.scene.add(shared.input);
+          this.setCanvas(item, this.video);
+          item.boundsAlignment = 0;
+          t = { input: shared.input, item, settingsKey, type: plan.type, transformKey: '', visible: true, filters: newFilterSet(), crop: null, cropKey: '', overlay: false, volume: 1, fader: null, adv: '', ref: true };
+          entry.items.set(src.id, t);
+          entry.order = '';
+        } else if (!t) {
+          const input: OsnInput = osn.InputFactory.create(plan.type, obsInputName(src.id), plan.settings);
+          // 위젯 소리(TTS·영상 후원)는 방송에 섞고 스트리머도 듣게 한다 (위젯 화면만: 사용자가 넣은 웹 페이지는 다른 소스처럼)
+          if (plan.type === 'browser_source' && plan.fit === 'exact') input.monitoringType = 2;
+          // 장면 소스 소리(미디어·웹 페이지 등)는 1번 트랙(전체 소리)에만. 위젯 화면은 믹서의 위젯 소리 설정을 따른다
+          else
+            try {
+              input.audioMixers = 1;
+            } catch {
+              /* 소리가 없는 소스 */
+            }
+          // 캔버스가 하나라 지정하지 않는다 (지정하려면 transform도 함께 줘야 함)
+          const item = entry.scene.add(input);
+          // 항목을 가로 화면(캔버스)에 붙인다. 엔진은 미리보기와 같은 캔버스의 항목에만 선택 테두리를 그린다 (설치 파일 분석: OSN DrawSelectedSource)
+          this.setCanvas(item, this.video);
+          item.boundsAlignment = 0;
+          t = { input, item, settingsKey, type: plan.type, transformKey: '', visible: true, filters: newFilterSet(), crop: null, cropKey: '', overlay: plan.type === 'browser_source' && plan.fit === 'exact', volume: 1, fader: null, adv: '' };
+          entry.items.set(src.id, t);
+          entry.order = '';
+          this.itemsAdded = true;
+        } else if (t.settingsKey !== settingsKey && !t.ref) {
+          t.input.update(plan.settings);
+          t.settingsKey = settingsKey;
+        }
+        const tr = planTransform(src, plan);
+        const transformKey = JSON.stringify(tr);
+        if (t.transformKey !== transformKey) {
+          applyTransform(t.item, tr, t.transformKey ? t.tr : undefined);
+          t.tr = tr;
+          t.transformKey = transformKey;
+        }
+        this.syncVertical(entry, t, src, plan);
+        t.crop = hasCrop(src.xf?.crop) ? clampCrop(src.xf?.crop) : null;
+        this.applyCrop(t);
+        const hv = horizontalVisible(src);
+        if (t.visible !== hv) {
+          t.item.visible = hv;
+          t.visible = hv;
+        }
+        // (선택 표시는 화면 위 투명한 창이 그린다. OBS에도 알려 두되, 값을 읽지 않고 바뀔 때만 보낸다)
+        // 선택 여부 (엔진 쪽 상태 맞추기). 값을 읽지 않고 바뀔 때만 보낸다
+        const sel = src.id === selected;
+        if (t.sel !== sel) {
+          t.item.selected = sel;
+          if (t.vitem) t.vitem.selected = sel;
+          t.sel = sel;
+        }
+        // 장면에 건 필터는 그 장면을 쓰는 모든 곳에 걸리므로 장면 소스에는 필터를 쓰지 않는다
+        if (!t.ref) this.syncFilters(t.input, t.filters, src.filters, src.id);
+      } catch (e) {
+        if (entry.items.has(src.id)) seen.add(src.id);
+        console.warn('[engine] 소스 맞추기 실패', src.id, e);
       }
-      if (!t && nested) {
-        const input = this.scenes.get(nested)!.scene.source;
-        const item = entry.scene.add(input);
-        // 항목을 가로 화면(캔버스)에 붙인다. 엔진은 미리보기와 같은 캔버스의 항목에만 선택 테두리를 그린다 (설치 파일 분석: OSN DrawSelectedSource)
-        this.setCanvas(item, this.video);
-        item.boundsAlignment = 0;
-        t = { input, item, settingsKey, type: plan.type, transformKey: '', visible: true, filters: newFilterSet(), crop: null, cropKey: '', overlay: false, volume: 1, fader: null, adv: '', ref: true };
-        entry.items.set(src.id, t);
-        entry.order = '';
-        this.itemsAdded = true;
-      } else if (!t && shared) {
-        // 복사본 항목: 원래 장면의 입력을 그대로 넣는다 (속성·필터·소리는 원래 장면 쪽에서 맞춘다)
-        const item = entry.scene.add(shared.input);
-        this.setCanvas(item, this.video);
-        item.boundsAlignment = 0;
-        t = { input: shared.input, item, settingsKey, type: plan.type, transformKey: '', visible: true, filters: newFilterSet(), crop: null, cropKey: '', overlay: false, volume: 1, fader: null, adv: '', ref: true };
-        entry.items.set(src.id, t);
-        entry.order = '';
-      } else if (!t) {
-        const input: OsnInput = osn.InputFactory.create(plan.type, obsInputName(src.id), plan.settings);
-        // 위젯 소리(TTS·영상 후원)는 방송에 섞고 스트리머도 듣게 한다
-        if (plan.type === 'browser_source') input.monitoringType = 2;
-        // 장면 소스 소리(미디어·웹 페이지 등)는 1번 트랙(전체 소리)에만. 위젯 화면은 믹서의 위젯 소리 설정을 따른다
-        else
-          try {
-            input.audioMixers = 1;
-          } catch {
-            /* 소리가 없는 소스 */
-          }
-        // 캔버스가 하나라 지정하지 않는다 (지정하려면 transform도 함께 줘야 함)
-        const item = entry.scene.add(input);
-        // 항목을 가로 화면(캔버스)에 붙인다. 엔진은 미리보기와 같은 캔버스의 항목에만 선택 테두리를 그린다 (설치 파일 분석: OSN DrawSelectedSource)
-        this.setCanvas(item, this.video);
-        item.boundsAlignment = 0;
-        t = { input, item, settingsKey, type: plan.type, transformKey: '', visible: true, filters: newFilterSet(), crop: null, cropKey: '', overlay: plan.type === 'browser_source' && plan.fit === 'exact', volume: 1, fader: null, adv: '' };
-        entry.items.set(src.id, t);
-        entry.order = '';
-        this.itemsAdded = true;
-      } else if (t.settingsKey !== settingsKey && !t.ref) {
-        t.input.update(plan.settings);
-        t.settingsKey = settingsKey;
-      }
-      const tr = planTransform(src, plan);
-      const transformKey = JSON.stringify(tr);
-      if (t.transformKey !== transformKey) {
-        applyTransform(t.item, tr, t.transformKey ? t.tr : undefined);
-        t.tr = tr;
-        t.transformKey = transformKey;
-      }
-      this.syncVertical(entry, t, src, plan);
-      t.crop = hasCrop(src.xf?.crop) ? clampCrop(src.xf?.crop) : null;
-      this.applyCrop(t);
-      const hv = horizontalVisible(src);
-      if (t.visible !== hv) {
-        t.item.visible = hv;
-        t.visible = hv;
-      }
-      // (선택 표시는 화면 위 투명한 창이 그린다. OBS에도 알려 두되, 값을 읽지 않고 바뀔 때만 보낸다)
-      // 선택 여부 (엔진 쪽 상태 맞추기). 값을 읽지 않고 바뀔 때만 보낸다
-      const sel = src.id === selected;
-      if (t.sel !== sel) {
-        t.item.selected = sel;
-        if (t.vitem) t.vitem.selected = sel;
-        t.sel = sel;
-      }
-      // 장면에 건 필터는 그 장면을 쓰는 모든 곳에 걸리므로 장면 소스에는 필터를 쓰지 않는다
-      if (!t.ref) this.syncFilters(t.input, t.filters, src.filters, src.id);
     }
     for (const [id, t] of entry.items) {
       if (seen.has(id)) continue;
@@ -978,6 +1008,12 @@ export class ObsEngine {
 
   private dropItem(t: Tracked) {
     try {
+      // 이 항목이 붙인 필터도 놓는다 (안 놓으면 엔진 쪽에 남는다)
+      // 방송 중인 장면 복제 복사본이 아직 보여 주는 입력이면 필터도 그대로 둔다 (방송 화면이 바뀌지 않게)
+      if (!t.ref && !this.shownByCopy(t.input)) {
+        for (const f of t.filters.map.values()) this.dropFilter(t.input, f);
+        t.filters.map.clear();
+      }
       if (t.fader) {
         t.fader.detach();
         t.fader.destroy();
@@ -1013,23 +1049,35 @@ export class ObsEngine {
   }
 
   // ---------------------------------------------------------------- 송출
+  //
+  // 다중 송출: 기본 송출(설정 › 방송)과 함께 송출 대상은 하나씩 따로 켜고 끌 수 있다.
+  // 하나라도 나가면 방송 중이고 모두 꺼져야 방송이 끝난다 (프리즘 라이브와 같음).
+  // 가로 화면 + 화질 같게인 대상은 기본 송출이 나가는 동안 그 압축(인코더)을 같이 쓴다 → 컴퓨터가 덜 바쁘다.
+  // 기본 송출이 아직 연결 중이면 연결될 때까지 기다렸다가 시작한다 (기본 송출이 실패하면 따로 압축해서 시작).
+
+  /** 연 출력 → 우리가 만든 인코더·서비스 (OSN getter는 매번 새 객체를 돌려줘서 직접 들고 있는다) */
+  private outParts = new Map<OsnOutput, { v: any; a: any; svc: any; shared: boolean }>();
+  /** 인코더 → 쓰는 출력 수 (0이 되어야 놓아준다) */
+  private encRefs = new Map<any, number>();
+  /** 기본 송출이 연결되길 기다리는 대상 (연결되면 압축을 같이 써서 시작) */
+  private pending = new Map<string, { t: StreamTargetStart; enc: { encoder: StreamStart['encoder']; bitrate: number } }>();
+  /** 사용자가 기본 송출만 멈춤 (이때 끝나는 건 오류로 알리지 않는다) */
+  private mainUserStop = false;
+  /** 이번 기본 송출이 한 번이라도 나갔음 (연결도 못 하고 끝나면 '같이 멈춤'을 적용하지 않는다) */
+  private mainEverLive = false;
 
   startStream(opts: StreamStart): { ok: true } | { ok: false; error: string } {
     if (!this.ready() || !this.video) return { ok: false, error: '방송 엔진이 준비되지 않았어요.' };
-    // 연결 실패로 끝나 아직 정리 전인 출력은 지금 정리한다
-    if (this.mainState === 'off' && this.stream) this.releaseStream();
-    for (const [id, x] of this.extra)
-      if (x.state === 'off') {
-        this.extra.delete(id);
-        this.releaseOutput(x.out);
-      }
-    if (this.streamState !== 'off' || this.extra.size) return { ok: false, error: '이미 방송 중이에요.' };
+    this.sweepOutputs();
+    if (this.mainState !== 'off') return { ok: false, error: '이미 방송 중이에요.' };
+    // 다시 시작하면 [방송 종료] 중이던 것은 취소된 것으로 본다 (남은 출력이 끝나는 중이어도 전체 상태는 출력들로 다시 따진다)
     this.userStopping = false;
     this.mainError = undefined;
-    this.multi = (opts.targets ?? []).length > 0;
+    this.mainUserStop = false;
+    this.mainEverLive = false;
     try {
       this.applyVideoIfIdle();
-      const stream = this.makeStream(opts, this.video, 'main');
+      const stream = this.makeStream({ ...opts, protocol: 'rtmp', audioBitrate: 160 }, this.video, 'main');
       // 이미 정리한 예전 출력의 늦은 신호는 무시
       stream.signalHandler = (s) => {
         if (this.stream === stream) this.onStreamSignal(s);
@@ -1039,99 +1087,201 @@ export class ObsEngine {
       stream.start();
     } catch (e) {
       this.releaseStream();
-      this.multi = false;
       this.setMain('off', e instanceof Error ? e.message : String(e));
       return { ok: false, error: e instanceof Error ? e.message : String(e) };
     }
-    // 함께 송출: 하나가 실패해도 나머지는 계속 (대상마다 상태를 따로 알린다).
-    // 기본 송출이 실패해도 함께 송출은 계속하고, 모두 끊겨야 방송이 끝난다 (프리즘 라이브와 같음)
-    const seen = new Set<string>();
-    for (const t of (opts.targets ?? []).slice(0, MAX_TARGETS)) {
-      if (!t || typeof t.id !== 'string' || seen.has(t.id)) continue;
-      seen.add(t.id);
-      this.startTarget(t, opts);
-    }
+    // 같이 시작할 대상: 하나가 실패해도 나머지는 계속 (대상마다 상태를 따로 알린다)
+    this.startTargetList(opts.targets ?? [], opts);
     return { ok: true };
   }
 
-  /** 송출 출력 하나 만들기 (아직 시작 전). tag는 OBS 객체 이름을 겹치지 않게 */
-  private makeStream(o: { server: string; key: string; encoder: StreamStart['encoder']; bitrate: number }, video: OsnVideo, tag: string): OsnOutput {
-    const osn = this.osn;
-    const stream: OsnOutput = osn.SimpleStreamingFactory.create();
-    const encoderId = pickEncoder(o.encoder, this.status.state === 'ready' ? this.status.encoders : []);
-    stream.videoEncoder = osn.VideoEncoderFactory.create(encoderId, `toona-stream-video-${tag}`, { rate_control: 'CBR', bitrate: o.bitrate, keyint_sec: 2, bf: 0 });
-    const aac = osn.AudioEncoderFactory.create('ffmpeg_aac', `toona-stream-audio-${tag}`);
-    aac.bitrate = 160;
-    stream.audioEncoder = aac;
-    stream.service = osn.ServiceFactory.create('rtmp_custom', `${SERVICE_NAME}-${tag}`, { server: o.server, key: o.key, use_auth: false });
-    stream.enforceServiceBitrate = false;
-    stream.video = video;
-    stream.delay = osn.DelayFactory.create();
-    const reconnect = osn.ReconnectFactory.create();
-    reconnect.enabled = true;
-    reconnect.retryDelay = 5;
-    reconnect.maxRetries = 20;
-    stream.reconnect = reconnect;
-    const network = osn.NetworkFactory.create();
-    network.enableDynamicBitrate = true;
-    stream.network = network;
-    return stream;
+  /** 대상만 시작 (기본 송출과 관계없이, 이미 나가는 대상은 그대로) */
+  startTargets(opts: TargetsStart): { ok: true } | { ok: false; error: string } {
+    if (!this.ready() || !this.video) return { ok: false, error: '방송 엔진이 준비되지 않았어요.' };
+    this.sweepOutputs();
+    this.userStopping = false;
+    if (this.streamState === 'off') this.mainError = undefined;
+    if (this.extra.size + this.pending.size === 0) this.applyVideoIfIdle();
+    this.startTargetList(opts.targets ?? [], opts);
+    return { ok: true };
   }
 
-  private startTarget(t: StreamTargetStart, opts: StreamStart) {
-    const video = t.canvas === 'vertical' ? this.vvideo : this.video;
-    if (!video) return this.emitTarget(t.id, 'off', '세로 화면이 없어요. 위쪽 메뉴에서 [가로/세로 모드]를 켜 주세요.');
-    if (!t.server || !t.key) return this.emitTarget(t.id, 'off', '서버 주소나 스트림 키가 비어 있어요.');
-    let out: OsnOutput | null = null;
-    try {
-      out = this.makeStream({ server: t.server, key: t.key, encoder: opts.encoder, bitrate: opts.bitrate }, video, `t${this.extra.size + 1}`);
-      out.signalHandler = (s) => this.onTargetSignal(t.id, s);
-      this.extra.set(t.id, { out, state: 'starting' });
-      this.emitTarget(t.id, 'starting');
-      out.start();
-    } catch (e) {
-      this.extra.delete(t.id);
-      if (out) this.releaseOutput(out);
-      this.emitTarget(t.id, 'off', e instanceof Error ? e.message : String(e));
+  private startTargetList(list: StreamTargetStart[], enc: { encoder: StreamStart['encoder']; bitrate: number }) {
+    const seen = new Set<string>();
+    for (const t of list) {
+      if (!t || typeof t.id !== 'string' || !t.id || t.id === 'main' || seen.has(t.id)) continue;
+      seen.add(t.id);
+      if (this.extra.has(t.id) || this.pending.has(t.id)) continue;
+      if (this.extra.size + this.pending.size >= MAX_TARGETS) {
+        this.emitTarget(t.id, 'off', `함께 송출은 ${MAX_TARGETS}곳까지 할 수 있어요.`);
+        continue;
+      }
+      this.startTarget(t, enc);
     }
   }
 
+  /** 끝났는데 아직 정리 전인 출력은 지금 정리한다 (연결 실패로 끝난 출력 등) */
+  private sweepOutputs() {
+    if (this.mainState === 'off' && this.stream) this.releaseStream();
+    for (const [id, x] of this.extra)
+      if (x.state === 'off') {
+        this.extra.delete(id);
+        this.releaseOutput(x.out);
+      }
+  }
+
+  /** 기본 송출 출력의 압축을 같이 쓸 수 있는지 (기본 송출이 나가는 중이어야 한다) */
+  private mainParts() {
+    if (!this.stream || this.mainState !== 'live') return null;
+    return this.outParts.get(this.stream) ?? null;
+  }
+
+  /**
+   * 송출 출력 하나 만들기 (아직 시작 전). tag는 OBS 객체 이름을 겹치지 않게.
+   * share가 있으면 그 인코더를 같이 쓴다 (가로 화면 + 화질 같게)
+   */
+  private makeStream(
+    o: { server: string; key: string; encoder: StreamStart['encoder']; bitrate: number; protocol: 'rtmp' | 'srt' | 'whip'; audioBitrate: number },
+    video: OsnVideo,
+    tag: string,
+    share?: { v: any; a: any } | null,
+  ): OsnOutput {
+    const osn = this.osn;
+    const stream: OsnOutput = osn.SimpleStreamingFactory.create();
+    let v: any;
+    let a: any;
+    let svc: any;
+    try {
+      if (share) {
+        v = share.v;
+        a = share.a;
+      } else {
+        const encoderId = pickEncoder(o.encoder, this.status.state === 'ready' ? this.status.encoders : []);
+        v = osn.VideoEncoderFactory.create(encoderId, `toona-stream-video-${tag}`, { rate_control: 'CBR', bitrate: o.bitrate, keyint_sec: 2, bf: 0 });
+        // WHIP(웹RTC)는 소리를 Opus로 보내야 한다
+        a = osn.AudioEncoderFactory.create(o.protocol === 'whip' ? 'ffmpeg_opus' : 'ffmpeg_aac', `toona-stream-audio-${tag}`);
+        a.bitrate = o.audioBitrate;
+      }
+      stream.videoEncoder = v;
+      stream.audioEncoder = a;
+      // SRT·RIST는 OBS처럼 사용자 지정 서버(rtmp_custom)에 srt:// 주소를 넣으면 엔진이 MPEG-TS로 보낸다
+      svc =
+        o.protocol === 'whip'
+          ? osn.ServiceFactory.create('whip_custom', `${SERVICE_NAME}-${tag}`, { server: o.server, bearer_token: o.key })
+          : osn.ServiceFactory.create('rtmp_custom', `${SERVICE_NAME}-${tag}`, { server: o.server, key: o.key, use_auth: false });
+      stream.service = svc;
+      stream.enforceServiceBitrate = false;
+      stream.video = video;
+      stream.delay = osn.DelayFactory.create();
+      const reconnect = osn.ReconnectFactory.create();
+      reconnect.enabled = true;
+      reconnect.retryDelay = 5;
+      reconnect.maxRetries = 20;
+      stream.reconnect = reconnect;
+      const network = osn.NetworkFactory.create();
+      network.enableDynamicBitrate = !share;
+      stream.network = network;
+    } catch (e) {
+      // 만들다 실패하면 이 출력이 만든 것만 정리 (같이 쓰는 인코더는 건드리지 않는다)
+      try {
+        osn.SimpleStreamingFactory.destroy(stream);
+        if (!share) {
+          v?.release?.();
+          a?.release?.();
+        }
+        if (svc) osn.ServiceFactory.destroy(svc);
+      } catch {
+        /* 무시 */
+      }
+      throw e;
+    }
+    for (const enc of [v, a]) this.encRefs.set(enc, (this.encRefs.get(enc) ?? 0) + 1);
+    this.outParts.set(stream, { v, a, svc, shared: !!share });
+    return stream;
+  }
+
+  private startTarget(t: StreamTargetStart, enc: { encoder: StreamStart['encoder']; bitrate: number }, own = false): void {
+    const video = t.canvas === 'vertical' ? this.vvideo : this.video;
+    if (!video) return this.emitTarget(t.id, 'off', '세로 화면이 없어요. 위쪽 메뉴에서 [가로/세로 모드]를 켜 주세요.');
+    // 스트림 키는 RTMP만 꼭 있어야 한다 (SRT 스트림 ID · WHIP 토큰은 없어도 되는 서버가 있다)
+    if (!t.server || (!t.key && (t.protocol ?? 'rtmp') === 'rtmp')) return this.emitTarget(t.id, 'off', '서버 주소나 스트림 키가 비어 있어요.');
+    const canShare = !own && sharesMainEncoder(t);
+    // 기본 송출이 연결 중이면 연결될 때까지 기다린다 (그때 압축을 같이 쓴다)
+    if (canShare && this.stream && (this.mainState === 'starting' || this.mainState === 'reconnecting')) {
+      this.pending.set(t.id, { t, enc });
+      this.emitTarget(t.id, 'starting');
+      return;
+    }
+    const share = canShare ? this.mainParts() : null;
+    let out: OsnOutput | null = null;
+    try {
+      const video2 = t.video ?? enc;
+      out = this.makeStream(
+        { server: t.server, key: t.key, encoder: video2.encoder, bitrate: video2.bitrate, protocol: t.protocol ?? 'rtmp', audioBitrate: t.audioBitrate ?? 160 },
+        video,
+        `t-${t.id.replace(/[^\w-]/g, '').slice(0, 24)}-${++this.outSeq}`,
+        share,
+      );
+      const o = out;
+      const x = { out: o, state: 'starting' as OutputState, t, enc, shared: !!share, retried: own, live: false };
+      o.signalHandler = (s) => this.onTargetSignal(t.id, x, s);
+      this.extra.set(t.id, x);
+      this.emitTarget(t.id, 'starting', undefined, !!share);
+      o.start();
+    } catch (e) {
+      this.extra.delete(t.id);
+      if (out) this.releaseOutput(out);
+      // 같이 쓰기로 시작하지 못하면 한 번은 따로 압축해서 다시
+      if (share && !own) return this.startTarget(t, enc, true);
+      this.emitTarget(t.id, 'off', e instanceof Error ? e.message : String(e));
+    }
+  }
+  private outSeq = 0;
+
   /** 대상 하나의 상태를 알리고 전체 상태를 다시 따진다 */
-  private emitTarget(id: string, state: OutputState, error?: string) {
-    this.emit({ type: 'target', id, state, error });
+  private emitTarget(id: string, state: OutputState, error?: string, shared?: boolean) {
+    this.emit({ type: 'target', id, state, error, ...(shared !== undefined ? { shared } : {}) });
     this.recomputeStream();
   }
 
-  private onTargetSignal(id: string, s: { type: string; signal: string; code: number; error: string }) {
-    const x = this.extra.get(id);
-    if (!x) return;
+  private onTargetSignal(id: string, x: TargetOut, s: { type: string; signal: string; code: number; error: string }) {
+    if (this.extra.get(id) !== x) return;
     const set = (state: OutputState, error?: string) => {
       x.state = state;
-      this.emitTarget(id, state, error);
+      this.emitTarget(id, state, error, x.shared);
     };
     switch (s.signal) {
       case 'start':
       case 'activate':
       case 'reconnect_success':
+        x.live = true;
         set('live');
         break;
       case 'reconnect':
         set('reconnecting');
         break;
-      case 'stop':
-        set('off', s.code ? outputErrorText(s.code, s.error) : undefined);
+      case 'stop': {
+        // 압축을 같이 쓰다 인코더 문제로 시작하지 못했으면 한 번은 따로 압축해서 다시 (-4 오류, -6 지원 안 함, -8·-65 인코더)
+        if (s.code && x.shared && !x.live && !x.retried && [-4, -6, -8, -65].includes(s.code)) {
+          console.warn(`[engine] 함께 송출 ${id}: 압축 같이 쓰기 실패(${s.code}) → 따로 압축해서 다시`);
+          this.extra.delete(id);
+          setTimeout(() => this.releaseOutput(x.out), 3000);
+          this.startTarget(x.t, x.enc, true);
+          break;
+        }
+        const stoppedByUser = x.state === 'stopping';
+        set('off', s.code && !stoppedByUser ? outputErrorText(s.code, s.error) : undefined);
         // 연결에 실패하면 deactivate 신호가 오지 않는다 → 잠시 뒤에도 남아 있으면 직접 정리
         setTimeout(() => {
-          const now = this.extra.get(id);
-          if (now !== x || now.state !== 'off') return;
+          if (this.extra.get(id) !== x || x.state !== 'off') return;
           this.extra.delete(id);
           this.releaseOutput(x.out);
           this.recomputeStream();
           this.applyVideoIfIdle();
         }, 3000);
         break;
+      }
       case 'deactivate':
-        if (this.extra.get(id) !== x) break;
         this.extra.delete(id);
         this.releaseOutput(x.out);
         if (x.state !== 'off') set('off');
@@ -1141,34 +1291,49 @@ export class ObsEngine {
     }
   }
 
-  /** 함께 송출 대상 모두 멈추기 */
-  private stopTargets() {
+  /** 대상 멈추기 (ids가 없으면 모두). 기다리던 대상은 바로 끈다 */
+  stopTargets(ids?: string[]) {
+    const want = ids ? new Set(ids) : null;
+    for (const id of [...this.pending.keys()])
+      if (!want || want.has(id)) {
+        this.pending.delete(id);
+        this.emitTarget(id, 'off');
+      }
     for (const [id, x] of this.extra) {
+      if (want && !want.has(id)) continue;
       if (x.state === 'off' || x.state === 'stopping') continue;
       x.state = 'stopping';
-      this.emitTarget(id, 'stopping');
+      this.emitTarget(id, 'stopping', undefined, x.shared);
       try {
         x.out.stop();
       } catch {
         this.extra.delete(id);
         this.releaseOutput(x.out);
+        x.state = 'off';
         this.emitTarget(id, 'off');
       }
     }
+    this.recomputeStream();
   }
 
+  /** 기본 송출만 멈추기 (함께 송출은 대상마다 '기본 송출과 같이 멈춤'을 따른다) */
+  stopMain() {
+    if (!this.stream || this.mainState === 'off' || this.mainState === 'stopping') return;
+    this.mainUserStop = true;
+    this.setMain('stopping');
+    try {
+      this.stream.stop();
+    } catch {
+      this.releaseStream();
+      this.setMain('off');
+    }
+  }
+
+  /** 모두 멈추기 ([방송 종료]) */
   stopStream() {
     this.userStopping = true;
     this.stopTargets();
-    if (this.stream && this.mainState !== 'off') {
-      this.setMain('stopping');
-      try {
-        this.stream.stop();
-      } catch {
-        this.releaseStream();
-        this.setMain('off');
-      }
-    }
+    this.stopMain();
     this.recomputeStream();
   }
 
@@ -1183,7 +1348,7 @@ export class ObsEngine {
         this.setMain('reconnecting');
         break;
       case 'stop': {
-        this.setMain('off', s.code ? outputErrorText(s.code, s.error) : undefined);
+        this.setMain('off', s.code && !this.mainUserStop ? outputErrorText(s.code, s.error) : undefined);
         // 연결에 실패하면 deactivate 신호가 오지 않는다 → 잠시 뒤에도 남아 있으면 직접 정리
         // (안 그러면 '방송 중'으로 여겨져 해상도·세로 화면 바꾸기가 계속 미뤄진다)
         const out = this.stream;
@@ -1197,23 +1362,41 @@ export class ObsEngine {
       case 'deactivate':
         this.releaseStream();
         if (this.mainState !== 'off') this.setMain('off');
-        // 함께 송출은 계속한다 (모두 끊기면 방송 끝, recomputeStream)
         this.applyVideoIfIdle();
         break;
     }
   }
 
-  /** 기본 송출 상태 바꾸기: 함께 송출이 있으면 대상처럼 'main'으로도 알린다 */
+  /** 기본 송출 상태 바꾸기: 'main' 대상으로도 알리고, 기다리던 대상·같이 멈출 대상을 처리한다 */
   private setMain(state: OutputState, error?: string) {
+    const prev = this.mainState;
     this.mainState = state;
     if (error) this.mainError = error;
-    if (this.multi) this.emit({ type: 'target', id: 'main', state, error });
+    this.emit({ type: 'target', id: 'main', state, error });
+    if (state === 'live') this.mainEverLive = true;
+    if (state === 'live' && prev !== 'live') {
+      // 기다리던 대상을 압축을 같이 써서 시작
+      const list = [...this.pending.values()];
+      this.pending.clear();
+      for (const p of list) this.startTarget(p.t, p.enc);
+    }
+    if (state === 'off' && prev !== 'off') {
+      // '기본 송출과 같이 멈춤' 대상은 멈추고, 기다리던 대상은 따로 압축해서 시작
+      const sync = this.mainEverLive ? [...this.extra].filter(([, x]) => x.t.syncStop).map(([id]) => id) : [];
+      const list = [...this.pending.values()];
+      this.pending.clear();
+      for (const p of list) {
+        if (p.t.syncStop && this.mainUserStop) this.emitTarget(p.t.id, 'off');
+        else this.startTarget(p.t, p.enc, true);
+      }
+      if (sync.length) this.stopTargets(sync);
+    }
     this.recomputeStream();
   }
 
   /** 전체 송출 상태: 하나라도 나가면 방송 중, 모두 꺼져야 끝 */
   private recomputeStream() {
-    const states = [this.mainState, ...[...this.extra.values()].map((x) => x.state)];
+    const states = [this.mainState, ...[...this.extra.values()].map((x) => x.state), ...[...this.pending.keys()].map(() => 'starting' as OutputState)];
     let next: OutputState;
     if (states.every((x) => x === 'off')) next = 'off';
     else if (this.userStopping) next = 'stopping';
@@ -1225,7 +1408,7 @@ export class ObsEngine {
     this.streamState = next;
     // 사용자가 끈 게 아니면 기본 송출 오류를 같이 알린다 (모두 끊겼을 때만)
     this.emit({ type: 'stream', state: next, error: next === 'off' && !this.userStopping ? this.mainError : undefined });
-    if (next === 'off') this.multi = false;
+    if (next === 'off') this.userStopping = false;
   }
 
   private releaseStream() {
@@ -1234,14 +1417,25 @@ export class ObsEngine {
     if (s) this.releaseOutput(s);
   }
 
+  /** 출력 정리: 인코더는 쓰는 출력이 없을 때만 놓아준다 (함께 송출이 같이 쓰고 있을 수 있음) */
   private releaseOutput(s: OsnOutput) {
+    const parts = this.outParts.get(s);
+    this.outParts.delete(s);
     try {
-      const v = s.videoEncoder;
-      const a = s.audioEncoder;
-      const svc = s.service;
+      const v = parts ? parts.v : s.videoEncoder;
+      const a = parts ? parts.a : s.audioEncoder;
+      const svc = parts ? parts.svc : s.service;
       this.osn.SimpleStreamingFactory.destroy(s);
-      v?.release?.();
-      a?.release?.();
+      for (const enc of [v, a]) {
+        if (!enc) continue;
+        const n = (this.encRefs.get(enc) ?? 1) - 1;
+        if (n > 0) {
+          this.encRefs.set(enc, n);
+          continue;
+        }
+        this.encRefs.delete(enc);
+        enc.release?.();
+      }
       if (svc) this.osn.ServiceFactory.destroy(svc);
     } catch {
       /* 정리 실패는 무시 */
@@ -1324,6 +1518,8 @@ export class ObsEngine {
       const tracks = opts.trackSplit && opts.format !== 'flv';
       const rec = tracks ? this.makeTrackRecording(opts) : this.makeRecording(opts, 'rec');
       this.recordingAdvanced = tracks;
+      // 바로 붙잡아 둔다: 아래에서 실패해도 releaseRecording이 정리한다
+      this.recording = rec;
       if (opts.splitMinutes > 0) {
         rec.enableFileSplit = true;
         rec.splitType = 0; // 시간마다
@@ -1331,13 +1527,13 @@ export class ObsEngine {
         rec.fileResetTimestamps = true;
       }
       rec.signalHandler = (s) => this.onRecordingSignal(s);
-      this.recording = rec;
       this.setRecording('starting');
       rec.start();
       return { ok: true };
     } catch (e) {
       this.releaseRecording();
       this.setRecording('off', e instanceof Error ? e.message : String(e));
+      this.applyVideoIfIdle();
       return { ok: false, error: e instanceof Error ? e.message : String(e) };
     }
   }
@@ -1360,7 +1556,7 @@ export class ObsEngine {
         break;
       case 'stop':
         // 정상 종료면 파일을 다 쓴 뒤('wrote') 끝낸다
-        if (s.code) this.finishRecording(outputErrorText(s.code, s.error));
+        if (s.code) this.finishRecording(outputErrorText(s.code, s.error, 'record'));
         break;
       case 'wrote':
         this.finishRecording();
@@ -1411,7 +1607,8 @@ export class ObsEngine {
   }
 
   private applyVideoIfIdle() {
-    if (this.streamState === 'off' && this.recordingState === 'off' && this.replayState === 'off' && !this.stream && !this.recording && !this.replay && !this.extra.size) this.applyVideo();
+    // 가상 카메라도 화면 설정을 쓰므로 켜져 있으면 바꾸지 않는다 (끌 때 다시 맞춘다)
+    if (this.streamState === 'off' && this.recordingState === 'off' && this.replayState === 'off' && this.vcamState === 'off' && !this.stream && !this.recording && !this.replay && !this.extra.size && !this.pending.size) this.applyVideo();
   }
 
   // ---------------------------------------------------------------- 리플레이 버퍼 (방금 장면 저장)
@@ -1420,16 +1617,21 @@ export class ObsEngine {
     if (!this.ready() || !this.video) return { ok: false, error: '방송 엔진이 준비되지 않았어요.' };
     if (this.replayState !== 'off') return { ok: false, error: '리플레이 버퍼가 이미 켜져 있어요.' };
     const osn = this.osn;
+    // 만든 것을 기억해 두고, 다 만들기 전에 실패하면 여기서 정리한다
+    let rec: OsnOutput | null = null;
+    let str: OsnOutput | null = null;
     try {
       this.applyVideoIfIdle();
       // 단순 리플레이 버퍼는 녹화 객체(화질·인코더)와 송출 객체를 같이 받는다. 둘 다 시작하지 않는다
-      const rec = this.makeRecording(opts, 'replay-rec');
-      const str: OsnOutput = osn.SimpleStreamingFactory.create();
-      str.videoEncoder = osn.VideoEncoderFactory.create(this.encoderId(opts.encoder), 'toona-replay-str-video', { rate_control: 'CBR', bitrate: 6000, keyint_sec: 2 });
-      str.audioEncoder = osn.AudioEncoderFactory.create('ffmpeg_aac', 'toona-replay-str-audio');
-      str.video = this.video;
+      const recOut = this.makeRecording(opts, 'replay-rec');
+      rec = recOut;
+      const strOut: OsnOutput = osn.SimpleStreamingFactory.create();
+      str = strOut;
+      strOut.videoEncoder = osn.VideoEncoderFactory.create(this.encoderId(opts.encoder), 'toona-replay-str-video', { rate_control: 'CBR', bitrate: 6000, keyint_sec: 2 });
+      strOut.audioEncoder = osn.AudioEncoderFactory.create('ffmpeg_aac', 'toona-replay-str-audio');
+      strOut.video = this.video;
       const rb: OsnOutput = osn.SimpleReplayBufferFactory.create();
-      rb.path = rec.path;
+      rb.path = recOut.path;
       rb.format = opts.format;
       rb.fileFormat = '%CCYY-%MM-%DD %hh-%mm-%ss';
       rb.overwrite = false;
@@ -1438,15 +1640,23 @@ export class ObsEngine {
       rb.suffix = '';
       rb.duration = opts.replaySeconds;
       rb.usesStream = false;
-      rb.recording = rec;
-      rb.streaming = str;
+      rb.recording = recOut;
+      rb.streaming = strOut;
       rb.video = this.video;
       rb.signalHandler = (s) => this.onReplaySignal(s);
-      this.replay = { rb, rec, str };
+      this.replay = { rb, rec: recOut, str: strOut };
       this.setReplay('starting');
       rb.start();
       return { ok: true };
     } catch (e) {
+      if (!this.replay) {
+        try {
+          if (rec) this.osn.SimpleRecordingFactory.destroy(rec);
+          if (str) this.osn.SimpleStreamingFactory.destroy(str);
+        } catch {
+          /* 정리 실패는 무시 */
+        }
+      }
       this.releaseReplay();
       this.setReplay('off', e instanceof Error ? e.message : String(e));
       return { ok: false, error: e instanceof Error ? e.message : String(e) };
@@ -1495,7 +1705,7 @@ export class ObsEngine {
         break;
       case 'stop':
         this.releaseReplay();
-        this.setReplay('off', s.code ? outputErrorText(s.code, s.error) : undefined);
+        this.setReplay('off', s.code ? outputErrorText(s.code, s.error, 'record') : undefined);
         this.applyVideoIfIdle();
         break;
     }
@@ -1558,6 +1768,7 @@ export class ObsEngine {
     }
     this.vcamState = 'off';
     this.emit({ type: 'vcam', state: 'off' });
+    this.applyVideoIfIdle();
   }
 
   // ---------------------------------------------------------------- 성능 수치
@@ -1835,7 +2046,7 @@ export class ObsEngine {
   // ---------------------------------------------------------------- 끄기
 
   isBusy() {
-    return this.streamState !== 'off' || this.recordingState !== 'off' || this.replayState !== 'off' || this.extra.size > 0;
+    return this.streamState !== 'off' || this.recordingState !== 'off' || this.replayState !== 'off' || this.vcamState !== 'off' || this.extra.size > 0 || this.pending.size > 0;
   }
 
   /**
@@ -1846,6 +2057,7 @@ export class ObsEngine {
   shutdown(disconnect = true): { busy: boolean } {
     clearInterval(this.statsTimer);
     clearInterval(this.levelsTimer);
+    this.closing = true;
     if (!this.osn) return { busy: false };
     const busy = this.recordingState !== 'off' || this.replayState !== 'off';
     // 단계마다 기록을 남겨 어디서 멈추는지 알 수 있게 한다 (OSN 호출은 동기라 멈추면 앱도 멈춘다)
@@ -1867,6 +2079,7 @@ export class ObsEngine {
       this.releaseStream();
       this.extra.forEach((x) => this.releaseOutput(x.out));
       this.extra.clear();
+      this.pending.clear();
       this.releaseRecording();
       this.releaseReplay();
     });

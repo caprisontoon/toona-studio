@@ -69,8 +69,20 @@ export class ChatHub {
     this.sockets = [];
   }
 
+  /** 연결 목록에 넣고, 닫히면 뺀다 (다시 연결할 때마다 닫힌 연결이 쌓이지 않게) */
+  private track(ws: WebSocket) {
+    this.sockets.push(ws);
+    ws.once('close', () => {
+      this.sockets = this.sockets.filter((x) => x !== ws);
+    });
+  }
+
   private retry(gen: number, fn: () => void) {
-    this.timers.push(setTimeout(() => gen === this.generation && fn(), RETRY_MS));
+    const t = setTimeout(() => {
+      this.timers = this.timers.filter((x) => x !== t);
+      if (gen === this.generation) fn();
+    }, RETRY_MS);
+    this.timers.push(t);
   }
 
   // ------------------------------------------------------------------ 트위치
@@ -79,7 +91,7 @@ export class ChatHub {
     const chan = channel.toLowerCase().replace(/^#/, '');
     this.onStatus({ platform: 'twitch', state: 'connecting' });
     const ws = new WebSocket(TWITCH_IRC);
-    this.sockets.push(ws);
+    this.track(ws);
     ws.on('open', () => {
       ws.send('CAP REQ :twitch.tv/tags twitch.tv/commands');
       ws.send('PASS SCHMOOPIIE');
@@ -127,7 +139,7 @@ export class ChatHub {
       return this.retry(gen, () => void this.chzzk(channelId, gen));
     }
     const ws = new WebSocket(`wss://kr-ss${1 + (cid.charCodeAt(0) % 10)}.chat.naver.com/chat`, { headers: { 'User-Agent': UA, Origin: 'https://chzzk.naver.com' } });
-    this.sockets.push(ws);
+    this.track(ws);
     let ping: NodeJS.Timeout | undefined;
     ws.on('open', () => {
       ws.send(JSON.stringify({ ver: '2', cmd: 100, svcid: 'game', cid, bdy: { uid: null, devType: 2001, accTkn, auth: 'READ' }, tid: 1 }));

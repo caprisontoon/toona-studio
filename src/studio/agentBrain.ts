@@ -43,25 +43,45 @@ export function detectIntent(raw: string): Intent | null {
   if (/(감사|고마|인사).*(목록|리스트|못\s*한|안\s*한|할\s*사람|누구)|누가\s*후원|후원\s*(목록|리스트|온\s*거|들어온)|놓친\s*후원/.test(t)) return { id: 'thanks' };
   if (/(정리|요약|결산|리포트|보고서|어땠|통계\s*요약)/.test(t) && /(방송|오늘|후원)/.test(t)) return { id: 'recap' };
   if (/(클립|하이라이트|방금.*(저장|남겨)|리플레이\s*저장|명장면)/.test(t)) return { id: 'clip' };
-  // 문제 해결: 설정 이야기보다 먼저 ("마이크 소리가 작아요"를 볼륨 설정으로 읽지 않게)
-  const topic = findHelpTopic(t);
-  if (topic) return { id: 'trouble', topic };
-  if (/점검|체크|확인해|준비\s*됐|이상\s*없/.test(t)) return { id: 'checks' };
+  // 공지: 공지 글 안의 낱말("점검 후 9시 시작")이 다른 명령으로 읽히지 않게 먼저 본다
   if (/공지/.test(t)) {
     const show = /(숨겨|숨기|꺼|내려|지워|없애)/.test(t) ? false : /(띄워|보여|켜|올려)/.test(t) ? true : null;
     const q = quoted(t) ?? /공지\s*(?:를|을)?\s*[:：]\s*(.+)$/.exec(t)?.[1]?.trim() ?? /(.+?)\s*(?:라고|이라고|로|으로)\s*공지/.exec(t)?.[1]?.trim() ?? null;
     return { id: 'notice', text: q, show };
   }
-  if (/알림.*(멈|정지|일시|꺼|끄)/.test(t)) return { id: 'alerts', pause: true, minutes: Number(/(\d+)\s*분/.exec(t)?.[1] ?? 5) };
-  if (/알림.*(다시|켜|풀|재개)/.test(t)) return { id: 'alerts', pause: false, minutes: 0 };
-  if (/마이크.*(꺼|끄|끔|음소거|뮤트)/.test(t)) return { id: 'mic', muted: true };
-  if (/마이크.*(켜|켬|풀|살려)/.test(t)) return { id: 'mic', muted: false };
-  if (/방송\s*(시작|켜)/.test(t)) return { id: 'start' };
-  if (/방송\s*(종료|끝내|끄|꺼|마칠|마무리\s*할게)/.test(t)) return { id: 'stop' };
+  // 문제 해결: 설정 이야기보다 먼저 ("마이크 소리가 작아요"를 볼륨 설정으로 읽지 않게)
+  const topic = findHelpTopic(t);
+  if (topic) return { id: 'trouble', topic };
+  if (/점검|체크|확인해|준비\s*됐|이상\s*없/.test(t)) return { id: 'checks' };
+  // "마이크 꺼져 있어?"·"방송 시작한 지 얼마나 됐어?" 같은 물음은 켜고 끄는 명령이 아니다
+  const asking = isQuestion(t);
+  // 푸는 말(풀어·해제·다시 켜)을 먼저 본다: "음소거 풀어 줘"를 끄기로 읽지 않게
+  if (!asking && /알림.*(풀|해제|재개|다시|켜)/.test(t)) return { id: 'alerts', pause: false, minutes: 0 };
+  if (!asking && /알림.*(멈|정지|일시|꺼|끄)/.test(t)) return { id: 'alerts', pause: true, minutes: pauseMinutes(t) };
+  if (!asking && /마이크.*(풀|해제|켜|켬|살려)/.test(t)) return { id: 'mic', muted: false };
+  if (!asking && /마이크.*(꺼|끄|끔|음소거|뮤트)/.test(t)) return { id: 'mic', muted: true };
+  if (!asking && /방송\s*(시작|켜)(?!한\s*지)/.test(t)) return { id: 'start' };
+  if (!asking && /방송\s*(종료|끝내|끄|꺼|마칠|마무리\s*할게)/.test(t)) return { id: 'stop' };
   if (/최적화/.test(t)) return { id: 'optimize' };
   if (/(끊김|끊겨|끊기|끊긴|버벅|렉|프레임\s*드랍|드롭|통계)/.test(t)) return { id: 'diagnose' };
-  if (/(장면|화면|씬).*(만들|구성|추가|짜\s*줘|세팅)|(방송|게임).*(세팅|장면)/.test(t)) return { id: 'scene', text: t };
+  // 장면 만들기. "게임 장면으로 바꿔 줘"(장면 바꾸기)·"후원 오면 … 장면으로"(후원 장면 규칙)는 빼고 설정 쪽에서 본다
+  const making = /(만들|구성|추가|짜\s*줘|세팅)/.test(t);
+  const switching = !making && (!!switchTarget(t) || /후원.*(오면|들어오면)/.test(t));
+  if (!switching && /(장면|화면|씬).*(만들|구성|추가|짜\s*줘|세팅)|(방송|게임).*(세팅|장면)/.test(t)) return { id: 'scene', text: t };
   return { id: 'settings', text: t };
+}
+
+/** 물음인지 (해 달라는 말 없이 물음표·"있어?"·"됐어?"로 끝남) */
+function isQuestion(t: string) {
+  if (/(줘|주세요|해\s*봐|하자|할게|해$)/.test(t)) return false;
+  return /\?$|(있어|있나|있니|됐어|됐나|돼\s*있어|인가|일까|얼마나|언제)\s*[?요]?$/.test(t);
+}
+
+/** 알림 멈출 시간 (분). "1시간" → 60, 말이 없으면 5분 */
+function pauseMinutes(t: string) {
+  const h = /(\d+)\s*시간/.exec(t);
+  if (h) return Number(h[1]) * 60;
+  return Number(/(\d+)\s*분/.exec(t)?.[1] ?? 5);
 }
 
 /** 장면 이름으로 바꾸기 ("대기 화면으로 바꿔 줘")는 설정 말이 아닐 때만 본다 */
@@ -75,9 +95,13 @@ export function switchTarget(t: string): string | null {
  * 나눈 조각이 모두 명령으로 알아들어질 때만 나눈다 (아니면 [원문]).
  */
 export function splitCommands(t: string, known: (piece: string) => boolean): string[] {
-  const parts = t
+  // 따옴표 안("오늘은 10시까지, 내일은 쉬어요")은 나누지 않는다: 자리표시로 바꿨다가 되돌린다
+  const quotes: string[] = [];
+  const masked = t.replace(/["“'‘「『][^"“”'‘’」』]*["”'’」』]/g, (q) => `\u0000${quotes.push(q) - 1}\u0000`);
+  const unmask = (x: string) => x.replace(/\u0000(\d+)\u0000/g, (_, i) => quotes[Number(i)]);
+  const parts = masked
     .split(/\s*(?:그리고|그\s*다음에?|다음에|그러고\s*나서|,|·|\n)\s*|(?<=[끄켜바꾸줄높낮올내멈숨띄])고\s+|(?<=해\s?주)고\s+|(?<=[하해])고\s+/)
-    .map((x) => x.trim())
+    .map((x) => unmask(x).trim())
     .filter((x) => x.length > 1);
   if (parts.length < 2) return [t];
   return parts.every(known) ? parts : [t];

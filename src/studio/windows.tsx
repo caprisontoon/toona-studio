@@ -3,7 +3,7 @@ import { Radio, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
 import { useStore } from '../state/store';
 import { api } from '../state/app';
-import { Toggle } from '../components/ui';
+import { DraftNumber, Toggle } from '../components/ui';
 import { SBtn, Seg, Tag, inputCls, RangeField } from './parts';
 import { SourceView } from './SourceView';
 import { ChildWindow } from './Window';
@@ -11,10 +11,10 @@ import { SearchBox, Showcase } from './widgets/Showcase';
 import { startStream, stopStream } from './agent';
 import { hasEngine, useDevices, useEngineNotice } from './engine';
 import { targetKeys, updateTarget } from './streamKey';
-import { goLiveCheck, planTargets, targetLabel } from './streamTargets';
+import { goLiveCheck, planTarget, planTargets, targetLabel } from './streamTargets';
 import { requestDualOutput } from './modes';
 import { desktop } from '../platform';
-import { KIND_META, activeScene, addSource, bitrateRange, canNestScene, findSource, isWidget, openFilters, openSettings, resLabel, streamReady, studioStore, updateSource, type SourceKind, type StreamSettings } from './store';
+import { KIND_META, activeScene, makeSource, addSource, bitrateRange, canNestScene, findSource, isWidget, openFilters, openSettings, resLabel, streamReady, studioStore, updateSource, type SourceKind, type StreamSettings } from './store';
 
 // ------------------------------------------------------------------ 소스 추가
 
@@ -119,7 +119,7 @@ export function SourceEditor({ id }: { id: string }) {
         <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-4 border-t border-line">
           <label className="block">
             <span className="block text-caption text-text-secondary mb-1">소스 이름</span>
-            <input aria-label="소스 이름" value={src.name} onChange={(e) => updateSource(src.id, { name: e.target.value })} className={inputCls} />
+            <input aria-label="소스 이름" value={src.name} onChange={(e) => updateSource(src.id, { name: e.target.value })} onBlur={(e) => !e.target.value.trim() && updateSource(src.id, { name: makeSource(src.kind).name })} className={inputCls} />
           </label>
           {cap && (src.kind === 'image' || src.kind === 'media') && hasEngine && (
             <div>
@@ -163,7 +163,7 @@ export function SourceEditor({ id }: { id: string }) {
               <span className="block text-caption text-text-secondary mb-1">{cap.label}</span>
               <select aria-label={cap.label} value={capValue} onChange={(e) => setOpt('target', e.target.value)} className={inputCls}>
                 {Array.from(new Set([capValue, ...cap.options])).map((v) => (
-                  <option key={v}>{v}</option>
+                  <option key={v} value={v}>{v}</option>
                 ))}
               </select>
               <span className="block mt-1 text-micro text-text-tertiary">{hasEngine ? '방송 엔진이 켜지면 이 PC의 실제 게임·창·장치가 보여요.' : '목록은 예시예요. 설치형 프로그램에서는 이 PC의 실제 게임·창·장치가 보여요.'}</span>
@@ -207,7 +207,7 @@ export function SourceEditor({ id }: { id: string }) {
                 {(['width', 'height'] as const).map((k) => (
                   <label key={k} className="block">
                     <span className="block text-caption text-text-secondary mb-1">{k === 'width' ? '너비' : '높이'} (px)</span>
-                    <input type="number" aria-label={k === 'width' ? '너비' : '높이'} value={Number(o[k] ?? 0)} onChange={(e) => setOpt(k, Number(e.target.value))} className={`${inputCls} font-num`} />
+                    <DraftNumber aria-label={k === 'width' ? '너비' : '높이'} min={8} max={7680} value={Number(o[k] ?? 0)} onCommit={(v) => setOpt(k, v)} className={`${inputCls} font-num`} />
                   </label>
                 ))}
               </div>
@@ -336,12 +336,11 @@ function GoLive({ onClose }: { onClose: () => void }) {
   );
 }
 
-/** 라이브 하기 창의 함께 송출 목록: 이번 방송에 같이 보낼 곳을 켜고 끈다 */
+/** 라이브 하기 창의 함께 송출 목록: [방송 시작]과 같이 시작할 곳을 켜고 끈다 (나머지는 다중 송출 기능 창에서 따로 시작) */
 function GoLiveTargets({ dual }: { dual: boolean }) {
   const targets = useStore(studioStore, (x) => x.stream.targets);
   const keys = useStore(targetKeys, (k) => k);
   const vres = useStore(studioStore, (x) => x.stream.verticalResolution);
-  const { skipped } = planTargets(targets, keys, dual);
   return (
     <section className="space-y-2">
       <div className="flex items-center gap-2">
@@ -353,26 +352,35 @@ function GoLiveTargets({ dual }: { dual: boolean }) {
       {targets.length === 0 ? (
         <p className="text-caption text-text-tertiary">다른 플랫폼이나 세로 화면(쇼츠)도 같이 보내려면 설정 › 송출 › 함께 송출에 추가하세요.</p>
       ) : (
-        <ul className="space-y-1.5">
-          {targets.map((t, i) => {
-            const name = targetLabel(t, i);
-            const why = skipped.find((x) => x.name === name)?.reason;
-            return (
-              <li key={t.id} className="flex items-center gap-3 text-body">
-                <Toggle size="sm" label={`${name} 함께 송출`} on={t.enabled} onChange={(enabled) => updateTarget(t.id, { enabled })} />
-                <span className="flex-1 min-w-0 truncate text-text">{name}</span>
-                <Tag tone="muted">{t.canvas === 'vertical' ? `세로 ${vres.replace('x', '×')}` : '가로'}</Tag>
-                {t.enabled && (why ? <span className="text-caption text-danger-text">{why}</span> : <Tag tone="success">보낼 준비됨</Tag>)}
-              </li>
-            );
-          })}
-        </ul>
+        <>
+          <ul className="space-y-1.5">
+            {targets.map((t, i) => {
+              const name = targetLabel(t, i);
+              const together = t.enabled && t.syncStart;
+              const r = planTarget(t, i, keys, dual);
+              const why = 'reason' in r ? r.reason : null;
+              return (
+                <li key={t.id} className="flex items-center gap-3 text-body">
+                  <Toggle size="sm" label={`${name} 같이 시작`} on={together} onChange={(on) => updateTarget(t.id, on ? { enabled: true, syncStart: true } : { syncStart: false })} />
+                  <span className="flex-1 min-w-0 truncate text-text" translate="no">
+                    {name}
+                  </span>
+                  {t.protocol !== 'rtmp' && <Tag tone="muted">{t.protocol.toUpperCase()}</Tag>}
+                  <Tag tone="muted">{t.canvas === 'vertical' ? `세로 ${vres.replace('x', '×')}` : '가로'}</Tag>
+                  {together ? why ? <span className="text-caption text-danger-text">{why}</span> : <Tag tone="success">같이 시작</Tag> : <span className="text-caption text-text-tertiary">{t.enabled ? '나중에 따로' : '꺼짐'}</span>}
+                </li>
+              );
+            })}
+          </ul>
+          <p className="text-caption text-text-tertiary">방송 중에도 편집기의 [다중 송출] 기능 창에서 곳마다 따로 시작하고 멈출 수 있어요.</p>
+        </>
       )}
     </section>
   );
 }
 
 function StopConfirm({ onClose }: { onClose: () => void }) {
+  const count = useStore(studioStore, (s) => Object.values(s.targetStatus).filter((t) => t.state !== 'off').length);
   return (
     <ChildWindow
       testId="stop-window"
@@ -399,7 +407,7 @@ function StopConfirm({ onClose }: { onClose: () => void }) {
         </>
       }
     >
-      <div className="p-5 text-body text-text">방송을 끝낼까요? 시청자 화면에서 방송이 바로 끝나요.</div>
+      <div className="p-5 text-body text-text">{count > 1 ? `지금 나가는 ${count}곳을 모두 멈출까요? 시청자 화면에서 방송이 바로 끝나요. 한 곳만 멈추려면 [다중 송출] 기능 창을 쓰세요.` : '방송을 끝낼까요? 시청자 화면에서 방송이 바로 끝나요.'}</div>
     </ChildWindow>
   );
 }

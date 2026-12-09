@@ -6,6 +6,7 @@ import { ChildWindow } from './Window';
 import { XfSourceView } from './XfSourceView';
 import { NO_CROP, clampCrop, isIdentity, normRotation, type Crop } from './transform';
 import { findSource, resetTransform, setSourceRect, setTransform, studioStore, verticalRect } from './store';
+import { DraftNumber } from '../components/ui';
 
 export function TransformWindow({ id }: { id: string }) {
   const src = useStore(studioStore, (s) => findSource(id, s));
@@ -110,17 +111,7 @@ function Num({ label, value, onChange, disabled }: { label: string; value: numbe
   return (
     <label className="block">
       <span className="block text-micro text-text-tertiary mb-1">{label}</span>
-      <input
-        type="number"
-        aria-label={label}
-        value={value}
-        disabled={disabled}
-        onChange={(e) => {
-          const v = Number(e.target.value);
-          if (e.target.value !== '' && Number.isFinite(v)) onChange(Math.round(v));
-        }}
-        className={`${inputCls} font-num`}
-      />
+      <DraftNumber aria-label={label} value={value} disabled={disabled} onCommit={onChange} className={`${inputCls} font-num`} />
     </label>
   );
 }

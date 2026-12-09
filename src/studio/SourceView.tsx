@@ -247,10 +247,10 @@ function AlertWidget({ o }: { o: WidgetOptions }) {
             {KIND_LABEL[d.kind]}
           </div>
         )}
-        <div style={{ fontSize: cq(fs * 1.3), color: str(o, 'highlight', '#18c9ff') }} className="mt-[1%] font-black leading-tight truncate">
+        <div translate={d ? 'no' : undefined} style={{ fontSize: cq(fs * 1.3), color: str(o, 'highlight', '#18c9ff') }} className="mt-[1%] font-black leading-tight truncate">
           {title}
         </div>
-        <div style={{ fontSize: cq(fs * 0.9), color: str(o, 'textColor', '#ffffff') }} className="mt-[1.5%] font-semibold line-clamp-2">
+        <div translate={d ? 'no' : undefined} style={{ fontSize: cq(fs * 0.9), color: str(o, 'textColor', '#ffffff') }} className="mt-[1.5%] font-semibold line-clamp-2">
           {d ? (d.item ? `「${d.item}」 ` : '') + (d.text ?? '') : '방송 잘 보고 있어요!'}
         </div>
       </div>
@@ -261,7 +261,7 @@ function AlertWidget({ o }: { o: WidgetOptions }) {
 const PLATFORM_DOT: Record<string, string> = { youtube: '#ff0033', twitch: '#9146ff', chzzk: '#00ffa3', toonation: '#18c9ff' };
 
 /** 채팅창·이벤트가 같이 쓰는 한 줄 (스타일: 한 줄/두 줄 × 테두리 없음/상자/심플/메신저) */
-function ChatLine({ o, nick, color, text, platform, fs }: { o: WidgetOptions; nick: string; color: string; text: string; platform: string; fs: number }) {
+function ChatLine({ o, nick, color, text, platform, fs, raw }: { o: WidgetOptions; nick: string; color: string; text: string; platform: string; fs: number; raw?: boolean }) {
   const style = str(o, 'style', 'line-box');
   const two = style.startsWith('two');
   const box = style.endsWith('box') || style.endsWith('messenger');
@@ -273,11 +273,14 @@ function ChatLine({ o, nick, color, text, platform, fs }: { o: WidgetOptions; ni
     <div style={{ fontSize: cq(fs) }} className={`shrink-0 text-white leading-snug [text-shadow:0_1px_2px_rgba(0,0,0,.9)] ${two ? 'flex flex-col' : 'truncate'} ${box ? 'bg-black/55 rounded-[0.8cqh] px-[3%] py-[1%]' : ''} ${style.endsWith('messenger') ? 'self-start max-w-[90%] rounded-[1.4cqh]' : ''}`}>
       <span className="inline-flex items-center gap-[0.4em]">
         {!o.hideIcons && <span style={{ background: PLATFORM_DOT[platform] ?? '#18c9ff' }} className="inline-block w-[0.6em] h-[0.6em] rounded-full shrink-0" />}
-        <b style={{ color: nickColor }} className={bgOn ? 'bg-white px-[0.3em] rounded-[0.2em]' : ''}>
+        <b translate={raw === false ? undefined : 'no'} style={{ color: nickColor }} className={bgOn ? 'bg-white px-[0.3em] rounded-[0.2em]' : ''}>
           {nick}
         </b>
       </span>{' '}
-      <span className={two ? 'truncate' : ''}>{text}</span>
+      {/* raw: 시청자가 쓴 채팅이라 번역하지 않는다 (false = 예시 글이라 번역, 닉네임은 예시일 때만 번역) */}
+      <span translate={raw ? 'no' : undefined} className={two ? 'truncate' : ''}>
+        {text}
+      </span>
     </div>
   );
 }
@@ -288,7 +291,7 @@ function ChatWidget({ o }: { o: WidgetOptions }) {
   const source = str(o, 'source', 'all');
   const hidden = str(o, 'hiddenNicks', '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
   const recent = chat.filter((m) => m.type === 'chat' && (source === 'all' || m.platform === source) && !hidden.includes(m.user.nickname.toLowerCase())).slice(-lines);
-  const list = recent.length ? recent.map((m) => ({ id: m.id, nick: m.user.nickname, color: m.user.color ?? '#9fd6ff', text: m.message.text, platform: m.platform })) : [{ id: 'x', nick: '시청자', color: '#7fd1ff', text: '채팅이 여기에 보여요', platform: 'youtube' }];
+  const list = recent.length ? recent.map((m) => ({ id: m.id, nick: m.user.nickname, color: m.user.color ?? '#9fd6ff', text: m.message.text, platform: m.platform, raw: true })) : [{ id: 'x', nick: '시청자', color: '#7fd1ff', text: '채팅이 여기에 보여요', platform: 'youtube', raw: false }];
   return (
     <div style={{ background: rgba(str(o, 'background', '#000000'), n(o, 'bgOpacity', 60)) }} className="w-full h-full flex flex-col justify-end gap-[1.2%] p-[5%] rounded-[1.6cqh] overflow-hidden">
       {list.map((m) => (
@@ -400,7 +403,7 @@ function RecentWidget({ o }: { o: WidgetOptions }) {
           const parts = tpl.split(/(\{닉네임\}|\{금액\})/);
           return (
             <span key={id}>
-              {parts.map((p, i) => (p === '{닉네임}' ? <b key={i} style={{ color: nickColor }}>{nick}</b> : p === '{금액}' ? <b key={i} style={{ color: nickColor }}>{cash.toLocaleString()}</b> : p))}
+              {parts.map((p, i) => (p === '{닉네임}' ? <b key={i} translate="no" style={{ color: nickColor }}>{nick}</b> : p === '{금액}' ? <b key={i} style={{ color: nickColor }}>{cash.toLocaleString()}</b> : p))}
             </span>
           );
         })}
@@ -444,8 +447,8 @@ function MiniWidget({ o }: { o: WidgetOptions }) {
         const top = pos === 'top' ? 5 + i * 18 : pos === 'bottom' ? 75 - i * 18 : [15, 55, 35, 70][i];
         const content = (
           <>
-            {on(o, 'showNick') && <b style={{ color: nickColor }}>{nick}</b>}
-            {on(o, 'showAmount') && <span className="text-white/70"> ({cash.toLocaleString()})</span>} {text}
+            {on(o, 'showNick') && <b translate="no" style={{ color: nickColor }}>{nick}</b>}
+            {on(o, 'showAmount') && <span className="text-white/70"> ({cash.toLocaleString()})</span>} <span translate={list.length ? 'no' : undefined}>{text}</span>
           </>
         );
         return bubble ? (
@@ -703,8 +706,10 @@ function WallpaperWidget({ o }: { o: WidgetOptions }) {
     <div className="w-full h-full p-[2%] grid content-start gap-[2%]" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
       {notes.map(([id, nick, text], i) => (
         <div key={id} style={{ background: rgba(str(o, 'cardColor', '#fff6b3'), n(o, 'cardOpacity', 90)), transform: `rotate(${[-2, 1.5, -1, 2][i % 4]}deg)`, fontSize: cq(30) }} className="aspect-square p-[8%] rounded-[0.6cqh] shadow-[0_0.6cqh_1cqh_rgba(0,0,0,.4)] text-[#3a3020] flex flex-col overflow-hidden">
-          {on(o, 'showNick') && <b className="truncate">{nick}</b>}
-          <span className="line-clamp-4">{text}</span>
+          {on(o, 'showNick') && <b translate="no" className="truncate">{nick}</b>}
+          <span translate={picked.length ? 'no' : undefined} className="line-clamp-4">
+            {text}
+          </span>
         </div>
       ))}
     </div>

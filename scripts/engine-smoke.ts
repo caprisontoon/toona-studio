@@ -510,6 +510,76 @@ app.whenReady().then(async () => {
   engine.sync(snap);
   await sleep(500);
 
+  // 다중 송출 (실제로 나가기): 엔진에 딸린 ffmpeg.exe를 이 PC의 받는 서버(RTMP·SRT)로 띄우고
+  // 기본 송출 + 가로 대상(압축 같이 씀, 기본 송출과 같이 멈춤) + SRT 대상(따로 압축)을 보낸 뒤 하나씩 멈춰 본다
+  {
+    const ffmpeg = path.join(process.env.TOONA_OSN_DIR ?? '', 'ffmpeg.exe');
+    if (!fs.existsSync(ffmpeg)) log('INFO', `다중 송출 실제 시험 건너뜀: ${ffmpeg} 없음`);
+    else {
+      const listeners: ReturnType<typeof spawn>[] = [];
+      const listen = (url: string, name: string) => {
+        const p = spawn(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-y', ...(url.startsWith('rtmp') ? ['-listen', '1'] : []), '-i', url, '-c', 'copy', '-f', 'null', '-'], { stdio: ['ignore', 'ignore', 'pipe'] });
+        p.stderr?.on('data', (d) => log('INFO', `[받는 서버 ${name}] ${String(d).trim().slice(0, 200)}`));
+        listeners.push(p);
+        return p;
+      };
+      listen('rtmp://127.0.0.1:19350/live/smoke-main', '기본');
+      listen('rtmp://127.0.0.1:19351/live/smoke-h', '가로');
+      listen('srt://127.0.0.1:19352?mode=listener', 'SRT');
+      await sleep(1500);
+      const ev1 = events.length;
+      const stateOf = (id: string) => [...events.slice(ev1)].reverse().find((e) => e.type === 'target' && e.id === id) as Extract<EngineEvent, { type: 'target' }> | undefined;
+      const waitState = async (id: string, state: string, ms: number) => {
+        for (let i = 0; i < ms / 250 && stateOf(id)?.state !== state; i++) await sleep(250);
+        return stateOf(id);
+      };
+      const enc = { encoder: 'x264' as const, bitrate: 2500 };
+      const tH = { id: 'mh', name: '가로', server: 'rtmp://127.0.0.1:19351/live', key: 'smoke-h', canvas: 'horizontal' as const, syncStop: true, video: null };
+      const tS = { id: 'ms', name: 'SRT', protocol: 'srt' as const, server: 'srt://127.0.0.1:19352', key: '', canvas: 'horizontal' as const, syncStop: false, video: { encoder: 'x264' as const, bitrate: 1000 }, audioBitrate: 128 };
+      const r = await engine.startStream({ server: 'rtmp://127.0.0.1:19350/live', key: 'smoke-main', ...enc, targets: [tH, tS] });
+      check(r.ok, `다중 송출 시작 호출 ${JSON.stringify(r)}`);
+      const m = await waitState('main', 'live', 20_000);
+      check(m?.state === 'live', `기본 송출 나감 (${m?.state} ${m?.error ?? ''})`);
+      const h = await waitState('mh', 'live', 20_000);
+      check(h?.state === 'live' && h.shared === true, `가로 대상: 기본 송출 압축을 같이 써서 나감 (${h?.state} shared=${h?.shared} ${h?.error ?? ''})`);
+      const sr = await waitState('ms', 'live', 20_000);
+      check(sr?.state === 'live' && sr.shared === false, `SRT 대상: 따로 압축해서 나감 (${sr?.state} shared=${sr?.shared} ${sr?.error ?? ''})`);
+      await sleep(4000);
+      const st = [...events].reverse().find((e) => e.type === 'stats');
+      const outs = st?.type === 'stats' ? (st.stats.outputs ?? []) : [];
+      log('INFO', `출력별 수치 ${JSON.stringify(outs)}`);
+      check(['main', 'mh', 'ms'].every((id) => (outs.find((o) => o.id === id)?.total ?? 0) > 0), '세 곳 모두 프레임을 보냄');
+      // 가로 대상만 멈춤: 나머지는 계속
+      engine.stopTargets(['mh']);
+      const hOff = await waitState('mh', 'off', 15_000);
+      check(hOff?.state === 'off' && !hOff.error, '가로 대상만 멈춤 (오류 없이)');
+      await sleep(1500);
+      check(stateOf('main')?.state === 'live' && stateOf('ms')?.state === 'live', '가로 대상을 멈춰도 기본 송출·SRT는 계속 (압축을 같이 써도 기본 송출 인코더가 살아 있음)');
+      // 가로 대상 다시 시작 (기본 송출이 나가는 중 → 다시 압축 같이 씀)
+      listen('rtmp://127.0.0.1:19351/live/smoke-h', '가로 2');
+      await sleep(1500);
+      const r2 = await engine.startTargets({ targets: [tH], ...enc });
+      check(r2.ok, `대상만 다시 시작 호출 ${JSON.stringify(r2)}`);
+      const h2 = await waitState('mh', 'live', 20_000);
+      check(h2?.state === 'live' && h2.shared === true, `가로 대상 다시 나감 (shared=${h2?.shared})`);
+      await sleep(2000);
+      // 기본 송출만 멈춤: '같이 멈춤'인 가로 대상도 멈추고, SRT는 계속 → 방송은 계속
+      engine.stopMain();
+      const mOff = await waitState('main', 'off', 15_000);
+      check(mOff?.state === 'off' && !mOff.error, '기본 송출만 멈춤 (오류 없이)');
+      const h3 = await waitState('mh', 'off', 15_000);
+      check(h3?.state === 'off', '기본 송출이 멈추면 같이 멈춤 대상도 멈춤');
+      await sleep(1500);
+      check(stateOf('ms')?.state === 'live' && !events.slice(ev1).some((e) => e.type === 'stream' && e.state === 'off'), 'SRT 대상은 계속 나가고 방송도 계속');
+      // [방송 종료]: 모두 멈춤, 오류 없이 끝
+      engine.stopStream();
+      const end2 = await waitFor((e) => e.type === 'stream' && e.state === 'off', 20_000);
+      check(!!end2 && end2.type === 'stream' && !end2.error, `모두 멈춤 → 방송 끝 ${end2 && end2.type === 'stream' ? (end2.error ?? '') : '신호 없음'}`);
+      for (const p of listeners) p.kill();
+      await sleep(4000);
+    }
+  }
+
   // 장면을 바꾸고 미리보기를 숨겼다가(메뉴가 뜰 때처럼) 다시 보이기: 멈추지 않아야 한다
   engine.hideDisplay('main');
   engine.showDisplay(win, 'main', { x: 0, y: 0, width: 1280, height: 720 }, false);

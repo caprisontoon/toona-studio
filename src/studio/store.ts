@@ -316,8 +316,8 @@ export interface StudioState {
   /** 위젯 설정 (계정 단위: 같은 위젯 소스는 모두 같은 설정, 스트림랩스와 같다) */
   widgetSettings: Record<WidgetKind, WidgetOptions>;
   live: LiveState;
-  /** 함께 송출 대상마다 상태 (방송 중에만, 저장하지 않음) */
-  targetStatus: Record<string, { state: 'off' | 'starting' | 'live' | 'reconnecting' | 'stopping'; error?: string }>;
+  /** 출력마다 상태 ('main' = 기본 송출, 나머지는 함께 송출 대상 id. 방송 중에만, 저장하지 않음) */
+  targetStatus: Record<string, { state: 'off' | 'starting' | 'live' | 'reconnecting' | 'stopping'; error?: string; /** 나가기 시작한 시각 */ since?: number; /** 기본 송출 압축을 같이 씀 */ shared?: boolean }>;
   recording: { since: number } | null;
   /** 녹화·리플레이 버퍼 설정 (설정 › 출력) */
   record: RecordSettings;
@@ -535,7 +535,14 @@ function loadSaved(): Partial<Saved> & { layout?: LegacyLayout } {
   try {
     const raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(SAVE_KEY);
     const v = raw ? (JSON.parse(raw) as Partial<Saved> & { layout?: LegacyLayout }) : {};
-    return Array.isArray(v.scenes) && v.scenes.length && Array.isArray(v.mixer) ? v : {};
+    if (!(Array.isArray(v.scenes) && v.scenes.length && Array.isArray(v.mixer))) return {};
+    // 저장 파일 일부가 깨졌어도 켤 때마다 흰 화면이 되지 않게: 장면마다 소스 목록이 배열인지 다듬는다
+    const fix = (list: unknown): Scene[] =>
+      (Array.isArray(list) ? list : []).filter((x): x is Scene => !!x && typeof x === 'object' && typeof (x as Scene).id === 'string').map((x) => (Array.isArray(x.sources) ? x : { ...x, sources: [] }));
+    v.scenes = fix(v.scenes);
+    if (!v.scenes.length) return {};
+    if (v.collectionData && typeof v.collectionData === 'object') v.collectionData = Object.fromEntries(Object.entries(v.collectionData).map(([id, d]) => [id, { ...d, scenes: fix(d?.scenes) }]));
+    return v;
   } catch {
     return {};
   }
@@ -1004,9 +1011,19 @@ export function deleteScene(id: string) {
   const s = studioStore.get();
   if (s.scenes.length <= 1) return;
   // 지운 장면을 넣어 둔 장면 소스도 같이 뺀다
-  const scenes = s.scenes.filter((x) => x.id !== id).map((sc) => (sc.sources.some((x) => nestedSceneId(x) === id) ? { ...sc, sources: sc.sources.filter((x) => nestedSceneId(x) !== id) } : sc));
+  const removedIds = new Set<string>();
+  const scenes = s.scenes
+    .filter((x) => x.id !== id)
+    .map((sc) => {
+      if (!sc.sources.some((x) => nestedSceneId(x) === id)) return sc;
+      sc.sources.filter((x) => nestedSceneId(x) === id).forEach((x) => removedIds.add(x.id));
+      // 빈 그룹이 남지 않게 그룹도 다시 맞춘다
+      return normalizeGroups({ ...sc, sources: sc.sources.filter((x) => nestedSceneId(x) !== id) });
+    });
+  const lostSelection = s.activeSceneId === id || (s.selectedSourceId !== null && removedIds.has(s.selectedSourceId));
   studioStore.set({
     scenes,
+    ...(lostSelection ? { selectedSourceId: null } : {}),
     ...(s.activeSceneId === id ? { activeSceneId: scenes[0].id, selectedSourceId: null } : {}),
     ...(s.programSceneId === id ? { programSceneId: s.activeSceneId === id ? scenes[0].id : s.activeSceneId, programCopy: null, programBlack: false, transitionRun: null } : {}),
   });
@@ -1088,7 +1105,11 @@ export function removeQuickTransition(id: string) {
 }
 
 export function setTransition(patch: Partial<TransitionSettings>) {
-  studioStore.set((s) => ({ transition: normalizeTransition({ ...s.transition, ...patch }), transitionRun: null }));
+  studioStore.set((s) => {
+    const transition = normalizeTransition({ ...s.transition, ...patch });
+    // 컷에는 T바가 없다: T바를 반쯤 민 채 컷으로 바꾸면 T바가 꺼진 채 전환이 모두 막히므로 비운다
+    return { transition, transitionRun: null, ...(transition.type === 'cut' ? { tbar: null } : {}) };
+  });
 }
 
 /** 스튜디오 모드가 꺼질 때 비우는 값 */
@@ -1349,7 +1370,9 @@ export const collectionSceneCount = (id: string, s = studioStore.get()) => (id =
  */
 export function mergeImportedAudio(audio: { desktop?: Partial<AudioChannel>; mic?: Partial<AudioChannel>; extra: AudioChannel[] }): number {
   const s = studioStore.get();
-  let mixer = s.mixer.map((c) => (c.kind === 'desktop' && audio.desktop ? { ...c, ...audio.desktop, device: audio.desktop.deviceId ? c.device : '기본 장치' } : c.kind === 'mic' && audio.mic ? { ...c, ...audio.mic, device: audio.mic.deviceId ? c.device : '기본 장치' } : c));
+  // 장치 이름과 장치 id가 어긋나지 않게: OBS가 기본 장치면 id를 지우고, 장치를 골라 뒀으면 이름도 OBS 쪽(없으면 id)으로
+  const merge = (c: AudioChannel, a: Partial<AudioChannel>): AudioChannel => ({ ...c, ...a, deviceId: a.deviceId || undefined, device: a.deviceId ? (a.device ?? (a.deviceId === c.deviceId ? c.device : 'OBS에서 고른 장치')) : '기본 장치' });
+  let mixer = s.mixer.map((c) => (c.kind === 'desktop' && audio.desktop ? merge(c, audio.desktop) : c.kind === 'mic' && audio.mic ? merge(c, audio.mic) : c));
   let added = 0;
   for (const ch of audio.extra) {
     if (mixer.some((c) => c.name === ch.name)) continue;

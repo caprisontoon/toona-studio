@@ -14,6 +14,11 @@ on:
 permissions:
   contents: write
 
+# 빨리 두 번 푸시해도 같은 릴리스를 동시에 만들지 않게 차례로 돈다
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   check:
     runs-on: ubuntu-latest

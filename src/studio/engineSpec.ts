@@ -72,7 +72,7 @@ export type EngineEvent =
   /** crashed: 엔진이 멈춰 끊김 (튕긴 뒤 이어가기 정보를 지우지 않는다, electron/liveResume.ts) */
   | { type: 'stream'; state: OutputState; error?: string; crashed?: boolean }
   /** 함께 송출(동시 송출) 대상 하나의 상태 */
-  | { type: 'target'; id: string; state: OutputState; error?: string }
+  | { type: 'target'; id: string; state: OutputState; error?: string; /** 기본 송출 압축을 같이 씀 */ shared?: boolean }
   | { type: 'recording'; state: OutputState; error?: string; file?: string }
   /** 리플레이 버퍼: 켜짐/꺼짐, 저장하면 file */
   | { type: 'replay'; state: OutputState; error?: string; file?: string }
@@ -145,9 +145,26 @@ export interface VideoConfig {
 export interface StreamTargetStart {
   id: string;
   name: string;
+  /** 보내는 방식 (예전 이어가기 정보에는 없을 수 있음 → rtmp) */
+  protocol?: 'rtmp' | 'srt' | 'whip';
   server: string;
+  /** RTMP 스트림 키 · SRT 스트림 ID · WHIP Bearer 토큰 (메인 프로세스에만, 기록하지 않음) */
   key: string;
   canvas: 'horizontal' | 'vertical';
+  /** 기본 송출이 멈추면 같이 멈춤 */
+  syncStop?: boolean;
+  /** 따로 압축할 때 인코더·비트레이트. 없으면 기본 송출과 같게 (가로 화면이면 기본 송출 압축을 같이 씀) */
+  video?: { encoder: StreamSettings['encoder']; bitrate: number } | null;
+  /** 소리 비트레이트(kbps), 없으면 160 */
+  audioBitrate?: number;
+}
+
+/** 대상만 따로 시작 (기본 송출과 관계없이) */
+export interface TargetsStart {
+  targets: StreamTargetStart[];
+  /** 화질 같게인 대상에 쓸 기본 송출 설정 */
+  encoder: StreamSettings['encoder'];
+  bitrate: number;
 }
 
 export interface StreamStart {
@@ -384,7 +401,14 @@ export function parseResolution(r: string): { width: number; height: number } {
 }
 
 /** OBS 출력 오류 코드 → 쉬운 문구 */
-export function outputErrorText(code: number, error: string): string {
+export function outputErrorText(code: number, error: string, kind: 'stream' | 'record' = 'stream'): string {
+  // 녹화·리플레이 버퍼: 서버 관련 코드는 해당하지 않으니 녹화용 문구로
+  if (kind === 'record') {
+    if (code === -7) return '디스크 공간이 부족해요. 녹화 폴더의 공간을 비워 주세요.';
+    if (code === -8 || code === -65) return '인코더를 시작하지 못했어요. 설정 › 출력에서 녹화 인코더를 소프트웨어(x264)로 바꿔 보세요.';
+    if (code === -1 || code === -2 || code === -3) return '녹화 파일을 만들지 못했어요. 설정 › 출력의 녹화 폴더를 확인해 주세요.';
+    return error ? `녹화 오류: ${error}` : `녹화 오류 (코드 ${code})`;
+  }
   switch (code) {
     case -1:
       return '송출 주소가 잘못됐어요. 설정 › 방송의 서버 주소를 확인해 주세요.';

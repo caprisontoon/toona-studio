@@ -40,9 +40,12 @@ function compile(key: string, out: string): Pattern {
   return { re: new RegExp(src + '$'), slots, out, weight: key.replace(/\{\d+\}/g, '').length };
 }
 
-/** 언어 바꾸기: 번역표를 불러온 뒤에 바꾼다 (한국어는 표가 없다) */
+let loadSeq = 0;
+/** 언어 바꾸기: 번역표를 불러온 뒤에 바꾼다 (한국어는 표가 없다). 빨리 여러 번 바꾸면 마지막 것만 반영한다 */
 export async function loadLanguage(next: Lang): Promise<void> {
+  const seq = ++loadSeq;
   const map = next === 'ko' ? {} : await (LOADERS[`./locales/${next}.json`]?.() ?? Promise.resolve({}));
+  if (seq !== loadSeq) return;
   exact = new Map();
   const pats: Pattern[] = [];
   for (const [k, v] of Object.entries(map)) {

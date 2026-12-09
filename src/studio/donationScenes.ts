@@ -27,7 +27,9 @@ function applyRule(rule: SceneRule, who?: string) {
   const scene = s.scenes.find((x) => x.id === rule.sceneId);
   if (!scene) return;
   const current = onAir();
-  run = nextRun(run, rule, current, Date.now());
+  // 앞선 전환 중에 사용자가 장면을 직접 바꿨으면 그 전환은 끝난 것으로 본다 (돌아갈 곳이 사용자가 고른 장면이 되게)
+  const prev = run && current === run.sceneId ? run : null;
+  run = nextRun(prev, rule, current, Date.now());
   clearTimeout(timer);
   if (current !== rule.sceneId) switchTo(rule.sceneId);
   api.toast(`${who ? `${who}님 후원 · ` : ''}「${scene.name}」 장면으로 바꿨어요${rule.seconds ? ` (${rule.seconds}초)` : ''}`, 'info', 2500);
@@ -46,6 +48,8 @@ function onDonation(d: Donation) {
   const s = studioStore.get();
   const cfg = s.sceneRules;
   if (!cfg.enabled || (cfg.liveOnly && s.live.state !== 'live')) return;
+  // 스튜디오 모드에서 방송을 검정 화면으로 해 둔 동안(쉬는 시간)에는 장면을 바꾸지 않는다
+  if (s.studioMode && s.programBlack) return;
   const rule = matchRule(cfg.rules, d, s.scenes.map((x) => x.id));
   if (rule) applyRule(rule, d.nickname);
 }

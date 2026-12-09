@@ -42,7 +42,8 @@ export class StreamKeyStore {
   save(key: string, id?: string): { ok: true } | { ok: false; error: string } {
     if (!validId(id)) return { ok: false, error: '잘못된 송출 대상이에요.' };
     const k = typeof key === 'string' ? key.trim() : '';
-    if (k.length < 8) return { ok: false, error: '스트림 키가 너무 짧아요.' };
+    // 함께 송출 대상은 SRT 스트림 ID·WHIP 토큰처럼 짧은 값도 있다
+    if (k.length < (id ? 1 : 8)) return { ok: false, error: '스트림 키가 너무 짧아요.' };
     if (!this.available()) return { ok: false, error: '이 PC에서는 암호화 저장을 쓸 수 없어 스트림 키를 기억하지 않아요.' };
     try {
       fs.writeFileSync(this.file(id), safeStorage.encryptString(k), { mode: 0o600 });

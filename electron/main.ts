@@ -5,6 +5,7 @@
 import { BrowserWindow, app, crashReporter, dialog, globalShortcut, ipcMain, powerMonitor, screen, session, shell, type IpcMainEvent, type Rectangle } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { ToonationFeed } from './toonation';
 import { ToonaServer } from './toonaServer';
 import { ChatHub } from './chat';
@@ -19,7 +20,7 @@ import { encodePs } from './updateHelper';
 import { spawn } from 'node:child_process';
 import { Projectors, listMonitors, type ProjectorTarget } from './projector';
 import { SelectionOverlays, cleanPayload, type OverlayName } from './selectionOverlay';
-import type { DeviceKind, DisplayRect, EngineSnapshot, OptimizeRequest, RecordOptions, StreamStart, VideoConfig } from '../src/studio/engineSpec';
+import type { DeviceKind, DisplayRect, EngineSnapshot, OptimizeRequest, RecordOptions, StreamStart, StreamTargetStart, TargetsStart, VideoConfig } from '../src/studio/engineSpec';
 
 const DEV_URL = process.env.VITE_DEV_SERVER_URL;
 
@@ -124,6 +125,8 @@ function load(win: BrowserWindow, hash = '') {
   else void win.loadFile(path.join(__dirname, '../dist/index.html'), hash ? { hash } : undefined);
 }
 
+const APP_FILE_URL = pathToFileURL(path.join(__dirname, '../dist/index.html')).href;
+
 function guardNavigation(win: BrowserWindow) {
   // 외부 링크는 앱 안이 아니라 기본 브라우저로 연다
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -131,7 +134,9 @@ function guardNavigation(win: BrowserWindow) {
     return { action: 'deny' };
   });
   win.webContents.on('will-navigate', (e, url) => {
-    const allowed = DEV_URL ? url.startsWith(DEV_URL) : url.startsWith('file://');
+    // 우리 화면(index.html)만 허용한다. file:// 전체를 허용하면 창에 파일을 끌어다 놓았을 때 그 파일로 화면이 바뀌고,
+    // 그 페이지에도 preload(window.toona)가 붙는다
+    const allowed = DEV_URL ? url.startsWith(DEV_URL) : url.split('#')[0] === APP_FILE_URL;
     if (!allowed) {
       e.preventDefault();
       if (/^https?:\/\//.test(url)) void shell.openExternal(url);
@@ -179,6 +184,22 @@ function createMain() {
     // 방송 중이면 바로 닫지 않고 화면에 확인 모달을 띄운다
     if (live && !forceClose) {
       e.preventDefault();
+      // 화면이 죽었거나 멈췄으면 화면의 확인 창을 띄울 수 없다 → 윈도우 확인 창으로 묻는다
+      if (main && (main.webContents.isCrashed() || rendererUnresponsive)) {
+        const pick = dialog.showMessageBoxSync(main, {
+          type: 'warning',
+          title: '투네이션 스튜디오',
+          message: '방송 중이에요. 프로그램을 끄면 방송이 끝나요.',
+          buttons: ['끄기', '취소'],
+          defaultId: 1,
+          cancelId: 1,
+        });
+        if (pick === 0) {
+          forceClose = true;
+          main.close();
+        }
+        return;
+      }
       main?.webContents.send('app:confirmClose');
       return;
     }
@@ -212,8 +233,14 @@ function createMain() {
     // 윈도우를 끄면서 끝난 방송은 일부러 끝낸 것으로 본다 (다음에 이어가기를 묻지 않음)
     liveResume.clear();
   });
-  main.on('unresponsive', () => appLog('warn', '화면이 응답하지 않음'));
-  main.on('responsive', () => appLog('info', '화면이 다시 응답함'));
+  main.on('unresponsive', () => {
+    rendererUnresponsive = true;
+    appLog('warn', '화면이 응답하지 않음');
+  });
+  main.on('responsive', () => {
+    rendererUnresponsive = false;
+    appLog('info', '화면이 다시 응답함');
+  });
   main.on('closed', () => {
     main = null;
     projectors?.closeAll();
@@ -238,8 +265,20 @@ function shutdownEngineFirst() {
   return engineShutdown;
 }
 
+let rendererUnresponsive = false;
+let relaunchQueued = false;
+
 function showMain() {
   if (!main) return;
+  // 끄는 중(창은 숨겼고 엔진을 끄는 중)에 다시 켜면 곧 닫힐 창을 띄우지 않고, 다 꺼진 뒤 다시 켠다
+  if (engineShutdown) {
+    if (!relaunchQueued) {
+      relaunchQueued = true;
+      app.relaunch();
+      appLog('info', '끄는 중에 다시 켜서, 꺼진 뒤 다시 켜요');
+    }
+    return;
+  }
   if (main.isMinimized()) main.restore();
   main.show();
   main.focus();
@@ -365,12 +404,13 @@ const keyId = (id: unknown) => (typeof id === 'string' && id ? id : undefined);
 ipcMain.handle('streamKey:status', (_e, id?: string) => streamKey.status(keyId(id)));
 ipcMain.handle('streamKey:save', (_e, key: string, id?: string) => streamKey.save(key, keyId(id)));
 ipcMain.handle('streamKey:clear', (_e, id?: string) => streamKey.clear(keyId(id)));
+/** 함께 송출: 입력한 키가 없으면 그 대상에 기억해 둔 키 (키는 화면으로 돌려주지 않는다) */
+const fillTargetKeys = (list: unknown): StreamTargetStart[] =>
+  (Array.isArray(list) ? (list as StreamTargetStart[]) : []).filter((t) => t && typeof t.id === 'string').map((t) => ({ ...t, key: (typeof t.key === 'string' ? t.key.trim() : '') || streamKey.load(keyId(t.id)) }));
 ipcMain.handle('engine:startStream', async (_e, opts: StreamStart) => {
   const key = (typeof opts.key === 'string' ? opts.key.trim() : '') || streamKey.load();
   if (key.length < 8) return { ok: false, error: '스트림 키가 없어요. 설정 › 방송에서 스트림 키를 넣어 주세요.' };
-  // 함께 송출: 입력한 키가 없으면 그 대상에 기억해 둔 키 (키는 화면으로 돌려주지 않는다)
-  const targets = (Array.isArray(opts.targets) ? opts.targets : []).map((t) => ({ ...t, key: (typeof t.key === 'string' ? t.key.trim() : '') || streamKey.load(keyId(t.id)) }));
-  const full = { ...opts, key, targets };
+  const full = { ...opts, key, targets: fillTargetKeys(opts.targets) };
   const r = await engine.startStream(full);
   // 튕긴 뒤 이어가기: 송출 정보를 암호화해 둔다 (정상으로 끝나면 지움)
   if (r.ok) liveResume.save({ startedAt: Date.now(), opts: full });
@@ -396,6 +436,10 @@ ipcMain.handle('live:resumeDismiss', () => {
   liveResume.clear();
 });
 ipcMain.on('engine:stopStream', () => engine.stopStream());
+// 다중 송출: 대상만 시작·멈추기, 기본 송출만 멈추기
+ipcMain.handle('engine:startTargets', (_e, opts: TargetsStart) => engine.startTargets({ ...opts, targets: fillTargetKeys(opts?.targets) }));
+ipcMain.on('engine:stopTargets', (_e, ids?: unknown) => engine.stopTargets(Array.isArray(ids) ? ids.filter((x): x is string => typeof x === 'string') : undefined));
+ipcMain.on('engine:stopMain', () => engine.stopMain());
 ipcMain.handle('engine:startRecording', (_e, opts: RecordOptions) => engine.startRecording(opts));
 ipcMain.handle('engine:startReplay', (_e, opts: RecordOptions) => engine.startReplay(opts));
 ipcMain.on('engine:stopReplay', () => engine.stopReplay());
@@ -512,6 +556,10 @@ if (!app.requestSingleInstanceLock()) {
         forceClose = true;
         app.quit();
       },
+      allowQuit: () => {
+        forceClose = true;
+      },
+      isBusy: () => live || engine.isBusy(),
     });
     // 창이 먼저 뜨고 나서 엔진을 켠다 (엔진 시작에 1~2초 걸린다)
     main?.once('ready-to-show', () => setTimeout(() => void startEngine(), 300));

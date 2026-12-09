@@ -71,6 +71,8 @@ const VOLUME_DEBOUNCE_MS = 400;
 export class ServerBackend extends MockBackend {
   private info: ServerInfo | null = null;
   private received = 0;
+  /** 이번 로그인에서 웹소켓이 한 번이라도 열렸는지 (다시 연결 때만 목록을 다시 받는다) */
+  private socketOpened = false;
   private localAt = new Map<string, number>();
   private volumeTimers = new Map<VolumeKey, ReturnType<typeof setTimeout>>();
   private offEvent?: () => void;
@@ -146,6 +148,11 @@ export class ServerBackend extends MockBackend {
     void this.srv.chatStop();
     this.stop();
     clearInterval(this.crewTimer);
+    for (const t of this.volumeTimers.values()) clearTimeout(t);
+    this.volumeTimers.clear();
+    this.crewLive = false;
+    this.received = 0;
+    this.socketOpened = false;
     this.set((s) => ({ session: { ...s.session, phase: 'login', user: undefined, showAd: false }, live: { state: 'off' }, donations: [], playingIds: [] }));
     if (message) this.toast(message, 'error', 4000);
   }
@@ -181,6 +188,7 @@ export class ServerBackend extends MockBackend {
     this.videoRefs.clear();
     this.drawingRefs.clear();
     this.playQueue = [];
+    this.socketOpened = false;
     this.start();
     await this.reload();
     void this.srv.connect();
@@ -251,7 +259,12 @@ export class ServerBackend extends MockBackend {
       return;
     }
     if (ev.type === 'socket') {
-      if (ev.state === 'open') this.set({ live: { state: 'connected', since: Date.now(), received: this.received } });
+      if (ev.state === 'open') {
+        this.set({ live: { state: 'connected', since: Date.now(), received: this.received } });
+        // 다시 연결됐으면 끊긴 동안 온 후원·대기 항목을 다시 받는다 (처음 연결은 들어올 때 이미 받았다)
+        if (this.socketOpened) void this.reload();
+        this.socketOpened = true;
+      }
       else if (ev.state === 'connecting') this.set({ live: { state: 'connecting' } });
       else this.set({ live: { state: 'error', message: ev.message ?? '연결이 끊겼습니다.', retrying: true } });
       return;
@@ -300,7 +313,7 @@ export class ServerBackend extends MockBackend {
       // 크루 후원: [멤버] 메시지, UP 유형은 리스트에 넣지 않는다. 점수는 웹소켓으로 오지 않아 방송 정보를 다시 받는다
       if (Number(m.code_ex) === 1600) {
         const crew = (content?.crew ?? {}) as Record<string, unknown>;
-        if (this.crewLive) void this.loadCrewManage();
+        if (this.crewLive) void this.loadCrewManage().catch((e) => this.fail('크루 후원 정보를 받지 못했습니다', e));
         if (crew.crew_donation_type === 'UP') return;
         if (crew.memberName) d0.text = `[${String(crew.memberName)}] ${d0.text ?? ''}`.trim();
       }
@@ -604,10 +617,12 @@ export class ServerBackend extends MockBackend {
   /** 그림 수락: painting/accept, 거절: painting/reject (p = replay_data 원본). 그다음 broadcast(p=time, s=1|2) */
   private async decideDrawing(id: string, allow: boolean) {
     const ref = this.drawingRefs.get(id);
+    const card = this.d.pending.find((x) => x.id === id);
     this.dropPending(id);
     if (!ref) return;
     const ok = await this.pendingCall(allow ? '그림을 수락' : '그림을 거절', { method: 'POST', path: allow ? '/streamer/submit/painting/accept/{hash}' : '/streamer/submit/painting/reject/{hash}', form: { p: ref.replayRaw } });
-    if (!ok) return;
+    // 실패하면 카드를 되살려 다시 누를 수 있게 한다 (영상·그림은 목록 API가 없어 다시 받을 수 없다)
+    if (!ok) return void (card && this.drawingRefs.has(id) && this.upsertPending(card));
     await this.pendingCall('그림 처리 결과를 알리', { method: 'POST', path: '/streamer/submit/alert/broadcast/{hash}', form: { p: ref.time, s: allow ? 1 : 2 } });
     this.drawingRefs.delete(id);
     this.addToList([ref.donation], false);
@@ -683,12 +698,13 @@ export class ServerBackend extends MockBackend {
   /** 영상 수락: forward(p=forward_data) / 거절: deny/{time}. 그다음 broadcast(p=time, s=1|2) */
   private async decideVideo(id: string, allow: boolean) {
     const ref = this.videoRefs.get(id);
+    const card = this.d.pending.find((x) => x.id === id);
     this.dropPending(id);
     if (!ref) return;
     const first = allow
       ? await this.pendingCall('영상을 수락', { method: 'POST', path: '/streamer/submit/alert/forward/{hash}', form: { p: ref.forward } })
       : await this.pendingCall('영상을 거절', { method: 'POST', path: '/streamer/submit/alert/deny/{time}', vars: { time: ref.time }, form: {} });
-    if (!first) return;
+    if (!first) return void (card && this.videoRefs.has(id) && this.upsertPending(card));
     await this.pendingCall('영상 처리 결과를 알리', { method: 'POST', path: '/streamer/submit/alert/broadcast/{hash}', form: { p: ref.time, s: allow ? 1 : 2 } });
     this.videoRefs.delete(id);
     this.addToList([ref.donation], false);
@@ -900,7 +916,7 @@ export class ServerBackend extends MockBackend {
   /** 점수는 웹소켓으로 오지 않으므로 방송 중에는 15초마다 다시 받는다 */
   private watchCrew() {
     clearInterval(this.crewTimer);
-    if (this.crewLive) this.crewTimer = setInterval(() => void this.loadCrewManage(), 15_000);
+    if (this.crewLive) this.crewTimer = setInterval(() => void this.loadCrewManage().catch((e) => this.fail('크루 후원 정보를 받지 못했습니다', e)), 15_000);
   }
 
   private async loadCrewManage() {

@@ -162,3 +162,49 @@ describe('후원 감사 · 방송 정리', () => {
     expect(clock(3723_000)).toBe('1:02:03');
   });
 });
+
+describe('방송 도우미: 헷갈리기 쉬운 말 (검토에서 찾은 것)', () => {
+  it('푸는 말은 켜기로 알아듣는다', () => {
+    expect(detectIntent('마이크 음소거 풀어 줘')).toEqual({ id: 'mic', muted: false });
+    expect(detectIntent('마이크 뮤트 해제해 줘')).toEqual({ id: 'mic', muted: false });
+    expect(detectIntent('알림 일시 정지 풀어 줘')).toEqual({ id: 'alerts', pause: false, minutes: 0 });
+    expect(detectIntent('알림 멈춘 거 다시 켜 줘')).toEqual({ id: 'alerts', pause: false, minutes: 0 });
+    expect(detectIntent('마이크 꺼 줘')).toEqual({ id: 'mic', muted: true });
+    expect(detectIntent('알림 5분 멈춰 줘')).toEqual({ id: 'alerts', pause: true, minutes: 5 });
+    expect(detectIntent('알림 1시간 멈춰')).toEqual({ id: 'alerts', pause: true, minutes: 60 });
+  });
+
+  it('물음은 켜고 끄는 명령이 아니다', () => {
+    expect(id('마이크 꺼져 있어?')).not.toBe('mic');
+    expect(id('오늘 방송 시작한 지 얼마나 됐어?')).not.toBe('start');
+    expect(id('방송 시작해 줘')).toBe('start');
+    expect(id('방송 시작하자 지금')).toBe('start');
+  });
+
+  it('장면 바꾸기·후원 규칙은 장면 만들기가 아니다', () => {
+    expect(id('게임 장면으로 바꿔 줘')).toBe('settings');
+    expect(id('방송 대기 장면으로 바꿔 줘')).toBe('settings');
+    expect(id('만 원 넘는 후원 오면 게임 장면으로 10초 바꿔 줘')).toBe('settings');
+    expect(id('게임 방송 장면 만들어 줘')).toBe('scene');
+  });
+
+  it('문제 해결: 알맞은 원인', () => {
+    expect(findHelpTopic('후원 알림 소리가 안 나요')).toBe('noAlert');
+    expect(findHelpTopic('알림이 두 번 떠요')).not.toBe('echo');
+    expect(findHelpTopic('목소리가 두 번 들려요')).toBe('echo');
+    expect(findHelpTopic('마이크 볼륨 좀 낮춰 줘')).not.toBe('micQuiet');
+    expect(findHelpTopic('마이크 소리가 작아요')).toBe('micQuiet');
+  });
+
+  it('공지 글 안의 쉼표·낱말', () => {
+    expect(detectIntent('공지 "점검 후 9시 시작"으로 바꿔 줘')).toMatchObject({ id: 'notice', text: '점검 후 9시 시작' });
+    expect(splitCommands('공지 "오늘은 10시까지, 내일은 쉬어요"로 바꿔 줘', () => true)).toEqual(['공지 "오늘은 10시까지, 내일은 쉬어요"로 바꿔 줘']);
+    expect(splitCommands('마이크 끄고 대기 화면으로 바꿔 줘', () => true)).toHaveLength(2);
+  });
+
+  it('롤은 낱말 속 글자(컨트롤러·스크롤)에 걸리지 않는다', () => {
+    expect(findGame('컨트롤러 장면 만들어 줘')?.name).not.toBe('롤');
+    expect(findGame('스크롤 방송')?.name).not.toBe('롤');
+    expect(findGame('롤 방송 장면 만들어 줘')?.name).toBe('롤');
+  });
+});

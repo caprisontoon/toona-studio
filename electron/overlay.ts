@@ -32,7 +32,7 @@ export class OverlayServer {
   start(): Promise<number> {
     return new Promise((resolve, reject) => {
       const server = http.createServer((req, res) => this.serve(req, res));
-      this.wss = new WebSocketServer({ server, path: '/overlay-ws', verifyClient: ({ req }: { req: http.IncomingMessage }) => this.hostOk(req) });
+      this.wss = new WebSocketServer({ server, path: '/overlay-ws', verifyClient: ({ req }: { req: http.IncomingMessage }) => this.hostOk(req) && this.originOk(req) });
       this.wss.on('connection', (ws: WebSocket) => {
         // 위젯 화면 쪽 소켓 오류가 메인 프로세스 오류로 번지지 않게
         ws.on('error', () => ws.terminate());
@@ -58,6 +58,13 @@ export class OverlayServer {
   publish(state: unknown) {
     this.last = JSON.stringify(state);
     for (const c of this.wss?.clients ?? []) if (c.readyState === 1) c.send(this.last);
+  }
+
+  /** 웹소켓은 우리가 준 위젯 화면(같은 주소)에서만 받는다: 이 PC 브라우저의 다른 웹페이지가 후원·채팅을 엿듣지 못하게 */
+  private originOk(req: http.IncomingMessage) {
+    const origin = req.headers.origin;
+    if (!origin) return true; // 브라우저가 아닌 접속 (이 PC 안의 프로그램)
+    return origin === `http://127.0.0.1:${this.port}` || origin === `http://localhost:${this.port}`;
   }
 
   /** DNS 리바인딩 방지: 127.0.0.1/localhost 주소로 온 요청만 받는다 */

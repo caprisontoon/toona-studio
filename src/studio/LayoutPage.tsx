@@ -48,7 +48,7 @@ export function LayoutPage() {
         <SBtn variant="ghost" aria-pressed={locked} onClick={() => studioStore.set({ panelsLocked: !locked })}>
           {locked ? <Lock size={14} /> : <LockOpen size={14} />} {locked ? '기능 창 잠김' : '기능 창 잠그기'}
         </SBtn>
-        <SBtn variant="ghost" onClick={() => studioStore.set({ panels: presetTiles('default'), placingPanel: null })}>
+        <SBtn variant="ghost" disabled={locked} onClick={() => studioStore.set({ panels: presetTiles('default'), placingPanel: null })}>
           <RotateCcw size={14} /> 기본 배치로
         </SBtn>
         <SBtn variant="primary" onClick={() => studioStore.set({ page: 'editor' })}>
@@ -70,7 +70,7 @@ export function LayoutPage() {
               {PRESET_IDS.map((id) => {
                 const on = samePreset(tiles, id);
                 return (
-                  <button key={id} aria-pressed={on} onClick={() => studioStore.set({ panels: presetTiles(id), placingPanel: null })} data-testid={`layout-${id}`} className={`text-left rounded-card border p-2.5 bg-surface transition-colors ${on ? 'border-brand ring-1 ring-brand' : 'border-line hover:border-line-control'}`}>
+                  <button key={id} aria-pressed={on} disabled={locked} onClick={() => studioStore.set({ panels: presetTiles(id), placingPanel: null })} data-testid={`layout-${id}`} className={`text-left rounded-card border p-2.5 bg-surface transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${on ? 'border-brand ring-1 ring-brand' : 'border-line hover:border-line-control'}`}>
                     <TilesThumb tiles={presetTiles(id)} />
                     <div className="mt-2 text-body font-bold text-text">{PRESETS[id].name}</div>
                     <div className="text-micro text-text-tertiary">{PRESETS[id].desc}</div>

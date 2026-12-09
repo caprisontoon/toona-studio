@@ -1,7 +1,7 @@
 // 기능 창 놓기 계산 (순수 함수).
 // 놓을 곳(창 위 5방향·화면 가장자리 4곳)마다 결과 배치를 미리 계산해서,
 // 들어갈 수 없는 곳의 화살표는 아예 보여 주지 않는다 (놓은 뒤 "자리가 좁아요" 알림을 띄우지 않게).
-import { insertAtEdge, moveToEdge, removeTile, swapTiles, type MinSize } from './grid';
+import { insertAtEdge, isValidLayout, moveToEdge, removeTile, swapTiles, type MinSize } from './grid';
 import { dockInto } from './splitTree';
 import type { CanvasEdge, DockDirection, DropTarget, Tiles, WidgetId } from './types';
 
@@ -13,6 +13,12 @@ const EDGES: CanvasEdge[] = ['top', 'bottom', 'left', 'right'];
 
 /** 놓았을 때의 배치. 들어갈 수 없으면 null */
 export function planDrop(tiles: Tiles, id: WidgetId, d: DropTarget, source: DropSource, min: MinSize, minRatio: number): Tiles | null {
+  const next = planRaw(tiles, id, d, source, min, minRatio);
+  // 빈틈·겹침·화면 밖이 생기는 결과는 "놓을 수 없음"으로 본다
+  return next && isValidLayout(next) ? next : null;
+}
+
+function planRaw(tiles: Tiles, id: WidgetId, d: DropTarget, source: DropSource, min: MinSize, minRatio: number): Tiles | null {
   if (d.kind === 'edge') return source === 'tile' ? moveToEdge(tiles, id, d.edge, min) : insertAtEdge(tiles, id, d.edge, min);
   if (d.target === id) return null;
   // 가운데 = 자리 바꾸기: 이미 놓인 창끼리만

@@ -4,7 +4,7 @@
 // T바 → 끌어서 손으로 전환 (끝 10% 안에서 놓으면 마치고, 처음 10% 안이면 취소, 가운데면 멈춤)
 import { Check, ChevronDown, MoreVertical, Plus, Trash2 } from 'lucide-react';
 import { useRef, useState } from 'react';
-import { Popover } from '../../components/ui';
+import { DraftNumber, Popover } from '../../components/ui';
 import { useStore } from '../../state/store';
 import { SBtn } from '../parts';
 import { quickLabel, type QuickTransition } from '../studioMode';
@@ -97,7 +97,7 @@ function QuickButton({ q, disabled }: { q: QuickTransition; disabled: boolean })
           {(q.fadeToBlack || meta.duration) && (
             <label className={`flex items-center gap-2 px-3 py-2 ${q.fadeToBlack ? '' : 'border-t border-line mt-1'}`}>
               <span className="text-caption text-text-secondary shrink-0">시간</span>
-              <input aria-label="빠른 화면 전환 시간" type="number" min={50} max={5000} step={50} value={q.duration} onChange={(e) => updateQuickTransition(q.id, { duration: Number(e.target.value) || 300 })} className="w-full h-7 px-2 rounded-control bg-surface-raised border border-line text-caption font-num text-text" />
+              <DraftNumber aria-label="빠른 화면 전환 시간" min={50} max={5000} step={50} value={q.duration} onCommit={(v) => updateQuickTransition(q.id, { duration: v })} className="w-full h-7 px-2 rounded-control bg-surface-raised border border-line text-caption font-num text-text" />
               <span className="text-caption text-text-tertiary">ms</span>
             </label>
           )}

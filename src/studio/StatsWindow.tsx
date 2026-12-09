@@ -3,7 +3,7 @@
 //   수치는 방송 엔진이 1초마다 보내는 값(electron/obsEngine.ts sendStats). 끊김은 이 창을 연 뒤부터 센다 ([다시 세기]).
 // - 자동 최적화: 엔진이 이 PC에서 인코더 성능을 재 보고 해상도·FPS·비트레이트·인코더를 추천한다. 적용은 사용자가 고른다.
 import { CheckCircle2, Circle, Gauge, Loader2, RotateCcw, Sparkles, TriangleAlert } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api } from '../state/app';
 import { useStore } from '../state/store';
 import { SBtn, Tag } from './parts';
@@ -40,6 +40,10 @@ export function StatsWindow() {
   const targetStatus = useStore(studioStore, (s) => s.targetStatus);
   // 이 창을 연(또는 다시 센) 때의 값
   const [base, setBase] = useState<EngineStats | null>(() => engineStore.get().detail);
+  // 창을 연 뒤에 첫 수치가 들어오면 그때를 기준으로 센다 (안 그러면 [다시 세기] 전까지 늘 0)
+  useEffect(() => {
+    if (!base && detail) setBase(detail);
+  }, [base, detail]);
   const b = base ?? detail;
   const d = detail;
   const render = { part: since(d?.renderLagged, b?.renderLagged), total: since(d?.renderTotal, b?.renderTotal) };

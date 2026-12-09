@@ -321,7 +321,7 @@ export const hms = (ms: number) => {
 
 export { stopStream };
 
-/** 상태 줄: 함께 송출 상태 (몇 곳 중 몇 곳이 나가는지, 누르면 대상마다) */
+/** 상태 줄: 다중 송출 상태 (몇 곳 중 몇 곳이 나가는지, 누르면 곳마다). 기본 송출 하나뿐이면 숨긴다 */
 function TargetPill() {
   const status = useStore(studioStore, (s) => s.targetStatus);
   const targets = useStore(studioStore, (s) => s.stream.targets);
@@ -329,9 +329,9 @@ function TargetPill() {
   const [open, setOpen] = useState(false);
   // 기본 송출('main')을 맨 위에
   const ids = Object.keys(status).sort((a, b) => Number(b === 'main') - Number(a === 'main'));
-  if (!ids.length) return null;
+  if (!ids.some((id) => id !== 'main')) return null;
   const liveN = ids.filter((id) => status[id].state === 'live').length;
-  const bad = ids.some((id) => status[id].state === 'off' || status[id].state === 'reconnecting');
+  const bad = ids.some((id) => (status[id].state === 'off' && !!status[id].error) || status[id].state === 'reconnecting');
   const label = (id: string) => {
     if (id === 'main') return '기본 송출';
     const i = targets.findIndex((t) => t.id === id);
@@ -341,15 +341,17 @@ function TargetPill() {
   return (
     <>
       <button ref={ref} data-testid="target-pill" onClick={() => setOpen((v) => !v)} className={`h-7 px-2 rounded-control border flex items-center gap-1.5 text-caption font-semibold ${bad ? 'border-warning-line bg-warning-tint text-warning-text' : 'border-line-control text-text-secondary hover:bg-surface-raised'}`}>
-        <Radio size={13} /> 함께 송출 <span className="font-num">{liveN}/{ids.length}</span>
+        <Radio size={13} /> 다중 송출 <span className="font-num">{liveN}/{ids.length}</span>
       </button>
       <Popover anchor={ref.current} open={open} onClose={() => setOpen(false)} side="top" align="left" className="w-72 p-3 space-y-1.5">
-        <div className="text-caption font-bold text-text-secondary">함께 송출</div>
+        <div className="text-caption font-bold text-text-secondary">다중 송출</div>
         {ids.map((id) => (
           <div key={id} className="text-caption">
             <div className="flex items-center gap-2">
-              <span className={`w-2 h-2 rounded-pill ${status[id].state === 'live' ? 'bg-success' : status[id].state === 'off' ? 'bg-danger' : 'bg-warning'}`} />
-              <span className="flex-1 min-w-0 truncate text-text">{label(id)}</span>
+              <span className={`w-2 h-2 rounded-pill ${status[id].state === 'live' ? 'bg-success' : status[id].state === 'off' ? (status[id].error ? 'bg-danger' : 'bg-line-strong') : 'bg-warning'}`} />
+              <span className="flex-1 min-w-0 truncate text-text" translate={id === 'main' ? undefined : 'no'}>
+                {label(id)}
+              </span>
               <span className="text-text-secondary">{text[status[id].state]}</span>
             </div>
             {status[id].error && <div className="pl-4 text-micro text-danger-text">{status[id].error}</div>}

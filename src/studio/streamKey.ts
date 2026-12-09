@@ -6,7 +6,7 @@ import { api } from '../state/app';
 import { createStore } from '../state/store';
 import { desktop } from '../platform';
 import { sid, studioStore } from './store';
-import { MAX_TARGETS, type StreamTarget } from './streamTargets';
+import { MAX_TARGETS, minKeyLength, moveTarget, newTarget, type StreamTarget } from './streamTargets';
 
 /** 이 PC에서 기억하기를 쓸 수 있는지 (설치형 + 암호화 가능) */
 export const streamKeyStore = createStore<{ available: boolean }>({ available: false });
@@ -88,7 +88,7 @@ const patchTarget = (id: string, patch: Partial<StreamTarget>) =>
 export function addTarget() {
   const s = studioStore.get();
   if (s.stream.targets.length >= MAX_TARGETS) return;
-  const t: StreamTarget = { id: sid('t'), name: '', server: '', canvas: s.dualOutput ? 'vertical' : 'horizontal', enabled: true, keySaved: false };
+  const t: StreamTarget = newTarget(sid('t'), s.dualOutput ? 'vertical' : 'horizontal');
   studioStore.set({ stream: { ...s.stream, targets: [...s.stream.targets, t] } });
 }
 
@@ -112,7 +112,8 @@ export function setTargetKey(id: string, key: string) {
   const sk = desktop?.streamKey;
   clearTimeout(saveTimers.get(id));
   const k = key.trim();
-  if (!sk || !studioStore.get().stream.rememberKey || k.length < 8 || !streamKeyStore.get().available) return;
+  const proto = studioStore.get().stream.targets.find((t) => t.id === id)?.protocol ?? 'rtmp';
+  if (!sk || !studioStore.get().stream.rememberKey || k.length < minKeyLength(proto) || !streamKeyStore.get().available) return;
   saveTimers.set(
     id,
     setTimeout(() => {
@@ -123,6 +124,18 @@ export function setTargetKey(id: string, key: string) {
       });
     }, 800),
   );
+}
+
+/** 대상 순서 바꾸기 */
+export const shiftTarget = (id: string, dir: -1 | 1) => studioStore.set((s) => ({ stream: { ...s.stream, targets: moveTarget(s.stream.targets, id, dir) } }));
+
+/** 가져온 대상 더하기 (최대 개수까지). 더한 수 */
+export function appendTargets(list: StreamTarget[]) {
+  const s = studioStore.get();
+  const room = Math.max(0, MAX_TARGETS - s.stream.targets.length);
+  const add = list.slice(0, room);
+  if (add.length) studioStore.set({ stream: { ...s.stream, targets: [...s.stream.targets, ...add] } });
+  return add.length;
 }
 
 /** 대상에 기억해 둔 키 지우기 */

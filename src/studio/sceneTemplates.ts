@@ -31,7 +31,7 @@ export interface SceneTemplate {
 
 /** 게임마다 웹캠 둘 곳 (게임 화면의 중요한 곳을 피해서) */
 const GAMES: { re: RegExp; name: string; cam: Rect; camDesc: string }[] = [
-  { re: /(롤|리그\s*오브|lol\b|league)/i, name: '롤', cam: { x: 0.015, y: 0.04, w: 0.2, h: 0.22 }, camDesc: '왼쪽 위 · 미니맵·스킬창을 가리지 않게' },
+  { re: /((?<![가-힣])롤|리그\s*오브|lol\b|league)/i, name: '롤', cam: { x: 0.015, y: 0.04, w: 0.2, h: 0.22 }, camDesc: '왼쪽 위 · 미니맵·스킬창을 가리지 않게' },
   { re: /(발로|valorant)/i, name: '발로란트', cam: { x: 0.015, y: 0.62, w: 0.2, h: 0.22 }, camDesc: '왼쪽 아래 · 미니맵·탄창을 가리지 않게' },
   { re: /(배그|배틀\s*그라운드|pubg)/i, name: '배그', cam: { x: 0.015, y: 0.04, w: 0.2, h: 0.22 }, camDesc: '왼쪽 위 · 미니맵·나침반을 가리지 않게' },
   { re: /(메이플)/, name: '메이플', cam: { x: 0.785, y: 0.06, w: 0.2, h: 0.22 }, camDesc: '오른쪽 위 · 스킬창·채팅창을 가리지 않게' },

@@ -1,6 +1,6 @@
 // 설정 창 (스트림랩스 설정 창 배치: 왼쪽 메뉴 + 오른쪽 내용).
 // 투네이션 로그인은 리모컨처럼 여기 [투네이션 연동]에 있다.
-import { Download, ExternalLink, Lock, LogIn, LogOut, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronUp, Download, ExternalLink, Lock, LogIn, LogOut, Plus, RefreshCw, Trash2, Upload } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { api, settingsStore } from '../../state/app';
 import { APP_VERSION } from '../../state/data';
@@ -9,18 +9,18 @@ import { useData } from '../../lib/hooks';
 import { canUseServer, dataSource, switchDataSource } from '../../lib/dataSource';
 import { isProductionHost, parseControllerUrl } from '../../api/toonaServer';
 import { desktop, openUrl, type AppInfo, type UpdateStatus } from '../../platform';
-import { Confirm, Toggle } from '../../components/ui';
+import { Confirm, DraftNumber, Toggle } from '../../components/ui';
 import { SBtn, Seg, Tag, inputCls } from '../parts';
 import { ChildWindow } from '../Window';
 import { LANGUAGES, isLang } from '../../i18n';
 import { captureState, currentActions } from '../shortcuts';
 import { FIXED_KEYS, RESERVED, canBeGlobal, comboFromEvent, conflictOf, keyOf, showKey, type HotkeyAction, type HotkeyGroup } from '../hotkeys';
-import { CHANNEL_META, bitrateRange, setHotkey, setRecord, studioStore, type SettingsTab, type StreamSettings } from '../store';
+import { CHANNEL_META, bitrateRange, setHotkey, setRecord, sid, studioStore, type SettingsTab, type StreamSettings } from '../store';
 import { ChannelDeviceSelect } from '../ChannelWindow';
 import { engineStore, hasEngine, setPreviewMode, useDevices, useEngineNotice } from '../engine';
 import { ENCODER_LABEL, pickEncoder } from '../engineSpec';
-import { addTarget, canRememberKey, forgetStreamKey, forgetTargetKey, removeTarget, setRememberKey, setTargetKey, streamKeyStore, targetKeys, updateTarget } from '../streamKey';
-import { MAX_TARGETS, isRtmpUrl, targetLabel, type StreamTarget } from '../streamTargets';
+import { addTarget, appendTargets, canRememberKey, forgetStreamKey, forgetTargetKey, removeTarget, setRememberKey, setTargetKey, shiftTarget, streamKeyStore, targetKeys, updateTarget } from '../streamKey';
+import { AUDIO_BITRATES, KEY_LABEL, MAX_TARGETS, PROTOCOL_LABEL, exportTargets, importTargets, minKeyLength, serverHasSecret, serverProblem, sharesMainEncoder, targetLabel, type StreamTarget, type TargetEncoder, type TargetProtocol } from '../streamTargets';
 import { addRule, removeRule, setSceneRules, testRule, updateRule } from '../donationScenes';
 import { MAX_RULES, RULE_KINDS, RULE_SECONDS, secondsLabel, type RuleKind, type SceneRule } from '../sceneRules';
 import type { Scene } from '../store';
@@ -414,19 +414,49 @@ function Stream() {
   );
 }
 
-/** 함께 송출: 기본 송출과 같이 보낼 곳 (여러 플랫폼, 세로 화면) */
+/** 함께 송출(다중 송출): 기본 송출과 같이 보낼 곳 (여러 플랫폼, 세로 화면) */
 function Targets() {
   const targets = useStore(studioStore, (x) => x.stream.targets);
   const dual = useStore(studioStore, (x) => x.dualOutput);
-  const live = useStore(studioStore, (x) => x.live.state !== 'off');
+  const status = useStore(studioStore, (x) => x.targetStatus);
+  const [importing, setImporting] = useState(false);
+  const exportFile = () => {
+    const blob = new Blob([exportTargets(targets)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'toona-stream-targets.json';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    api.toast('함께 송출 설정을 파일로 내보냈어요. 스트림 키는 넣지 않았어요.');
+  };
+  const importFile = (file: File | undefined) => {
+    if (!file) return;
+    setImporting(true);
+    void file
+      .text()
+      .then((text) => {
+        const list = importTargets(text, () => sid('t'));
+        if (!list) return api.toast('함께 송출 설정 파일이 아니에요.', 'error', 5000);
+        const n = appendTargets(list);
+        api.toast(n < list.length ? `${n}곳을 더했어요 (최대 ${MAX_TARGETS}곳). 스트림 키는 다시 넣어 주세요.` : `${n}곳을 더했어요. 스트림 키는 다시 넣어 주세요.`, n ? 'info' : 'error', 6000);
+      })
+      .finally(() => setImporting(false));
+  };
   return (
     <div className="pt-6">
       <div className="flex items-center gap-2">
         <div className="flex-1 min-w-0">
-          <div className="text-body font-bold text-text">함께 송출</div>
-          <div className="text-caption text-text-tertiary">위 방송과 같이 다른 플랫폼에도 보내요. 세로 화면은 [가로/세로 모드]의 세로 화면을 보내요 (쇼츠 · 세로 라이브).</div>
+          <div className="text-body font-bold text-text">함께 송출 (다중 송출)</div>
+          <div className="text-caption text-text-tertiary">위 방송과 같이 다른 플랫폼에도 보내요. 곳마다 따로 켜고 끌 수 있어요 (편집기 › 다중 송출 기능 창). 세로 화면은 [가로/세로 모드]의 세로 화면을 보내요.</div>
         </div>
-        <SBtn size="sm" variant="secondary" disabled={live || targets.length >= MAX_TARGETS} onClick={addTarget}>
+        <label className={`h-7 px-2.5 inline-flex items-center gap-1.5 rounded-control text-caption font-semibold cursor-pointer text-text-secondary hover:bg-surface-raised ${importing || targets.length >= MAX_TARGETS ? 'opacity-50 pointer-events-none' : ''}`} title="내보낸 설정 파일에서 대상을 더해요">
+          <Upload size={13} /> 가져오기
+          <input type="file" accept=".json,application/json" className="hidden" onChange={(e) => (importFile(e.target.files?.[0]), (e.target.value = ''))} />
+        </label>
+        <SBtn size="sm" variant="ghost" disabled={!targets.length} onClick={exportFile} title="스트림 키를 뺀 설정을 파일로 저장해요">
+          <Download size={13} /> 내보내기
+        </SBtn>
+        <SBtn size="sm" variant="secondary" disabled={targets.length >= MAX_TARGETS} onClick={addTarget}>
           <Plus size={14} /> 추가
         </SBtn>
       </div>
@@ -435,53 +465,113 @@ function Targets() {
       ) : (
         <div className="mt-3 space-y-2">
           {targets.map((t, i) => (
-            <TargetCard key={t.id} t={t} i={i} dual={dual} live={live} />
+            <TargetCard key={t.id} t={t} i={i} n={targets.length} dual={dual} on={(status[t.id]?.state ?? 'off') !== 'off'} />
           ))}
         </div>
       )}
-      {targets.length > 0 && <Note>함께 보내는 곳마다 영상을 따로 압축해요. 컴퓨터가 버거우면 끊긴 프레임이 늘 수 있어요 (상태 줄에서 확인). 녹화는 가로 화면만 해요.</Note>}
+      {targets.length > 0 && <Note>가로 화면 + [기본 송출과 같게]인 곳은 기본 송출의 압축을 같이 써서 컴퓨터가 덜 바빠요. 세로 화면·[따로 정하기]·WHIP는 따로 압축해요. 녹화는 가로 화면만 해요.</Note>}
     </div>
   );
 }
 
-function TargetCard({ t, i, dual, live }: { t: StreamTarget; i: number; dual: boolean; live: boolean }) {
+function TargetCard({ t, i, n, dual, on }: { t: StreamTarget; i: number; n: number; dual: boolean; on: boolean }) {
   const key = useStore(targetKeys, (k) => k[t.id] ?? '');
   const keyStoreOk = useStore(streamKeyStore, (x) => x.available);
   const remember = useStore(studioStore, (x) => x.stream.rememberKey);
   const label = targetLabel(t, i);
-  const badServer = t.server.trim() !== '' && !isRtmpUrl(t.server);
+  const bad = t.server.trim() !== '' ? serverProblem(t.protocol, t.server) : null;
+  const shares = sharesMainEncoder({ canvas: t.canvas, protocol: t.protocol, video: t.video.mode === 'custom' ? t.video : null });
+  const up = (patch: Parameters<typeof updateTarget>[1]) => updateTarget(t.id, patch);
+  const iconBtn = 'w-7 h-7 rounded-control flex items-center justify-center text-text-tertiary hover:text-text hover:bg-surface disabled:opacity-30';
   return (
     <div data-testid="stream-target" className={`rounded-control border border-line bg-surface-raised p-3 space-y-2 ${t.enabled ? '' : 'opacity-60'}`}>
       <div className="flex items-center gap-2">
-        <Toggle size="sm" label={`${label} 켜기`} on={t.enabled} disabled={live} onChange={(enabled) => updateTarget(t.id, { enabled })} />
-        <input aria-label={`함께 송출 ${i + 1} 이름`} disabled={live} className={`${inputCls} h-8 flex-1`} value={t.name} placeholder={`함께 송출 ${i + 1} (예: 다른 플랫폼, 세로 쇼츠)`} onChange={(e) => updateTarget(t.id, { name: e.target.value })} />
-        <Seg label={`${label} 화면`} value={t.canvas} options={[['horizontal', '가로'], ['vertical', '세로']]} onChange={(canvas) => updateTarget(t.id, { canvas })} />
-        <button aria-label={`${label} 지우기`} disabled={live} onClick={() => removeTarget(t.id)} className="w-8 h-8 rounded-control flex items-center justify-center text-text-tertiary hover:text-danger-text hover:bg-surface disabled:opacity-40">
+        <Toggle size="sm" label={`${label} 켜기`} on={t.enabled} onChange={(enabled) => up({ enabled })} />
+        <input aria-label={`함께 송출 ${i + 1} 이름`} translate="no" disabled={on} className={`${inputCls} h-8 flex-1 min-w-0`} value={t.name} placeholder={`함께 송출 ${i + 1} (예: 다른 플랫폼, 세로 쇼츠)`} onChange={(e) => up({ name: e.target.value })} />
+        <Seg label={`${label} 화면`} value={t.canvas} options={[['horizontal', '가로'], ['vertical', '세로']]} disabled={on ? ['horizontal', 'vertical'] : []} onChange={(canvas) => up({ canvas })} />
+        <button aria-label={`${label} 위로`} title="위로" disabled={i === 0} onClick={() => shiftTarget(t.id, -1)} className={iconBtn}>
+          <ChevronUp size={14} />
+        </button>
+        <button aria-label={`${label} 아래로`} title="아래로" disabled={i === n - 1} onClick={() => shiftTarget(t.id, 1)} className={iconBtn}>
+          <ChevronDown size={14} />
+        </button>
+        <button aria-label={`${label} 지우기`} title={on ? '나가는 중에는 지울 수 없어요' : '지우기'} disabled={on} onClick={() => removeTarget(t.id)} className={`${iconBtn} hover:text-danger-text`}>
           <Trash2 size={14} />
         </button>
       </div>
-      <div className="grid grid-cols-2 gap-2">
-        <input aria-label={`${label} 서버 주소`} disabled={live} className={`${inputCls} h-8 ${badServer ? 'border-danger' : ''}`} value={t.server} placeholder="rtmp://… (플랫폼 방송 설정에서 복사)" onChange={(e) => updateTarget(t.id, { server: e.target.value })} />
+      <div className="grid grid-cols-[9rem_1fr_1fr] gap-2">
+        <select aria-label={`${label} 보내는 방식`} disabled={on} value={t.protocol} onChange={(e) => up({ protocol: e.target.value as TargetProtocol })} className={`${inputCls} h-8`}>
+          {(Object.keys(PROTOCOL_LABEL) as TargetProtocol[]).map((p) => (
+            <option key={p} value={p}>
+              {PROTOCOL_LABEL[p]}
+            </option>
+          ))}
+        </select>
+        <input aria-label={`${label} 서버 주소`} disabled={on} className={`${inputCls} h-8 ${bad ? 'border-danger' : ''}`} value={t.server} placeholder={SERVER_HINT[t.protocol]} onChange={(e) => up({ server: e.target.value })} />
         {t.keySaved && !key ? (
           <div className={`${inputCls} h-8 flex items-center gap-2 text-text-secondary`}>
             <Lock size={12} className="shrink-0" /> <span className="flex-1 truncate">기억해 둔 키를 써요</span>
-            <button disabled={live} onClick={() => forgetTargetKey(t.id)} className="text-micro font-semibold text-link disabled:opacity-40">
+            <button disabled={on} onClick={() => forgetTargetKey(t.id)} className="text-micro font-semibold text-link disabled:opacity-40">
               지우기
             </button>
           </div>
         ) : (
-          <input aria-label={`${label} 스트림 키`} type="password" autoComplete="off" disabled={live} className={`${inputCls} h-8`} value={key} placeholder="스트림 키" onChange={(e) => setTargetKey(t.id, e.target.value)} />
+          <input aria-label={`${label} ${KEY_LABEL[t.protocol]}`} type="password" autoComplete="off" disabled={on} className={`${inputCls} h-8`} value={key} placeholder={KEY_LABEL[t.protocol]} onChange={(e) => setTargetKey(t.id, e.target.value)} />
         )}
       </div>
-      {(badServer || (t.canvas === 'vertical' && !dual)) && (
-        <div className="text-micro text-danger-text">{badServer ? '서버 주소는 rtmp:// 또는 rtmps://로 시작해야 해요.' : '세로 화면은 위쪽 메뉴의 [가로/세로 모드]를 켜야 보내요.'}</div>
-      )}
-      {!t.keySaved && key.trim().length >= 8 && (
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-caption text-text-secondary">
+        <label className="inline-flex items-center gap-1.5">
+          <Toggle size="sm" label={`${label} 라이브 하기와 같이 시작`} on={t.syncStart} onChange={(syncStart) => up({ syncStart })} /> [라이브 하기]와 같이 시작
+        </label>
+        <label className="inline-flex items-center gap-1.5">
+          <Toggle size="sm" label={`${label} 기본 송출과 같이 멈춤`} on={t.syncStop} onChange={(syncStop) => up({ syncStop })} /> 기본 송출이 멈추면 같이 멈춤
+        </label>
+      </div>
+      <div className="flex flex-wrap items-center gap-2 text-caption text-text-secondary">
+        <span className="shrink-0">화질</span>
+        <div className="w-60 shrink-0">
+          <Seg label={`${label} 화질`} value={t.video.mode} options={[['same', '기본 송출과 같게'], ['custom', '따로 정하기']]} disabled={on ? ['same', 'custom'] : []} onChange={(mode) => up({ video: { ...t.video, mode } })} />
+        </div>
+        {t.video.mode === 'custom' && (
+          <>
+            <select aria-label={`${label} 인코더`} disabled={on} value={t.video.encoder} onChange={(e) => up({ video: { ...t.video, encoder: e.target.value as TargetEncoder } })} className={`${inputCls} h-8 !w-40`}>
+              <option value="auto">자동 (추천)</option>
+              <option value="qsv">인텔 QuickSync</option>
+              <option value="nvenc">NVIDIA NVENC</option>
+              <option value="amf">AMD AMF</option>
+              <option value="x264">소프트웨어 (x264)</option>
+            </select>
+            <span className="relative block w-32 shrink-0">
+              <DraftNumber aria-label={`${label} 비트레이트`} disabled={on} className={`${inputCls} h-8 w-full pr-12`} value={t.video.bitrate} min={500} max={50000} onCommit={(bitrate) => up({ video: { ...t.video, bitrate } })} />
+              <span className="absolute right-2 top-1/2 -translate-y-1/2 text-micro text-text-tertiary">kbps</span>
+            </span>
+          </>
+        )}
+        {!shares && (
+          <>
+            <span className="shrink-0 ml-2">소리</span>
+            <select aria-label={`${label} 소리 비트레이트`} disabled={on} value={t.audioBitrate} onChange={(e) => up({ audioBitrate: Number(e.target.value) })} className={`${inputCls} h-8 !w-28`}>
+              {AUDIO_BITRATES.map((b) => (
+                <option key={b} value={b}>
+                  {b} kbps
+                </option>
+              ))}
+            </select>
+          </>
+        )}
+        {shares && <span className="text-micro text-text-tertiary">기본 송출의 압축을 같이 써요 (소리도 같게)</span>}
+      </div>
+      {(bad || (t.canvas === 'vertical' && !dual)) && <div className="text-micro text-danger-text">{bad ?? '세로 화면은 위쪽 메뉴의 [가로/세로 모드]를 켜야 보내요.'}</div>}
+      {serverHasSecret(t.server) && <div className="text-micro text-warning-text">서버 주소에 비밀번호가 들어 있어요. 주소는 이 PC에 그대로 저장되니 다른 사람과 설정을 나눌 때 조심하세요.</div>}
+      {on && <div className="text-micro text-text-tertiary">나가는 중에는 주소·키·화질을 바꿀 수 없어요. 멈춘 뒤 바꾸면 다음에 시작할 때 써요.</div>}
+      {!t.keySaved && key.trim().length >= minKeyLength(t.protocol) && (
         <div className="text-micro text-text-tertiary">{canRememberKey && keyStoreOk && remember ? '이 키는 위의 [이 PC에 기억하기]를 따라 암호화해 기억해요.' : '이 키는 저장하지 않아요. 프로그램을 닫으면 지워져요.'}</div>
       )}
     </div>
   );
 }
+
+const SERVER_HINT: Record<TargetProtocol, string> = { rtmp: 'rtmp://… (플랫폼 방송 설정에서 복사)', srt: 'srt://주소:포트 또는 rist://…', whip: 'https://… (WHIP 주소)' };
 
 // ------------------------------------------------------------------ 출력
 
@@ -509,7 +599,7 @@ function Output() {
       </Row>
       <Row label="비트레이트" desc={`유튜브 권장: ${lo.toLocaleString()}~${hi.toLocaleString()} kbps`}>
         <span className="relative block w-56">
-          <input aria-label="비트레이트" inputMode="numeric" value={s.bitrate.toLocaleString()} onChange={(e) => setStream({ bitrate: Math.min(50000, Number(e.target.value.replace(/[^\d]/g, '')) || 0) })} className={`${inputCls} pr-14 font-num`} />
+          <BitrateBox value={s.bitrate} onChange={(bitrate) => setStream({ bitrate })} />
           <span className="absolute right-3 top-1/2 -translate-y-1/2 text-caption text-text-tertiary">kbps</span>
         </span>
       </Row>
@@ -565,6 +655,28 @@ function RecordRows() {
       </Row>
       {busy && <Note>녹화나 리플레이 버퍼가 켜져 있는 동안 바꾼 설정은 다음에 켤 때 적용돼요.</Note>}
     </>
+  );
+}
+
+/** 비트레이트 칸: 치는 동안은 글자만, 벗어나면 500~50000으로 맞춰 저장 (0으로 방송이 시작되지 않게) */
+function BitrateBox({ value, onChange }: { value: number; onChange: (v: number) => void }) {
+  const [text, setText] = useState<string | null>(null);
+  const commit = () => {
+    if (text === null) return;
+    const n = Number(text.replace(/[^\d]/g, ''));
+    setText(null);
+    if (n) onChange(Math.max(500, Math.min(50000, n)));
+  };
+  return (
+    <input
+      aria-label="비트레이트"
+      inputMode="numeric"
+      value={text ?? value.toLocaleString()}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => e.key === 'Enter' && commit()}
+      className={`${inputCls} pr-14 font-num`}
+    />
   );
 }
 

@@ -344,9 +344,13 @@ export class MockBackend implements RemoteBackend {
 
   /** 리스트에 추가하고, 통합 알림창 재생 큐에 넣는다. 탭별 최근 100건만 유지 (p41 ③). */
   protected addToList(items: Donation[], queue: boolean) {
+    if (!items.length) return;
+    // 같은 id가 이미 있으면(다시 연결·결과 갱신) 새 것으로 바꾸고, 새로 온 것만 '안 본 수'에 센다
+    const ids = new Set(items.map((d) => d.id));
+    const fresh = items.filter((d) => !this.d.donations.some((x) => x.id === d.id)).length;
     const tab = tabOf(items[0].kind);
     this.set((s) => {
-      const merged = [...items, ...s.donations];
+      const merged = [...items, ...s.donations.filter((x) => !ids.has(x.id))];
       const kept: Donation[] = [];
       const count = { all: 0, game: 0, draw: 0 };
       for (const d of merged.sort((a, b) => b.createdAt - a.createdAt)) {
@@ -356,9 +360,9 @@ export class MockBackend implements RemoteBackend {
           count[t]++;
         }
       }
-      return { donations: kept, unseen: { ...s.unseen, [tab]: s.unseen[tab] + items.length } };
+      return { donations: kept, unseen: { ...s.unseen, [tab]: s.unseen[tab] + fresh } };
     });
-    if (queue && !this.d.blockedDonors.includes(items[0].donorId)) this.playQueue.push(items.map((d) => d.id).join(','));
+    if (queue && fresh && !this.d.blockedDonors.includes(items[0].donorId)) this.playQueue.push(items.map((d) => d.id).join(','));
   }
 
   protected tick() {

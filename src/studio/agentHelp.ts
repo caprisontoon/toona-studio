@@ -7,7 +7,7 @@ import type { AudioChannel, PlanItem, Scene, SourceKind, StudioSource } from './
 export type HelpTopic = 'noSound' | 'micQuiet' | 'micNoise' | 'echo' | 'blackScreen' | 'noAlert' | 'noWebcam' | 'noChat';
 
 export const HELP_TOPICS: { id: HelpTopic; label: string; ask: string; re: RegExp }[] = [
-  { id: 'echo', label: '소리가 두 번 들려요', ask: '소리가 두 번 들려요', re: /(두\s*번|겹쳐|울려|에코|하울링|메아리)/ },
+  { id: 'echo', label: '소리가 두 번 들려요', ask: '소리가 두 번 들려요', re: /(소리|목소리|마이크|음성|오디오|노래|음악).*(두\s*번|겹쳐|울려)|에코|하울링|메아리/ },
   { id: 'micNoise', label: '잡음·키보드 소리가 들려요', ask: '마이크 잡음이 들어가요', re: /(잡음|노이즈|키보드|타자|지직|치직|숨소리|팬\s*소리|바람\s*소리)/ },
   { id: 'micQuiet', label: '마이크 소리가 작아요', ask: '마이크 소리가 작아요', re: /(목소리|마이크|내\s*소리).*(작|조그|모기|낮)/ },
   { id: 'noSound', label: '방송에 소리가 안 나가요', ask: '방송에 소리가 안 나가요', re: /(소리|음성|오디오|사운드|목소리).*(안\s*나|안\s*들|없|안\s*돼|안\s*되|먹통)|무음/ },
@@ -19,7 +19,11 @@ export const HELP_TOPICS: { id: HelpTopic; label: string; ask: string; re: RegEx
 
 /** 말에서 문제 고르기 (아니면 null). 앞에 있는 것부터 (두 번 들림 → 잡음 → 마이크 작음 → 소리 없음 …) */
 export function findHelpTopic(t: string): HelpTopic | null {
-  return HELP_TOPICS.find((h) => h.re.test(t))?.id ?? null;
+  // 알림·후원 소리가 안 나요 → 알림 문제 (위젯 소리 채널까지 본다)
+  if (/(알림|후원|도네)/.test(t) && /(소리|음성|사운드).*(안\s*나|안\s*들|없|안\s*돼|안\s*되)/.test(t)) return 'noAlert';
+  // "마이크 볼륨 낮춰 줘"처럼 바꿔 달라는 말은 문제가 아니라 설정 → 마이크 작음으로 읽지 않는다
+  const command = /(낮춰|줄여|작게\s*해|크게\s*해|키워|높여|올려)/.test(t);
+  return HELP_TOPICS.find((h) => !(command && h.id === 'micQuiet') && h.re.test(t))?.id ?? null;
 }
 
 export interface HelpCtx {

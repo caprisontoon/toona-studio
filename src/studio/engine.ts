@@ -223,7 +223,8 @@ function onEvent(ev: EngineEvent) {
       } else if (ev.state === 'reconnecting') api.toast('방송 서버와 연결이 끊겨 다시 연결하는 중이에요…', 'error', 5000);
       else if (ev.state === 'stopping') studioStore.set({ live: { state: 'stopping' } });
       else {
-        studioStore.set({ live: { state: 'off' }, stats: { fps: 0, kbps: 0, cpu: 0, dropped: 0 }, notice: null });
+        // 방송이 끝나면 함께 송출 대상 상태도 비운다 (다음 방송에 지난 상태가 남지 않게)
+        studioStore.set({ live: { state: 'off' }, stats: { fps: 0, kbps: 0, cpu: 0, dropped: 0 }, notice: null, targetStatus: {} });
         if (ev.error) api.toast(ev.error, 'error', 8000);
       }
       break;
@@ -231,13 +232,16 @@ function onEvent(ev: EngineEvent) {
     case 'target': {
       const s = studioStore.get();
       const i = s.stream.targets.findIndex((t) => t.id === ev.id);
-      // 'main' = 기본 송출 (함께 송출이 있을 때 엔진이 대상처럼 알린다)
+      // 'main' = 기본 송출 (엔진이 대상처럼 알린다)
       const name = ev.id === 'main' ? '기본 송출' : i >= 0 ? targetLabel(s.stream.targets[i], i) : '함께 송출';
       const prev = s.targetStatus[ev.id];
-      const next = { ...s.targetStatus, [ev.id]: { state: ev.state, error: ev.error ?? (ev.state === 'off' ? prev?.error : undefined) } };
+      const since = ev.state === 'live' ? (prev?.state === 'live' || prev?.state === 'reconnecting' ? prev.since : undefined) ?? Date.now() : ev.state === 'reconnecting' ? prev?.since : undefined;
+      const next = { ...s.targetStatus, [ev.id]: { state: ev.state, error: ev.error ?? (ev.state === 'off' ? prev?.error : undefined), since, shared: ev.shared ?? prev?.shared } };
       studioStore.set({ targetStatus: next });
       // 한 곳이 끊겨도 다른 곳이 나가고 있으면 방송은 계속된다 (engine: 모두 끊겨야 끝)
       const others = Object.entries(next).some(([id, t]) => id !== ev.id && (t.state === 'live' || t.state === 'starting' || t.state === 'reconnecting'));
+      // 기본 송출 하나만 나갈 때는 방송 전체 알림('stream')이 같은 내용을 알리므로 겹쳐 알리지 않는다
+      if (ev.id === 'main' && !others) break;
       if (ev.error) api.toast(`「${name}」 송출: ${ev.error}${others ? ' · 다른 곳으로는 계속 보내요' : ''}`, 'error', 8000);
       else if (ev.state === 'reconnecting') api.toast(`「${name}」 연결이 끊겨 다시 연결하는 중이에요…`, 'error', 5000);
       break;
@@ -320,7 +324,7 @@ export async function acceptResume() {
   studioStore.set({ resumeOffer: null });
   if (!offer || !live) return;
   resumeSince = offer.startedAt;
-  studioStore.set({ live: { state: 'starting' }, targetStatus: Object.fromEntries(offer.targets.map((t) => [t.id, { state: 'starting' as const }])) });
+  studioStore.set({ live: { state: 'starting' }, targetStatus: Object.fromEntries(['main', ...offer.targets.map((t) => t.id)].map((id) => [id, { state: 'starting' as const }])) });
   const r = await live.resume();
   if (!r.ok) {
     resumeSince = null;

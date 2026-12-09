@@ -130,7 +130,9 @@ export class ToonaServer {
     if (!s) delete this.saved.session;
     else {
       const raw = JSON.stringify(s);
-      this.saved.session = safeStorage.isEncryptionAvailable() ? safeStorage.encryptString(raw).toString('base64') : Buffer.from(raw).toString('base64');
+      // 알림창 해시·토큰은 비밀값: 암호화할 수 없으면(리눅스 평문 저장 등) 디스크에 남기지 않는다 (다음 실행에 다시 로그인)
+      if (canEncrypt()) this.saved.session = safeStorage.encryptString(raw).toString('base64');
+      else delete this.saved.session;
     }
     this.persist();
   }
@@ -150,7 +152,12 @@ export class ToonaServer {
     }
     this.saved.host = h;
     this.saved.wsBase = w;
-    if (apiHost !== undefined) this.saved.apiHost = normalizeHost(apiHost) ?? '';
+    if (apiHost !== undefined) {
+      const a = normalizeHost(apiHost) ?? '';
+      // 토큰을 실어 보내는 주소가 바뀌면 로그인을 다시 받는다 (오타·낯선 주소로 토큰이 가지 않게)
+      if (a !== (this.saved.apiHost ?? '') && this.sess) this.logout();
+      this.saved.apiHost = a;
+    }
     this.persist();
     return this.info();
   }
@@ -514,8 +521,12 @@ export class ToonaServer {
     return [...new Set(list)];
   }
 
+  /** 연결 시도 번호: 연결 중에 로그아웃하거나 다시 연결하면 앞선 시도는 버린다 (연결이 둘 남거나 로그아웃 뒤에도 남지 않게) */
+  private connGen = 0;
+
   async connect() {
     if (!this.sess) return;
+    const gen = ++this.connGen;
     // 이전 연결이 남아 있으면 닫고 새로 연결한다
     clearTimeout(this.retryTimer);
     clearInterval(this.pingTimer);
@@ -525,8 +536,8 @@ export class ToonaServer {
     this.socketWanted = true;
     const candidates = await this.socketCandidates();
     for (const base of candidates) {
-      if (!this.socketWanted) return;
-      const ok = await this.open(base);
+      if (!this.socketWanted || gen !== this.connGen) return;
+      const ok = await this.open(base, gen);
       if (ok) {
         if (!this.saved.wsBase && this.saved.wsDetected !== base) {
           this.saved.wsDetected = base;
@@ -535,11 +546,12 @@ export class ToonaServer {
         return;
       }
     }
+    if (!this.socketWanted || gen !== this.connGen) return;
     this.emit({ type: 'socket', state: 'closed', message: `실시간 연결 주소를 찾지 못했습니다 (시도: ${candidates.join(', ')}). 설정에서 웹소켓 주소를 직접 입력할 수 있습니다.` });
     this.retryTimer = setTimeout(() => void this.connect(), RECONNECT_MS * 3);
   }
 
-  private open(base: string): Promise<boolean> {
+  private open(base: string, gen: number): Promise<boolean> {
     return new Promise((resolve) => {
       if (!this.sess) return resolve(false);
       const url = socketUrl(base, this.sess.hash);
@@ -548,6 +560,12 @@ export class ToonaServer {
       const ws = new WebSocket(url, { headers: { Origin: this.saved.host }, handshakeTimeout: 6000 });
       let opened = false;
       ws.on('open', () => {
+        if (gen !== this.connGen || !this.socketWanted) {
+          // 연결되는 동안 로그아웃했거나 새 연결을 시작함 → 이 연결은 버린다
+          ws.removeAllListeners();
+          ws.terminate();
+          return resolve(false);
+        }
         opened = true;
         this.ws = ws;
         this.missedPongs = 0;
@@ -608,6 +626,7 @@ export class ToonaServer {
 
   disconnect() {
     this.socketWanted = false;
+    this.connGen++;
     clearTimeout(this.retryTimer);
     clearInterval(this.pingTimer);
     this.ws?.removeAllListeners();
@@ -646,6 +665,12 @@ export function encodeForm(obj: Record<string, unknown>): string {
   };
   Object.entries(obj).forEach(([k, v]) => walk(k, v));
   return out.join('&');
+}
+
+/** 비밀값을 안전하게 암호화할 수 있는지 (리눅스의 basic_text는 사실상 평문이라 뺀다) */
+function canEncrypt() {
+  if (!safeStorage.isEncryptionAvailable()) return false;
+  return process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text';
 }
 
 export function normalizeHost(input: string): string | null {
