@@ -259,18 +259,22 @@ function ServerSection({ loggedIn }: { loggedIn: boolean }) {
     if (r.ok) setMsg({ tone: 'ok', text: `연동 기록을 저장했어요: ${r.path}` });
   };
   // 직원용: 위젯 API 분석 창 (개발 서버 대시보드의 요청을 기록 → 위젯 설정 동기화에 쓸 주소를 알아낸다)
-  const [probing, setProbing] = useState(false);
-  const probe = async () => {
+  const [probing, setProbing] = useState<'widget' | 'chear' | null>(null);
+  const probe = async (what: 'widget' | 'chear') => {
+    const open = () => (what === 'chear' ? desktop!.server.chearProbe() : desktop!.server.widgetProbe());
     // 이미 열려 있으면 앞으로 꺼내기만 한다 (최소화·다른 창 뒤에 숨은 경우)
     if (probing) {
-      const r = await desktop!.server.widgetProbe();
+      const r = await open();
       if (!r.ok) setMsg({ tone: 'ok', text: r.error });
       return;
     }
-    setProbing(true);
-    setMsg({ tone: 'ok', text: '분석 창을 열었어요. 위젯 설정 화면에서 값을 하나씩 바꾸고 저장한 뒤 창을 닫아 주세요.' });
-    const r = await desktop!.server.widgetProbe();
-    setProbing(false);
+    setProbing(what);
+    setMsg({
+      tone: 'ok',
+      text: what === 'chear' ? '분석 창을 열었어요. 치어에 로그인하고 스튜디오 화면을 하나씩 연 뒤 창을 닫아 주세요.' : '분석 창을 열었어요. 위젯 설정 화면에서 값을 하나씩 바꾸고 저장한 뒤 창을 닫아 주세요.',
+    });
+    const r = await open();
+    setProbing(null);
     if (!r.ok) setMsg({ tone: 'error', text: r.error });
     else if (r.path) setMsg({ tone: 'ok', text: `분석 기록 ${r.count}건을 저장했어요: ${r.path}` });
     else setMsg(null);
@@ -320,8 +324,16 @@ function ServerSection({ loggedIn }: { loggedIn: boolean }) {
             개발 서버의 크리에이터 대시보드를 앱 안에서 열고, 위젯 설정을 받고 저장하는 요청을 기록해요. 위젯 설정 화면마다 값을 하나 바꿔 저장한 뒤 창을 닫으면 기록 파일을 저장해요.
             알림창 해시·토큰·쿠키는 가려서 저장해요.
           </p>
-          <SBtn size="sm" disabled={!loggedIn} onClick={() => void probe()}>
-            {probing ? '분석 창 다시 보기' : '위젯 API 분석 창 열기'}
+          <SBtn size="sm" disabled={!loggedIn || probing === 'chear'} onClick={() => void probe('widget')}>
+            {probing === 'widget' ? '분석 창 다시 보기' : '위젯 API 분석 창 열기'}
+          </SBtn>
+          <p className="pt-2 text-caption font-semibold text-text">직원용 · 치어 API 분석</p>
+          <p className="text-caption text-text-secondary break-keep">
+            치어 개발 서버를 앱 안에서 열고, 채널 정보와 송출 설정을 받는 요청을 기록해요. 로그인한 뒤 치어 스튜디오의 방송 설정·위젯 화면을 하나씩 열고 창을 닫으면 기록 파일을 저장해요. 스트림 키·연동키·로그인
+            정보는 가려서 저장해요.
+          </p>
+          <SBtn size="sm" disabled={probing === 'widget'} onClick={() => void probe('chear')}>
+            {probing === 'chear' ? '분석 창 다시 보기' : '치어 API 분석 창 열기'}
           </SBtn>
         </div>
       )}

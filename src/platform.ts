@@ -89,6 +89,8 @@ export interface DesktopBridge {
     exportLog(): Promise<{ ok: boolean; path?: string }>;
     /** 위젯 API 분석 창 (직원용, 개발 서버 전용). 창을 닫으면 비밀값을 가린 기록 파일을 저장한다 */
     widgetProbe(): Promise<{ ok: true; path?: string; count: number } | { ok: false; error: string }>;
+    /** 치어 API 분석 창 (직원용, 치어 개발 서버 전용). 치어 로그인은 그 창에서 한다 */
+    chearProbe(): Promise<{ ok: true; path?: string; count: number } | { ok: false; error: string }>;
     /** 실제 방송 채팅 연결 (트위치 IRC·치지직 채팅, 읽기 전용) */
     chatStart(channels: { twitch?: string; chzzk?: string }): Promise<void>;
     chatStop(): Promise<void>;

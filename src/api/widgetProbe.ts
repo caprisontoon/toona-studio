@@ -12,6 +12,11 @@ export function isToonaHost(hostname: string): boolean {
   return /(^|\.)(toon\.at|toona\.xyz|toonation\.co\.kr)$/i.test(hostname);
 }
 
+/** 치어(CHEAR) 개발 서버만. 운영(chear.live · www · player)은 실제 채널이라 기록하지 않는다 */
+export function isChearHost(hostname: string): boolean {
+  return /^([a-z0-9-]+\.)*(dev|[a-z0-9-]+-dev)\.chear\.live$/i.test(hostname);
+}
+
 /** 헤더 중 값을 남겨도 되는 것 (나머지는 이름만) */
 const KEEP_HEADERS = new Set(['content-type', 'accept', 'x-requested-with', 'origin', 'referer']);
 /** 값을 *** 로 가리는 이름 (폼·쿼리·JSON 키) */
@@ -19,17 +24,31 @@ const SECRET_KEY = /(pass(word)?|pw|token|jwt|secret|captcha|session|cookie|auth
 /** 긴 무작위 문자열: 24자 이상, 숫자와 글자가 섞인 것 */
 const RANDOM_TOKEN = /[A-Za-z0-9_-]{24,}/g;
 
+/**
+ * 엄격하게 가릴 때 더 가리는 이름: 무엇이 비밀인지 미리 알 수 없는 서버(치어)용.
+ * 스트림 키·연동키뿐 아니라 이름에 key가 들어간 값과 개인정보는 모두 가린다 (칸 이름만 알면 되고 값은 필요 없다).
+ */
+const STRICT_KEY = /(key|stream_?(id|name)|e?mail|phone|mobile|birth|real_?name|bank|account|address)/i;
+const JWT_LIKE = /eyJ[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+/g;
+/** 치어가 발급하는 키 모양: chk_live_… · chp_live_… · cho_at_… 등 */
+const CHEAR_KEY = /\bch[a-z]_[A-Za-z0-9_-]{4,}/g;
+const EMAIL = /[A-Za-z0-9._%+-]+(?:@|%40)[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g;
+/** 송출 주소: 서버와 첫 칸(앱 이름)까지만 남긴다. 뒤에는 스트림 키가 붙어 있을 수 있다 */
+const INGEST_URL = /((?:rtmps?|srt|rist):\/\/[^\s"'\\/?]+(?:\/[^\s"'\\/?]+)?)([^\s"'\\]*)/gi;
+
 export interface Masker {
   text(s: string): string;
   /** 이름 붙은 비밀값(해시·토큰)만 바꾼다 — 스크립트 파일처럼 긴 무작위 글자가 코드인 경우 */
   named(s: string): string;
   url(u: string): string;
   headers(h: Record<string, unknown>): Record<string, string>;
+  /** 저장 직전에 한 번 더: 어디선가 비밀로 가린 값이 다른 자리에 그대로 남아 있으면 지운다 (엄격 모드) */
+  finalize(s: string): string;
   /** 이름이 붙은 비밀값 목록 (이름 → 처음 4글자가 아닌 길이만) */
   legend(): Record<string, string>;
 }
 
-export function makeMasker(named: Record<string, string | undefined>): Masker {
+export function makeMasker(named: Record<string, string | undefined>, strict = false): Masker {
   const fixed = Object.entries(named).filter((e): e is [string, string] => typeof e[1] === 'string' && e[1].length >= 6);
   // 긴 값부터 바꾼다 (짧은 값이 긴 값 안에 들어 있을 때 대비)
   fixed.sort((a, b) => b[1].length - a[1].length);
@@ -45,13 +64,35 @@ export function makeMasker(named: Record<string, string | undefined>): Masker {
   // 무작위 값: 숫자와 글자가 섞여 있고, 소문자 낱말을 _·-로 이은 이름(enabled_roulette_v2_volume 같은 설정 키)이 아닌 것
   const looksRandom = (v: string) => /\d/.test(v) && /[A-Za-z]/.test(v) && !/^[a-z]+([_-][a-z0-9]+)+$/.test(v);
 
+  /** 가린 값의 원래 글자 (finalize에서 다른 자리에 남은 것을 찾는다) */
+  const seen = new Set<string>();
+  const hide = (v: string) => {
+    if (strict && v.length >= 6 && !/^(true|false|null|undefined|\*+)$/.test(v)) seen.add(v);
+    return '***';
+  };
+  const secretName = (key: string) => SECRET_KEY.test(key) || (strict && STRICT_KEY.test(key));
+
   const text = (s: string): string => {
     let out = s;
     for (const [name, v] of fixed) out = out.split(v).join(`{${name}}`);
+    // "password":"…" / password=… 같은 값 (무작위 값 바꾸기보다 먼저: 원래 값을 알아야 다른 자리에서도 지운다)
+    out = out.replace(/("([^"\\]+)"\s*:\s*)"((?:\\.|[^"\\])*)"/g, (all, pre: string, key: string, v: string) => (secretName(key) ? `${pre}"${hide(v)}"` : all));
+    out = out.replace(/((?:^|[?&])([^=&\s"{]+)=)([^&\s"]*)/g, (all, pre: string, key: string, v: string) => (secretName(key) ? `${pre}${hide(v)}` : all));
+    if (strict) {
+      // 글자 안에 들어간 JSON (\"streamKey\":\"…\")
+      out = out.replace(/((\\+)"([^"\\]+)\2"\s*:\s*\2")(.*?)(?=\2")/g, (all, pre: string, _q: string, key: string, v: string) => (secretName(key) ? `${pre}${hide(v)}` : all));
+      // 숫자 값 (인증 번호·전화번호)
+      out = out.replace(/("([^"\\]+)"\s*:\s*)(-?\d[\d.]*)/g, (all, pre: string, key: string, v: string) => (secretName(key) ? `${pre}"${hide(v)}"` : all));
+      // {"name":"streamKey","value":"…"} 처럼 이름과 값이 나뉜 것
+      out = out.replace(/("(?:name|id|label|type)"\s*:\s*"([^"]+)"\s*,\s*"value"\s*:\s*")((?:\\.|[^"\\])*)/g, (all, pre: string, key: string, v: string) => (secretName(key) ? `${pre}${hide(v)}` : all));
+      out = out.replace(INGEST_URL, (_all, base: string, rest: string) => {
+        if (!rest) return base;
+        hide(rest.replace(/^\//, ''));
+        return `${base}/***`;
+      });
+      for (const re of [JWT_LIKE, CHEAR_KEY, EMAIL]) out = out.replace(re, (m) => hide(m));
+    }
     out = out.replace(RANDOM_TOKEN, (m) => (looksRandom(m) ? keyOf(m) : m));
-    // "password":"…" / password=… 같은 값
-    out = out.replace(/("([^"]+)"\s*:\s*)"([^"]*)"/g, (all, pre: string, key: string) => (SECRET_KEY.test(key) ? `${pre}"***"` : all));
-    out = out.replace(/([?&]([^=&\s]+)=)([^&\s"]*)/g, (all, pre: string, key: string) => (SECRET_KEY.test(decodeURIComponent(key)) ? `${pre}***` : all));
     return out;
   };
 
@@ -59,6 +100,8 @@ export function makeMasker(named: Record<string, string | undefined>): Masker {
     text,
     named: (s) => fixed.reduce((out, [name, v]) => out.split(v).join(`{${name}}`), s),
     url: (u) => text(u),
+    // 긴 값부터 지운다 (짧은 값이 긴 값 안에 들어 있을 때 대비)
+    finalize: (s) => [...seen].sort((a, b) => b.length - a.length).reduce((out, v) => out.split(v).join('***'), s),
     headers: (h) => {
       const out: Record<string, string> = {};
       for (const [k, v] of Object.entries(h)) {
@@ -69,6 +112,23 @@ export function makeMasker(named: Record<string, string | undefined>): Masker {
     },
     legend: () => Object.fromEntries([...fixed.map(([n, v]) => [`{${n}}`, `${v.length}자`]), ...[...keys.entries()].map(([v, k]) => [k, `${v.length}자`])]),
   };
+}
+
+/** 로그인·인증 요청인지 (내용은 버리고 모양만 남긴다) */
+export const isAuthPath = (pathname: string) => /(log-?in|sign-?(in|up)|auth|token|password|session|verify)/i.test(pathname);
+
+/** 값은 모두 버리고 칸 이름과 종류만 남긴다: {"user":{"id":1}} → {"user":{"id":"number"}} */
+export function shapeOnly(body: string): string {
+  const walk = (v: unknown): unknown => {
+    if (Array.isArray(v)) return v.length ? [walk(v[0])] : [];
+    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]));
+    return v === null ? 'null' : typeof v;
+  };
+  try {
+    return JSON.stringify(walk(JSON.parse(body)));
+  } catch {
+    return '(로그인 관련 — 내용 가림)';
+  }
 }
 
 /** 응답 본문을 기록용으로 줄인다 (JSON은 그대로, 길면 자름) */

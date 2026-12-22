@@ -361,6 +361,7 @@ export class ToonaServer {
     if (!this.sess) return Promise.resolve({ ok: false, error: '먼저 투네이션에 로그인해 주세요.' });
     if (isProductionHost(this.saved.host)) return Promise.resolve({ ok: false, error: '개발 서버에서만 쓸 수 있어요. 운영 서버에서는 설정을 바꾸면 실제 방송에 반영돼요.' });
     return openWidgetProbe({
+      site: 'toona',
       host: this.saved.host,
       partition: PARTITION,
       secrets: { hash: this.sess.hash, jwt: this.sess.jwt },

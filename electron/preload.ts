@@ -57,6 +57,7 @@ contextBridge.exposeInMainWorld('toona', {
     command: (c: unknown) => ipcRenderer.invoke('server:command', c),
     exportLog: () => ipcRenderer.invoke('server:exportLog'),
     widgetProbe: () => ipcRenderer.invoke('server:widgetProbe'),
+    chearProbe: () => ipcRenderer.invoke('server:chearProbe'),
     chatStart: (channels: unknown) => ipcRenderer.invoke('server:chatStart', channels),
     chatStop: () => ipcRenderer.invoke('server:chatStop'),
     onEvent: (cb: (ev: unknown) => void) => on('server:event', cb),

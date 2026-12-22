@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isToonaHost, makeMasker, pathShape, summarize, type ProbeEntry } from './widgetProbe';
+import { isAuthPath, isChearHost, isToonaHost, makeMasker, pathShape, shapeOnly, summarize, type ProbeEntry } from './widgetProbe';
 
 const HASH = 'a1B2c3D4e5F6g7H8i9J0kLmN'; // 24자
 const JWT = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcDEF123456';
@@ -55,5 +55,50 @@ describe('widgetProbe 기타', () => {
       { shape: 'a', methods: ['GET', 'POST'], count: 2, pages: ['/dashboard/alertbox'] },
       { shape: 'b', methods: ['GET'], count: 1, pages: ['/dashboard/goal'] },
     ]);
+  });
+});
+
+describe('치어 기록 (엄격하게 가리기)', () => {
+  const KEY = 'ab12-cd34-ef56';
+  const leak = (raw: string) => {
+    const m = makeMasker({}, true);
+    return m.finalize(m.text(raw));
+  };
+
+  it.each([
+    ['JSON', `{"streamKey":"${KEY}","title":"방송"}`],
+    ['글자 안의 JSON', `1:["$","div",{"data":"{\\"streamKey\\":\\"${KEY}\\"}"}]`],
+    ['이름과 값이 나뉜 것', `{"name":"stream_key","value":"${KEY}"}`],
+    ['송출 주소 뒤', `{"url":"rtmp://ingest.example.com/live/${KEY}"}`],
+    ['SRT 주소', `{"url":"srt://ingest.example.com:9000?streamid=${KEY}"}`],
+    ['폼 첫 칸', `streamKey=${KEY}&title=a`],
+  ])('스트림 키를 가린다: %s', (_name, raw) => {
+    expect(leak(raw)).not.toContain(KEY);
+  });
+
+  it('한 번 가린 값은 이름 없는 자리에 남아 있어도 지운다', () => {
+    const m = makeMasker({}, true);
+    const saved = [m.text(`["${KEY}"]`), m.text(`{"streamKey":"${KEY}"}`)].join('\n');
+    expect(m.finalize(saved)).not.toContain(KEY);
+  });
+
+  it('치어 키·토큰·이메일·전화번호를 가리고 필요한 정보는 남긴다', () => {
+    const out = leak('{"a":"chk_live_abcdef","b":"eyJh.eyJz.sig","c":"me@example.com","phone":1012345678,"title":"방송 제목","server":"rtmp://ingest.example.com/live"}');
+    for (const v of ['chk_live', 'eyJh', 'me@example', '1012345678']) expect(out).not.toContain(v);
+    expect(out).toContain('"title":"방송 제목"');
+    expect(out).toContain('rtmp://ingest.example.com/live"');
+  });
+
+  it('로그인 요청은 칸 이름과 종류만 남긴다', () => {
+    expect(isAuthPath('/api/v1/auth/login')).toBe(true);
+    expect(isAuthPath('/api/v1/channel/broadcast')).toBe(false);
+    expect(shapeOnly('{"user":{"id":7,"nick":"가"},"list":[{"x":true}]}')).toBe('{"user":{"id":"number","nick":"string"},"list":[{"x":"boolean"}]}');
+    expect(shapeOnly('id=a&pw=b')).not.toContain('pw=b');
+  });
+
+  it('개발 서버만 기록한다', () => {
+    expect(isChearHost('dev.chear.live')).toBe(true);
+    expect(isChearHost('api.dev.chear.live')).toBe(true);
+    for (const h of ['chear.live', 'www.chear.live', 'player.chear.live', 'dev.chear.live.example.com']) expect(isChearHost(h)).toBe(false);
   });
 });

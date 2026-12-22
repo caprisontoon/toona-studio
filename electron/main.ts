@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { ToonationFeed } from './toonation';
+import { openChearProbe } from './chear';
 import { ToonaServer } from './toonaServer';
 import { ChatHub } from './chat';
 import { setupUpdater } from './updater';
@@ -337,6 +338,7 @@ ipcMain.handle('server:fetch', (_e, what: Parameters<ToonaServer['fetch']>[0]) =
 ipcMain.handle('server:command', (_e, c: Parameters<ToonaServer['command']>[0]) => srv().command(c));
 ipcMain.handle('server:exportLog', () => srv().exportLog(main));
 ipcMain.handle('server:widgetProbe', () => srv().openWidgetProbe(main));
+ipcMain.handle('server:chearProbe', () => openChearProbe(main, (t) => appLog('info', '[chear]', t)));
 
 const chat = new ChatHub(
   (msg) => main?.webContents.send('server:event', { type: 'chat', msg }),

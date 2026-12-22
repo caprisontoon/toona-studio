@@ -2207,5 +2207,9 @@
 "이미지 아래 글자": "Text below image",
 "이미지에 겹친 글자": "Text over image",
 "고른 프리셋이 웹에서 지워졌어요": "The selected preset was deleted on the web",
-"웹에서 프리셋 그룹이 바뀌었어요": "The preset group was changed on the web"
+"웹에서 프리셋 그룹이 바뀌었어요": "The preset group was changed on the web",
+"분석 창을 열었어요. 치어에 로그인하고 스튜디오 화면을 하나씩 연 뒤 창을 닫아 주세요.": "The analysis window is open. Log in to CHEAR, open each studio page, then close the window.",
+"직원용 · 치어 API 분석": "Staff only · CHEAR API analysis",
+"치어 개발 서버를 앱 안에서 열고, 채널 정보와 송출 설정을 받는 요청을 기록해요. 로그인한 뒤 치어 스튜디오의 방송 설정·위젯 화면을 하나씩 열고 창을 닫으면 기록 파일을 저장해요. 스트림 키·연동키·로그인 정보는 가려서 저장해요.": "Opens the CHEAR development server inside the app and records the requests that load channel info and streaming settings. Log in, open the broadcast settings and widget pages of CHEAR Studio one by one, then close the window to save the recording. Stream keys, link keys and login details are masked.",
+"치어 API 분석 창 열기": "Open CHEAR API analysis window"
 }
