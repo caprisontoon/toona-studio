@@ -10,7 +10,7 @@ import { RangeField, SBtn, Seg, Tag, inputCls } from '../parts';
 import { WidgetView, ZoomFrame } from '../SourceView';
 import { ChildWindow } from '../Window';
 import { KIND_META, activeScene, addSource, setWidgetOption, studioStore, updateSource, type WidgetKind, type WidgetOptions } from '../store';
-import { WIDGET_INFO, WIDGET_TABS, type Field } from './catalog';
+import { WEB_ONLY, WIDGET_INFO, WIDGET_TABS, type Field } from './catalog';
 import { fireTest } from '../testWidgets';
 import { DraftNumber } from '../../components/ui';
 import { statusOf, syncStore, widgetWebUrl } from './widgetSync';
@@ -20,7 +20,7 @@ import { WIDGET_API } from '../../api/widgetApis';
 export function WidgetEditor({ kind }: { kind: WidgetKind }) {
   const options = useStore(studioStore, (s) => s.widgetSettings[kind]);
   const tabs = WIDGET_TABS[kind];
-  const [tab, setTab] = useState(tabs[0].id);
+  const [tab, setTab] = useState(tabs[0]?.id ?? 'source');
   // 창을 연 때의 값 (변경 되돌리기)
   const initial = useMemo(() => ({ ...studioStore.get().widgetSettings[kind] }), [kind]);
   const changed = JSON.stringify(initial) !== JSON.stringify(options);
@@ -78,20 +78,53 @@ export function WidgetEditor({ kind }: { kind: WidgetKind }) {
             </button>
           </nav>
           <div className="flex-1 min-w-0 overflow-y-auto p-5">
-            {tab === 'source' ? <SourceSection kind={kind} /> : (
+            {tab === 'source' ? (
+              <>
+                <SourceSection kind={kind} />
+                {!tabs.length && <WebOnlyNote kind={kind} />}
+              </>
+            ) : (
               <div className="max-w-[560px] space-y-4">
+                {kind === 'toonAlert' && tab === tabs[0].id && <PresetGroupField />}
                 {current.fields.map((f) => (
                   <div key={f.key} data-pc-only={pcOnly(f) || undefined}>
                     <FieldRow f={f} value={options[f.key]} onChange={(v) => setWidgetOption(kind, f.key, v)} />
                     {pcOnly(f) && <p className="mt-1 text-micro text-text-tertiary">이 PC에만 저장돼요 (계정 설정에 없는 값)</p>}
                   </div>
                 ))}
+                {tab === tabs[0].id && <WebOnlyNote kind={kind} />}
               </div>
             )}
           </div>
         </div>
       </div>
     </ChildWindow>
+  );
+}
+
+/** 스튜디오에 없는 설정은 어디서 하는지 */
+function WebOnlyNote({ kind }: { kind: WidgetKind }) {
+  const text = WEB_ONLY[kind];
+  return text ? <p className="max-w-[560px] mt-4 text-caption text-text-tertiary bg-surface-sunken rounded-control px-3 py-2">{text}</p> : null;
+}
+
+/** 통합 알림창: 쓸 프리셋 그룹 고르기 (계정에 그룹이 둘 이상일 때) */
+function PresetGroupField() {
+  const groups = useStore(syncStore, (s) => s.groups);
+  const state = useStore(syncStore, (s) => statusOf(s, 'toonAlert').state);
+  if (groups.length < 2) return null;
+  return (
+    <label className="block">
+      <span className="block text-caption text-text-secondary mb-1">프리셋 그룹</span>
+      <select aria-label="프리셋 그룹" value={groups.find((g) => g.active)?.idx ?? ''} disabled={state !== 'synced'} onChange={(e) => widgetSync.switchGroup(Number(e.target.value))} className={inputCls}>
+        {groups.map((g) => (
+          <option key={g.idx} value={g.idx} translate="no">
+            {g.name}
+          </option>
+        ))}
+      </select>
+      <span className="block mt-1 text-micro text-text-tertiary">바꾸면 방송 중인 알림도 바로 이 그룹의 모양으로 나와요. 아래 칸은 이 그룹의 1번 프리셋이에요.</span>
+    </label>
   );
 }
 
@@ -207,12 +240,13 @@ function SourceSection({ kind }: { kind: WidgetKind }) {
 /** 설정 창 아래: 이 위젯 설정이 어디에 저장되는지 (계정 동기화 상태) */
 function SyncNote({ kind }: { kind: WidgetKind }) {
   const st = useStore(syncStore, (s) => statusOf(s, kind));
-  const connected = useStore(syncStore, (s) => s.connected);
+  // 스튜디오에 설정 칸이 없는 위젯(위치·크기만)은 저장할 설정이 없다
+  if (!WIDGET_TABS[kind].length) return <span className="flex-1" />;
   const body = {
     local: (
       <>
         <Tag tone="muted" className="mr-1.5">이 PC에 저장</Tag>
-        {connected ? '이 위젯은 계정 설정과 맞는 값이 없어 이 PC에만 저장돼요.' : '투네이션에 로그인하면 계정 설정과 맞춰져요.'}
+        투네이션에 로그인하면 계정 설정과 맞춰져요.
       </>
     ),
     loading: (

@@ -2,6 +2,7 @@
 // 근거: 개발 서버 크리에이터 페이지 분석 기록(2026-12-22)과 그 페이지 스크립트의 기본값 채우기·저장 코드.
 // 저장은 크리에이터 페이지와 같은 모양으로 보낸다: multipart 폼의 data 칸에 JSON(format 'data') 또는 값마다 폼 칸 하나('fields').
 // 여기에 없는 위젯(뽑기 후원·벽지·크루 후원)은 스튜디오 설정 칸과 짝이 되는 서버 값이 없어 이 PC에 저장한다.
+import type { ServerCall } from './toonaServer';
 import type { WidgetKind } from '../studio/store';
 import { byFields, getPath, setPath, type Conf, type FieldRule, type WidgetApi } from './widgetSettings';
 
@@ -224,22 +225,41 @@ const inPreset = (rule: FieldRule): FieldRule => ({
   },
 });
 
+export interface PresetGroup {
+  idx: number;
+  name: string;
+  active: boolean;
+}
+/** 텍스트 후원 프리셋 그룹 목록 (groupType 1 = 텍스트, 2 = 시그니처) */
+export const PRESET_GROUPS: ServerCall = { method: 'GET', path: '/dapi/v2/preset-group/list?groupType=1' };
+export function parsePresetGroups(res: unknown): PresetGroup[] | null {
+  const groups = getPath(res, 'data.groups');
+  if (!Array.isArray(groups)) return null;
+  return groups
+    .filter((g) => isObj(g) && typeof g.idx === 'number')
+    .sort((a, b) => Number(a.sortOrder ?? 0) - Number(b.sortOrder ?? 0))
+    .map((g) => ({ idx: g.idx, name: String(g.groupName ?? ''), active: !!g.isActive }));
+}
+/** 쓰는 프리셋 그룹 바꾸기. 주소·값은 크리에이터 페이지 스크립트에서 확인했다 (분석 기록에 실제로 누른 요청은 없음) */
+export const switchGroupCall = (idx: number): ServerCall => ({ method: 'POST', path: '/dapi/v2/preset-group/switch', json: { idx, groupType: 1 } });
+/** 프리셋 그룹 API 응답: HTTP 200이어도 code가 400 이상이면 실패 */
+export const groupCallOk = (res: unknown) => isObj(res) && !('error' in res) && !(Number(res.code) >= 400);
+
 /** 지운 프리셋 목록. 저장할 때마다 비워 보낸다 (남아 있으면 같은 번호의 새 프리셋이 지워질 수 있다) */
 const REMOVED = ['extra_image_removed_list', 'extra_donation_removed', 'extra_twitch_subs_removed', 'extra_twitch_subgift_removed', 'extra_twitch_hosting_removed', 'extra_twitch_cheer_removed', 'extra_twitch_raid_removed', 'extra_painting_removed', 'extra_chzzk_donation_removed', 'extra_chzzk_subs_removed'];
 
 const alertApi: WidgetApi = {
   load: { method: 'GET', path: '/dapi/streamer/widget_alertbox' },
   // 저장할 프리셋 그룹 번호를 알아야 한다 (지금 쓰는 그룹 = isActive)
-  context: { method: 'GET', path: '/dapi/v2/preset-group/list?groupType=1' },
+  context: PRESET_GROUPS,
   save: { method: 'POST', path: '/dapi/streamer/submit/conf/alert?idx_preset_group={group}', format: 'data' },
   parse(res) {
     const c = getPath(res, 'conf');
     return isObj(c) && textPreset(c) ? c : null;
   },
   saveVars(ctx) {
-    const groups = getPath(ctx, 'data.groups');
-    const idx = Array.isArray(groups) ? groups.find((g) => g?.isActive)?.idx : undefined;
-    return typeof idx === 'number' ? { group: idx } : null;
+    const active = parsePresetGroups(ctx)?.find((g) => g.active);
+    return active ? { group: active.idx } : null;
   },
   ...byFields([
     // 서버 2(겹침)는 스튜디오에 없는 모양이고, 스튜디오 '글자만'은 서버에 없다

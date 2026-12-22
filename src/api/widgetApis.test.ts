@@ -1,8 +1,7 @@
 // 위젯별 서버 규칙 시험. 시험 데이터는 개발 서버 응답과 같은 모양의 예시 값이다 (실제 계정 값 아님).
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_WIDGET_SETTINGS, type WidgetKind, type WidgetOptions } from '../studio/store';
-import { WIDGET_TABS } from '../studio/widgets/catalog';
-import { WIDGET_API } from './widgetApis';
+import { WIDGET_API, parsePresetGroups } from './widgetApis';
 import { saveCall, type Conf } from './widgetSettings';
 import { encodeMultipart, fillPath } from './toonaServer';
 
@@ -19,9 +18,9 @@ const send = (kind: WidgetKind, conf: Conf, change: WidgetOptions) => {
 };
 
 describe('위젯별 서버 규칙', () => {
-  it('짝지은 이름은 모두 설정 화면에 있는 칸이다', () => {
+  it('짝지은 이름은 모두 스튜디오 설정에 있는 이름이다', () => {
     for (const [kind, api] of Object.entries(WIDGET_API)) {
-      const fields = WIDGET_TABS[kind as WidgetKind].flatMap((t) => t.fields.map((f) => f.key));
+      const fields = Object.keys(DEFAULT_WIDGET_SETTINGS[kind as WidgetKind]);
       expect(api.keys.filter((k) => !fields.includes(k)), kind).toEqual([]);
       expect(new Set(api.keys).size, kind).toBe(api.keys.length);
     }
@@ -106,6 +105,12 @@ describe('위젯별 서버 규칙', () => {
     const vars = WIDGET_API.toonAlert!.saveVars!;
     expect(vars({ data: { groups: [{ idx: 1, isActive: false }, { idx: 2, isActive: true }] } })).toEqual({ group: 2 });
     expect(vars({ data: { groups: [] } })).toBeNull();
+  });
+
+  it('프리셋 그룹 목록: 순서대로, 모양이 다르면 null', () => {
+    const groups = [{ idx: 2, groupName: '둘', sortOrder: 1, isActive: true }, { idx: 1, groupName: '하나', sortOrder: 0, isActive: false }];
+    expect(parsePresetGroups({ code: 200, data: { groups } })).toEqual([{ idx: 1, name: '하나', active: false }, { idx: 2, name: '둘', active: true }]);
+    expect(parsePresetGroups({ code: 500, message: 'x' })).toBeNull();
   });
 
   it('multipart 본문', () => {

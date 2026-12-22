@@ -1,6 +1,7 @@
 // 투네이션 스튜디오 상태: 장면·소스·믹서·송출 설정·편집기 배치·위젯 설정·AI 에이전트 대화.
 // 화면 배치는 스트림랩스 데스크톱(1.22)을 따르고, 내용은 리모컨 안 방송 스튜디오(2.3~2.8)에서 옮겼다.
 // 실제 캡처·인코딩·송출은 방송 엔진(OBS)이 이 상태를 받아 한다 (src/studio/engine.ts, electron/obsEngine.ts).
+import { DROPPED_OPTIONS } from './widgets/catalog';
 import { createStore } from '../state/store';
 import { makeFilter, type FilterType, type SourceFilter } from './filters';
 import { cleanTransform, type SourceTransform } from './transform';
@@ -530,6 +531,9 @@ waiting.sources[0].options = { ...waiting.sources[0].options, text: '잠시 후 
  * 스트림 키는 여기에 남기지 않는다 (기억하기는 메인 프로세스가 윈도우 보안 저장소로 암호화해 저장, src/studio/streamKey.ts).
  */
 const SAVE_KEY = 'toona.studio';
+/** 설정 창에서 뺀 칸의 옛 저장값은 버린다 (기본값으로) */
+export const withoutDropped = (kind: WidgetKind, o: WidgetOptions = {}): WidgetOptions => Object.fromEntries(Object.entries(o).filter(([k]) => !DROPPED_OPTIONS[kind]?.includes(k)));
+
 type Saved = Pick<StudioState, 'agentPrefs' | 'scenes' | 'activeSceneId' | 'mixer' | 'stream' | 'record' | 'hotkeys' | 'globalHotkeys' | 'sceneRules' | 'panels' | 'panelsLocked' | 'widgetSettings' | 'dualOutput' | 'transition' | 'studioOptions' | 'quickTransitions' | 'collections' | 'collectionId' | 'collectionData'>;
 function loadSaved(): Partial<Saved> & { layout?: LegacyLayout } {
   try {
@@ -631,7 +635,7 @@ export const studioStore = createStore<StudioState>({
   panels: normalizePanels(saved.panels, saved.layout),
   panelsLocked: saved.panelsLocked === true,
   placingPanel: null,
-  widgetSettings: Object.fromEntries(Object.entries(DEFAULT_WIDGET_SETTINGS).map(([k, v]) => [k, { ...v, ...saved.widgetSettings?.[k as WidgetKind] }])) as Record<WidgetKind, WidgetOptions>,
+  widgetSettings: Object.fromEntries(Object.entries(DEFAULT_WIDGET_SETTINGS).map(([k, v]) => [k, { ...v, ...withoutDropped(k as WidgetKind, saved.widgetSettings?.[k as WidgetKind]) }])) as Record<WidgetKind, WidgetOptions>,
   live: { state: 'off' },
   targetStatus: {},
   recording: null,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_WIDGET_SETTINGS, KIND_META, MAX_DEVICE_CHANNELS, WIDGET_KINDS, addChannel, bitrateRange, canAddChannel, makeSource, removeChannel, migrateWidgetSources, streamReady, studioStore, verticalRect, type Scene } from './store';
-import { WIDGET_GROUPS, WIDGET_INFO, WIDGET_TABS } from './widgets/catalog';
+import { DEFAULT_WIDGET_SETTINGS, KIND_META, MAX_DEVICE_CHANNELS, WIDGET_KINDS, addChannel, bitrateRange, canAddChannel, makeSource, removeChannel, migrateWidgetSources, streamReady, studioStore, verticalRect, withoutDropped, type Scene } from './store';
+import { DROPPED_OPTIONS, WEB_ONLY, WIDGET_GROUPS, WIDGET_INFO, WIDGET_TABS } from './widgets/catalog';
 
 describe('스튜디오 상태', () => {
   it('세로 화면 위치: 화면 전체 소스는 세로도 꽉 채운다', () => {
@@ -105,10 +105,16 @@ describe('장면 컬렉션', () => {
     for (const k of WIDGET_KINDS) {
       expect(KIND_META[k].widget, k).toBe(true);
       expect(WIDGET_INFO[k].kind).toBe(k);
-      expect(WIDGET_TABS[k].length, k).toBeGreaterThan(0);
+      // 설정 칸이 없는 위젯은 웹에서 정한다는 안내가 있어야 한다
+      expect(WIDGET_TABS[k].length || WEB_ONLY[k], k).toBeTruthy();
       // 설정 칸의 키는 모두 기본값이 있다 (안내 글 제외)
       for (const f of WIDGET_TABS[k].flatMap((t) => t.fields)) if (f.type !== 'note') expect(DEFAULT_WIDGET_SETTINGS[k], `${k}.${f.key}`).toHaveProperty(f.key);
     }
+  });
+  it('설정 창에서 뺀 칸의 옛 저장값은 버리고, 남은 칸은 지킨다', () => {
+    expect(withoutDropped('toonQr', { fg: '#123456', caption: '내 문구' })).toEqual({ caption: '내 문구' });
+    // 뺀 칸이 설정 창에 다시 들어가면 값이 켤 때마다 지워지므로 겹치면 안 된다
+    for (const k of WIDGET_KINDS) for (const f of WIDGET_TABS[k].flatMap((t) => t.fields)) expect(DROPPED_OPTIONS[k] ?? [], k).not.toContain(f.key);
   });
   it('예전 위젯 소스 옮기기: 후원 자막 → 최근 알림, 룰렛·영상 후원 → 통합 알림창(이미 있으면 뺌)', () => {
     const src = (id: string, kind: string, name: string) => ({ ...makeSource('text'), id, kind, name }) as unknown as Scene['sources'][0];

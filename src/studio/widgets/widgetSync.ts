@@ -10,7 +10,7 @@
 //  - 서버 규칙(WIDGET_API)이 없는 위젯은 지금처럼 이 PC에만 저장한다
 import { createStore } from '../../state/store';
 import type { HttpResult, ServerCall } from '../../api/toonaServer';
-import { WIDGET_API } from '../../api/widgetApis';
+import { PRESET_GROUPS, WIDGET_API, groupCallOk, parsePresetGroups, switchGroupCall, type PresetGroup } from '../../api/widgetApis';
 import { canSaveTo, saveCall, webUrlFor, type Conf, type WidgetApi } from '../../api/widgetSettings';
 import type { WidgetKind, WidgetOptions } from '../store';
 
@@ -32,9 +32,11 @@ export interface SyncSnapshot {
   host: string;
   connected: boolean;
   status: Partial<Record<WidgetKind, KindStatus>>;
+  /** 통합 알림창의 텍스트 후원 프리셋 그룹 (못 받았으면 빈 목록) */
+  groups: PresetGroup[];
 }
 
-export const syncStore = createStore<SyncSnapshot>({ host: '', connected: false, status: {} });
+export const syncStore = createStore<SyncSnapshot>({ host: '', connected: false, status: {}, groups: [] });
 
 /** 위젯 하나의 동기화 상태 (서버 규칙이 없거나 로그인 전이면 'local') */
 export function statusOf(s: SyncSnapshot, kind: WidgetKind, apis: Partial<Record<WidgetKind, WidgetApi>> = WIDGET_API): KindStatus {
@@ -109,8 +111,8 @@ export class WidgetSync {
   async enter(host: string) {
     this.leave();
     const gen = ++this.gen;
-    this.store.set({ host, connected: true, status: {} });
-    await Promise.all(this.kinds().map((k) => this.load(k, gen)));
+    this.store.set({ host, connected: true, status: {}, groups: [] });
+    await Promise.all([...this.kinds().map((k) => this.load(k, gen)), ...(this.apis.toonAlert ? [this.loadGroups(gen)] : [])]);
   }
 
   /** 로그아웃: 진행 중인 저장 예약을 버리고 상태를 비운다 */
@@ -120,7 +122,7 @@ export class WidgetSync {
     this.timers.clear();
     this.saving.clear();
     this.base.clear();
-    this.store.set({ host: '', connected: false, status: {} });
+    this.store.set({ host: '', connected: false, status: {}, groups: [] });
   }
 
   /** 계정 설정 다시 받기 ([다시 시도], 위젯 설정 창을 열 때). 아직 계정에 못 보낸 칸은 덮지 않는다 */
@@ -128,6 +130,34 @@ export class WidgetSync {
     const st = this.store.get().status[kind];
     if (!this.store.get().connected || !this.apis[kind] || st?.state === 'loading' || st?.state === 'saving' || st?.failed === 'save') return;
     void this.load(kind, this.gen);
+    if (kind === 'toonAlert') void this.loadGroups(this.gen);
+  }
+
+  private async loadGroups(gen: number) {
+    try {
+      const res = await this.deps.call({ ...PRESET_GROUPS });
+      const groups = ok(res) ? parsePresetGroups(res.body) : null;
+      if (gen === this.gen && groups) this.store.set({ groups });
+    } catch {
+      /* 목록을 못 받으면 고르기 칸만 안 보인다 */
+    }
+  }
+
+  /** 통합 알림창에서 쓸 프리셋 그룹 바꾸기 → 새 그룹의 설정을 받는다. 아직 저장하지 못한 값이 있으면 다른 그룹에 들어가지 않게 막는다 */
+  async switchGroup(idx: number) {
+    const gen = this.gen;
+    if (this.store.get().status.toonAlert?.state !== 'synced' || !this.base.has('toonAlert')) return;
+    this.setStatus('toonAlert', { state: 'loading' });
+    try {
+      const res = await this.deps.call(switchGroupCall(idx));
+      if (gen !== this.gen) return;
+      if (!ok(res) || !groupCallOk(res.body)) throw new Error('switch');
+    } catch {
+      if (gen !== this.gen) return;
+      this.deps.notify('프리셋 그룹을 바꾸지 못했어요. 잠시 뒤 다시 해 주세요.');
+    }
+    // 실패했어도 서버에서 실제로 쓰는 그룹과 설정을 다시 받아 맞춘다
+    await Promise.all([this.load('toonAlert', gen), this.loadGroups(gen)]);
   }
 
   /** 서버에서 지금 설정을 받는다 */

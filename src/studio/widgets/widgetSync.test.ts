@@ -96,7 +96,7 @@ describe('WidgetSync', () => {
     settings = { toonAlert: { fontSize: 36, color: '#fff' } };
     calls = [];
     notices = [];
-    store = createStore<SyncSnapshot>({ host: '', connected: false, status: {} });
+    store = createStore<SyncSnapshot>({ host: '', connected: false, status: {}, groups: [] });
     respond = async (c) => (c.path.includes('fetch') ? { status: 200, body: { data: { font_size: 48, extra: 'keep' } } } : { status: 200, body: { result: 'ok' } });
   });
   afterEach(() => vi.useRealTimers());
@@ -170,12 +170,12 @@ describe('WidgetSync', () => {
   });
 
   it('로그아웃하면 늦게 도착한 이전 계정 응답을 버린다', async () => {
-    let release!: (r: HttpResult) => void;
-    respond = () => new Promise((r) => (release = r));
+    const waiting: ((r: HttpResult) => void)[] = [];
+    respond = () => new Promise((r) => waiting.push(r));
     const s = make();
     const entering = s.enter('https://dev.toon.at');
     s.leave();
-    release({ status: 200, body: { data: { font_size: 12 } } });
+    waiting.forEach((r) => r({ status: 200, body: { data: { font_size: 12 } } }));
     await entering;
     expect(settings.toonAlert.fontSize).toBe(36);
     expect(store.get().connected).toBe(false);
@@ -264,5 +264,41 @@ describe('WidgetSync', () => {
     await vi.advanceTimersByTimeAsync(1000);
     expect(calls.every((c) => c.method === 'GET')).toBe(true);
     expect(settings.toonAlert.fontSize).toBe(60);
+  });
+
+  it('프리셋 그룹을 바꾸면 새 그룹의 설정을 받고, 실패하면 알리고 서버 상태로 맞춘다', async () => {
+    let active = 1;
+    let fail = false;
+    respond = async (c) => {
+      if (c.path.includes('/switch')) {
+        if (fail) return { status: 200, body: { code: 409, message: 'SwitchFailed' } };
+        active = (c.json as { idx: number }).idx;
+        return { status: 200, body: { code: 200 } };
+      }
+      if (c.path.includes('/list')) return { status: 200, body: { data: { groups: [1, 2].map((idx) => ({ idx, groupName: `g${idx}`, isActive: idx === active })) } } };
+      return { status: 200, body: { data: { font_size: active * 10 } } };
+    };
+    const s = make();
+    await s.enter('https://dev.toon.at');
+    expect(store.get().groups.map((g) => g.active)).toEqual([true, false]);
+    await s.switchGroup(2);
+    expect(settings.toonAlert.fontSize).toBe(20);
+    expect(store.get().groups.map((g) => g.active)).toEqual([false, true]);
+    fail = true;
+    await s.switchGroup(1);
+    expect(notices).toHaveLength(1);
+    expect(settings.toonAlert.fontSize).toBe(20);
+    expect(store.get().status[KIND]?.state).toBe('synced');
+  });
+
+  it('저장하지 못한 값이 있거나 운영 서버면 프리셋 그룹을 바꾸지 않는다', async () => {
+    const s = make();
+    await s.enter('https://dev.toon.at');
+    change({ fontSize: 60 });
+    s.changed(KIND);
+    await s.switchGroup(2);
+    await s.enter('https://toon.at');
+    await s.switchGroup(2);
+    expect(calls.some((c) => c.path.includes('/switch'))).toBe(false);
   });
 });

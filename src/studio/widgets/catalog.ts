@@ -95,7 +95,6 @@ const FONT_SCALE: [string, string][] = [
   ['normal', '보통'],
   ['large', '크게'],
 ];
-const REFUND: [string, string][] = ['1', '5', '10', '15', '30', '60'].map((m) => [m, `${m}분`]);
 const CHAT_STYLES: [string, string][] = [
   ['line-none', '한 줄 테두리 없음'],
   ['line-box', '한 줄 상자 테두리'],
@@ -104,9 +103,45 @@ const CHAT_STYLES: [string, string][] = [
   ['two-box', '두 줄 상자 테두리'],
   ['two-messenger', '두 줄 메신저'],
 ];
-const SERVER_NOTE: Field = { type: 'note', key: 'serverNote', text: '후원 규칙(금액·비율·시간)은 투네이션 계정에 저장되면 실제 후원에도 바로 적용돼요.' };
 
-/** 위젯별 설정 항목 (투네이션 크리에이터 페이지 위젯 설정 화면을 따름) */
+/**
+ * 스튜디오에 두지 않고 크리에이터 페이지에서 정하는 것 (설정 창에 안내로 보인다).
+ * 스튜디오에는 방송 화면에 보이는 모양과 방송 전·중에 자주 바꾸는 값만 둔다. 한 번 정하면 되는 후원 규칙·목록·파일 등록·글꼴은 웹에서 한다.
+ */
+export const WEB_ONLY: Partial<Record<WidgetKind, string>> = {
+  toonAlert: '글꼴, 알림 이미지·효과음, 보이스, 영상 최대 길이, 시그니처·룰렛 목록, 프리셋 만들기는 [웹에서 관리]에서 정해요.',
+  toonChat: '글꼴과 채팅이 나타나고 사라지는 효과는 [웹에서 관리]에서 정해요.',
+  toonQr: '코드 스타일, 테두리 색, 로고, QR 내려받기는 [웹에서 관리]에서 해요.',
+  toonGoal: '글꼴, 글자 외곽선, 시작하는 날은 [웹에서 관리]에서 정해요.',
+  toonTotal: '글꼴은 [웹에서 관리]에서 정해요.',
+  toonRecent: '글꼴, 표시 간격, 알림별 메시지는 [웹에서 관리]에서 정해요.',
+  toonEvent: '글꼴, 닉네임 컬러, 숨길 닉네임, 트위치 알림별 표시는 [웹에서 관리]에서 정해요.',
+  toonMini: '글꼴, 닉네임 컬러, 최소 후원 금액은 [웹에서 관리]에서 정해요.',
+  toonRank: '글꼴, 이름 유형, 표시 문구, 스크롤 속도는 [웹에서 관리]에서 정해요.',
+  toonWishlist: '상품 목록(이미지·금액·메시지)과 글꼴은 [웹에서 관리]에서 정해요.',
+  toonVote: '투표 이름·시간·참여 금액·항목은 [웹에서 관리]에서 만들고, 리모컨에서 시작해요.',
+  toonQuest: '최소 캐시, 페널티 비율, 최대 개수, 등록 간격, 시간 연장은 [웹에서 관리]에서 정해요.',
+  toonDrawing: '제한 시간, 최소 캐시, 잉크 설정은 [웹에서 관리]에서 정해요.',
+  toonLuckybox: '당첨 상금, 꽝 비율, 자동 환불, 대기열 모양은 [웹에서 관리]에서 정해요.',
+  toonPlay: '정답 상금, 오답 비율, 자동 환불, 대기열·게임별 글자 모양은 [웹에서 관리]에서 정해요.',
+  toonGacha: '뽑기판(상품·확률·수량)과 당첨 리스트 모양은 [웹에서 관리]에서 정해요.',
+  toonWallpaper: '벽지 모양은 [웹에서 관리]에서 정해요. 리모컨 후원 목록에서 [벽지 등록]한 후원이 붙어요.',
+  toonCrew: '크루원, 점수 규칙, 리더보드 모양은 [웹에서 관리]에서 정해요.',
+};
+
+/** 설정 창에서 뺀 칸 중 계정에도 없는 값. 예전에 바꿔 둔 값이 남아 못 고치는 일이 없게 저장된 값을 버리고 기본값을 쓴다 */
+export const DROPPED_OPTIONS: Partial<Record<WidgetKind, string[]>> = {
+  toonAlert: ['ttsVoice', 'sound'],
+  toonChat: ['showBadges'],
+  toonQr: ['fg', 'bg'],
+  toonWishlist: ['items'],
+  toonVote: ['showPercent', 'showCount', 'barColor'],
+  toonGacha: ['showRemain', 'fontSize', 'highlight'],
+  toonWallpaper: ['columns', 'cardColor', 'cardOpacity', 'showNick'],
+  toonCrew: ['rows', 'showScore', 'period'],
+};
+
+/** 위젯별 설정 항목. 비어 있으면 스튜디오에서는 위치·크기만 정하는 위젯 */
 export const WIDGET_TABS: Record<WidgetKind, WidgetTab[]> = {
   toonAlert: [
     {
@@ -116,7 +151,6 @@ export const WIDGET_TABS: Record<WidgetKind, WidgetTab[]> = {
         { type: 'seg', key: 'layout', label: '알림 레이아웃', options: [['above', '이미지 위 글자'], ['text', '글자만'], ['side', '이미지 옆 글자']] },
         { type: 'select', key: 'effect', label: '나타날 때 효과', options: [['bounce', '통통 (Bounce In)'], ['fade', '서서히 (Fade In)'], ['slide', '밀어서 (Slide In)']] },
         { type: 'select', key: 'effectOut', label: '사라질 때 효과', options: [['fade', '서서히 (Fade Out)'], ['slide', '밀어서 (Slide Out)'], ['none', '바로']] },
-        { type: 'select', key: 'textAnim', label: '텍스트 애니메이션', options: [['pulse', '두근 (Pulse)'], ['wave', '물결 (Wave)'], ['none', '없음']] },
         { type: 'range', key: 'duration', label: '알림 노출 시간', min: 2, max: 15, unit: '초' },
       ],
     },
@@ -152,20 +186,12 @@ export const WIDGET_TABS: Record<WidgetKind, WidgetTab[]> = {
     },
     {
       id: 'donation',
-      label: '소리·TTS',
+      label: '소리·최소 금액',
       fields: [
         { type: 'number', key: 'minAmount', label: '알림 최소 금액', unit: '캐시 이상' },
         { type: 'toggle', key: 'tts', label: 'TTS(보이스)로 읽기', desc: '후원 메시지를 음성으로 읽어요' },
-        { type: 'select', key: 'ttsVoice', label: '보이스', options: [['여성 1', '여성 1'], ['여성 2', '여성 2'], ['남성 1', '남성 1']] },
-        { type: 'select', key: 'sound', label: '알림 효과음', options: [['기본 알림음', '기본 알림음'], ['띠링', '띠링'], ['박수', '박수'], ['없음', '없음']] },
         { type: 'range', key: 'soundVolume', label: '알림 효과음 볼륨', min: 0, max: 100, unit: '%' },
-        { type: 'note', key: 'soundNote', text: '커스텀 사운드(정한 단어를 TTS 대신 소리로 재생)는 화면 위젯이 아니라서 [웹에서 관리]에서 정해요.' },
       ],
-    },
-    {
-      id: 'video',
-      label: '영상 후원',
-      fields: [{ type: 'range', key: 'videoMax', label: '최대 재생 시간', min: 10, max: 300, step: 10, unit: '초' }],
     },
     {
       id: 'youtube',
@@ -216,7 +242,6 @@ export const WIDGET_TABS: Record<WidgetKind, WidgetTab[]> = {
         { type: 'toggle', key: 'nickColorOn', label: '닉네임 컬러 사용하기', desc: '켜면 모든 닉네임에 같은 색, 끄면 플랫폼 기본 색' },
         { type: 'color', key: 'nickColor', label: '닉네임 컬러' },
         { type: 'seg', key: 'nickBg', label: '닉네임 배경 (흰색)', options: [['always', '항상 사용하기'], ['dark', '어두운 닉네임일 때'], ['never', '사용하지 않기']] },
-        { type: 'toggle', key: 'showBadges', label: '배지 보이기', desc: '구독·관리자 배지' },
       ],
     },
     {
@@ -236,8 +261,6 @@ export const WIDGET_TABS: Record<WidgetKind, WidgetTab[]> = {
       fields: [
         { type: 'toggle', key: 'showCaption', label: '안내 문구 보이기' },
         { type: 'text', key: 'caption', label: '안내 문구' },
-        { type: 'color', key: 'fg', label: 'QR 색' },
-        { type: 'color', key: 'bg', label: '바탕 색' },
         { type: 'note', key: 'qrNote', text: '로그인한 계정의 후원 페이지 주소로 QR을 만들어요. 지금은 예시 모양이에요.' },
       ],
     },
@@ -262,7 +285,6 @@ export const WIDGET_TABS: Record<WidgetKind, WidgetTab[]> = {
         { type: 'color', key: 'barColor', label: '바 컬러' },
         { type: 'color', key: 'barBg', label: '바 배경 컬러' },
         { type: 'range', key: 'thickness', label: '바 세로 크기', min: 16, max: 96, step: 4, unit: 'px' },
-        { type: 'toggle', key: 'outline', label: '텍스트 외곽선 표시하기' },
         { type: 'color', key: 'textColor', label: '글자 색' },
       ],
     },
@@ -295,7 +317,6 @@ export const WIDGET_TABS: Record<WidgetKind, WidgetTab[]> = {
       fields: [
         { type: 'select', key: 'source', label: '보일 알림', options: [['all', '통합 최근 알림'], ['donation', '최근 후원 알림'], ['twitch', '최근 트위치 알림'], ['youtube', '최근 유튜브 알림'], ['chzzk', '최근 치지직 알림']] },
         { type: 'range', key: 'count', label: '표시 개수', min: 1, max: 20, unit: '개' },
-        { type: 'range', key: 'gap', label: '표시 간격', min: 0, max: 80, unit: 'px' },
         { type: 'seg', key: 'speed', label: '흐르는 속도', options: SPEED },
         { type: 'range', key: 'fontSize', label: '글자 크기', min: 14, max: 48, unit: 'px' },
         { type: 'color', key: 'textColor', label: '글자 색' },
@@ -304,7 +325,6 @@ export const WIDGET_TABS: Record<WidgetKind, WidgetTab[]> = {
         { type: 'range', key: 'bgOpacity', label: '배경 진하기', min: 0, max: 100, unit: '%' },
       ],
     },
-    { id: 'message', label: '알림 메시지', fields: [{ type: 'text', key: 'template', label: '후원 템플릿', hint: '{닉네임} = 도네이터 닉네임, {금액} = 후원 받은 금액' }] },
   ],
   toonEvent: [
     {
@@ -315,11 +335,8 @@ export const WIDGET_TABS: Record<WidgetKind, WidgetTab[]> = {
         { type: 'seg', key: 'order', label: '표시 순서', options: [['bottomUp', '아래에서 위로'], ['topDown', '위에서 아래로']] },
         { type: 'range', key: 'fontSize', label: '글자 크기', min: 12, max: 40, unit: 'px' },
         { type: 'color', key: 'textColor', label: '글자 색' },
-        { type: 'toggle', key: 'nickColorOn', label: '닉네임 컬러 사용하기' },
-        { type: 'color', key: 'nickColor', label: '닉네임 컬러' },
         { type: 'range', key: 'lines', label: '이벤트 최대 표시 줄', min: 3, max: 30, unit: '줄' },
         { type: 'range', key: 'fadeOut', label: '자동으로 감추기 (0 = 감추지 않음)', min: 0, max: 60, unit: '초' },
-        { type: 'toggle', key: 'hideIcons', label: '플랫폼 아이콘 감추기' },
       ],
     },
     {
@@ -351,17 +368,9 @@ export const WIDGET_TABS: Record<WidgetKind, WidgetTab[]> = {
       fields: [
         { type: 'toggle', key: 'showAmount', label: '금액 표시하기' },
         { type: 'toggle', key: 'showNick', label: '닉네임 표시하기' },
-        { type: 'toggle', key: 'nickColorOn', label: '닉네임 컬러 사용하기' },
-        { type: 'color', key: 'nickColor', label: '닉네임 컬러' },
-        { type: 'toggle', key: 'donorColor', label: '도네이터가 컬러 설정하기 허용' },
         { type: 'range', key: 'fontSize', label: '글자 크기', min: 16, max: 96, unit: 'px' },
         { type: 'color', key: 'textColor', label: '글자 색' },
       ],
-    },
-    {
-      id: 'rule',
-      label: '후원 금액',
-      fields: [{ type: 'number', key: 'minCash', label: '미니후원 최소 금액', unit: '캐시' }, { type: 'number', key: 'minCashColor', label: '최소 금액 (도네이터 컬러 설정 시)', unit: '캐시' }, SERVER_NOTE],
     },
   ],
   toonRank: [
@@ -371,7 +380,6 @@ export const WIDGET_TABS: Record<WidgetKind, WidgetTab[]> = {
       fields: [
         { type: 'seg', key: 'style', label: '위젯 스타일', options: [['text', '텍스트'], ['scroll', '스크롤되는 텍스트'], ['simple', '심플'], ['box', '한 줄 상자 테두리']] },
         { type: 'text', key: 'title', label: '위젯 제목' },
-        { type: 'seg', key: 'nameType', label: '표시할 이름 유형', options: [['account', '계정'], ['nickname', '후원 닉네임']] },
         { type: 'select', key: 'period', label: '산정 기간', options: [['today', '일간'], ['week', '주간'], ['month', '월간'], ['quarter', '분기'], ['year', '연간']] },
         { type: 'toggle', key: 'showAmount', label: '금액 표시하기' },
         { type: 'range', key: 'rows', label: '표시 등수', min: 1, max: 50, unit: '등까지' },
@@ -394,7 +402,6 @@ export const WIDGET_TABS: Record<WidgetKind, WidgetTab[]> = {
       label: '기본 설정',
       fields: [
         { type: 'text', key: 'title', label: '위시리스트 제목' },
-        { type: 'text', key: 'items', label: '상품 (쉼표로 구분, 최대 5개)', hint: '상품 이미지·후원 금액·요청/감사 메시지는 [웹에서 관리]에서 정해요' },
         { type: 'color', key: 'background', label: '위젯 배경 컬러' },
         { type: 'range', key: 'opacity', label: '위젯 투명도', min: 0, max: 100, unit: '%' },
         { type: 'color', key: 'titleColor', label: '제목 색' },
@@ -408,10 +415,6 @@ export const WIDGET_TABS: Record<WidgetKind, WidgetTab[]> = {
       id: 'visual',
       label: '기본 설정',
       fields: [
-        { type: 'note', key: 'voteNote', text: '투표 이름·시간·참여 금액·항목은 프리셋으로 미리 만들어 두고 리모컨에서 시작하는 것을 추천해요.' },
-        { type: 'toggle', key: 'showPercent', label: '비율 보이기' },
-        { type: 'toggle', key: 'showCount', label: '표 수 보이기' },
-        { type: 'color', key: 'barColor', label: '막대 색' },
         { type: 'range', key: 'fontSize', label: '항목 글자 크기', min: 12, max: 40, unit: 'px' },
       ],
     },
@@ -430,21 +433,6 @@ export const WIDGET_TABS: Record<WidgetKind, WidgetTab[]> = {
         { type: 'note', key: 'remoteNote', text: '미션 확인 및 수락은 리모컨에서만 할 수 있어요.' },
       ],
     },
-    {
-      id: 'rule',
-      label: '추가 설정',
-      fields: [
-        { type: 'number', key: 'minCash', label: '후원 최소 캐시', unit: '캐시' },
-        { type: 'number', key: 'cancelPenalty', label: '취소 페널티 비율', unit: '%' },
-        { type: 'number', key: 'failPenaltyCreator', label: '실패 페널티 비율 (크리에이터 결정 시)', unit: '%' },
-        { type: 'number', key: 'failPenaltyDonor', label: '실패 페널티 비율 (도네이터 결정 시)', unit: '%' },
-        { type: 'number', key: 'maxCount', label: '최대 개수', unit: '개' },
-        { type: 'number', key: 'interval', label: '등록 간격 시간', unit: '초' },
-        { type: 'toggle', key: 'extendTime', label: '제한 시간 연장 사용' },
-        { type: 'toggle', key: 'creatorDecide', label: '크리에이터 성공 결정 권한 메뉴 노출' },
-        SERVER_NOTE,
-      ],
-    },
   ],
   toonDrawing: [
     {
@@ -453,18 +441,6 @@ export const WIDGET_TABS: Record<WidgetKind, WidgetTab[]> = {
       fields: [
         { type: 'range', key: 'playSeconds', label: '그리기 재생 시간', min: 3, max: 30, unit: '초' },
         { type: 'range', key: 'showSeconds', label: '그림 전시 시간', min: 3, max: 60, unit: '초' },
-        { type: 'toggle', key: 'limitOn', label: '그리기 제한 시간 사용' },
-        { type: 'range', key: 'limitMinutes', label: '그리기 제한 시간', min: 1, max: 120, unit: '분' },
-      ],
-    },
-    {
-      id: 'ink',
-      label: '잉크 설정',
-      fields: [
-        { type: 'number', key: 'minCash', label: '최소 후원 캐시', unit: '캐시' },
-        { type: 'number', key: 'cashPerL', label: '1L당 필요 캐시', unit: '캐시' },
-        { type: 'number', key: 'maxInk', label: '최대 잉크량', unit: 'L' },
-        SERVER_NOTE,
       ],
     },
   ],
@@ -477,16 +453,6 @@ export const WIDGET_TABS: Record<WidgetKind, WidgetTab[]> = {
         { type: 'seg', key: 'fontScale', label: '글자 크기', options: FONT_SCALE },
         { type: 'color', key: 'nickColor', label: '닉네임 색' },
         { type: 'color', key: 'prizeColor', label: '상금 색' },
-      ],
-    },
-    {
-      id: 'rule',
-      label: '추가 설정',
-      fields: [
-        { type: 'number', key: 'minPrize', label: '최소 당첨 상금', unit: '캐시' },
-        { type: 'number', key: 'loseRate', label: '최고 꽝 금액 비율', unit: '%' },
-        { type: 'seg', key: 'refundMinutes', label: '자동 환불 시간', options: REFUND },
-        SERVER_NOTE,
       ],
     },
   ],
@@ -503,51 +469,8 @@ export const WIDGET_TABS: Record<WidgetKind, WidgetTab[]> = {
         { type: 'color', key: 'prizeColor', label: '상금 색' },
       ],
     },
-    {
-      id: 'rule',
-      label: '추가 설정',
-      fields: [
-        { type: 'number', key: 'minPrize', label: '최소 정답 상금', unit: '캐시' },
-        { type: 'number', key: 'wrongRate', label: '최소 오답 금액 비율', unit: '%' },
-        { type: 'seg', key: 'refundMinutes', label: '자동 환불 시간', options: REFUND },
-        SERVER_NOTE,
-      ],
-    },
   ],
-  toonGacha: [
-    {
-      id: 'basic',
-      label: '기본 설정',
-      fields: [
-        { type: 'toggle', key: 'showRemain', label: '남은 수량 보이기', desc: '상품 소진형 뽑기만' },
-        { type: 'range', key: 'fontSize', label: '글자 크기', min: 14, max: 40, unit: 'px' },
-        { type: 'color', key: 'highlight', label: '당첨 상품 색' },
-        { type: 'note', key: 'gachaNote', text: '뽑기판(상품·확률·수량)은 [웹에서 관리]에서 만들어요.' },
-      ],
-    },
-  ],
-  toonWallpaper: [
-    {
-      id: 'basic',
-      label: '기본 설정',
-      fields: [
-        { type: 'range', key: 'columns', label: '한 줄에 붙일 개수', min: 2, max: 8, unit: '개' },
-        { type: 'color', key: 'cardColor', label: '메모 색' },
-        { type: 'range', key: 'cardOpacity', label: '메모 진하기', min: 20, max: 100, unit: '%' },
-        { type: 'toggle', key: 'showNick', label: '닉네임 보이기' },
-        { type: 'note', key: 'wallNote', text: '리모컨 후원 목록에서 [벽지 등록]한 후원이 붙어요.' },
-      ],
-    },
-  ],
-  toonCrew: [
-    {
-      id: 'display',
-      label: '표시',
-      fields: [
-        { type: 'range', key: 'rows', label: '표시 인원', min: 3, max: 10, unit: '명' },
-        { type: 'toggle', key: 'showScore', label: '점수 보이기' },
-        { type: 'seg', key: 'period', label: '기간', options: [['today', '오늘'], ['session', '이번 크루 후원']] },
-      ],
-    },
-  ],
+  toonGacha: [],
+  toonWallpaper: [],
+  toonCrew: [],
 };
