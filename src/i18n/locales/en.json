@@ -2143,7 +2143,6 @@
 "분석 기록 {0}건을 저장했어요: {1}": "Saved {0} analysis records: {1}",
 "직원용 · 위젯 API 분석": "Staff only · Widget API analysis",
 "개발 서버의 크리에이터 대시보드를 앱 안에서 열고, 위젯 설정을 받고 저장하는 요청을 기록해요. 위젯 설정 화면마다 값을 하나 바꿔 저장한 뒤 창을 닫으면 기록 파일을 저장해요. 알림창 해시·토큰·쿠키는 가려서 저장해요.": "Opens the dev server's creator dashboard inside the app and records the requests that load and save widget settings. Change and save one value on each widget settings page, then close the window to save the record file. Alertbox hashes, tokens and cookies are masked.",
-"분석 창 열림…": "Analysis window open…",
 "위젯 API 분석 창 열기": "Open widget API analysis window",
 "계정 연결이 확인된 위젯은 설정이 투네이션 계정과 자동으로 맞춰지고, 나머지 위젯은 이 PC에 저장해요. 위젯 설정 창 아래에서 상태를 볼 수 있어요.": "Widgets confirmed to work with your account sync their settings with your Toonation account automatically; other widgets are saved on this PC. You can see the status at the bottom of the widget settings window.",
 "이 위젯은 아직 투네이션 계정과 연결되지 않았어요.": "This widget isn't linked to your Toonation account yet.",
@@ -2162,5 +2161,6 @@
 "계정에 저장하지 못했어요: {0}": "Couldn't save to account: {0}",
 "계정 설정을 받지 못했어요": "Couldn't load account settings",
 "계정에 저장하지 못했어요": "Couldn't save to account",
-"위젯 설정을 투네이션 계정에 저장하지 못했어요. 이 PC에는 저장돼 있어요.": "Couldn't save widget settings to your Toonation account. They're saved on this PC."
+"위젯 설정을 투네이션 계정에 저장하지 못했어요. 이 PC에는 저장돼 있어요.": "Couldn't save widget settings to your Toonation account. They're saved on this PC.",
+"분석 창 다시 보기": "Show analysis window again"
 }

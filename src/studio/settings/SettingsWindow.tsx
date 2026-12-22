@@ -261,6 +261,12 @@ function ServerSection({ loggedIn }: { loggedIn: boolean }) {
   // 직원용: 위젯 API 분석 창 (개발 서버 대시보드의 요청을 기록 → 위젯 설정 동기화에 쓸 주소를 알아낸다)
   const [probing, setProbing] = useState(false);
   const probe = async () => {
+    // 이미 열려 있으면 앞으로 꺼내기만 한다 (최소화·다른 창 뒤에 숨은 경우)
+    if (probing) {
+      const r = await desktop!.server.widgetProbe();
+      if (!r.ok) setMsg({ tone: 'ok', text: r.error });
+      return;
+    }
     setProbing(true);
     setMsg({ tone: 'ok', text: '분석 창을 열었어요. 위젯 설정 화면에서 값을 하나씩 바꾸고 저장한 뒤 창을 닫아 주세요.' });
     const r = await desktop!.server.widgetProbe();
@@ -314,8 +320,8 @@ function ServerSection({ loggedIn }: { loggedIn: boolean }) {
             개발 서버의 크리에이터 대시보드를 앱 안에서 열고, 위젯 설정을 받고 저장하는 요청을 기록해요. 위젯 설정 화면마다 값을 하나 바꿔 저장한 뒤 창을 닫으면 기록 파일을 저장해요.
             알림창 해시·토큰·쿠키는 가려서 저장해요.
           </p>
-          <SBtn size="sm" disabled={!loggedIn || probing} onClick={() => void probe()}>
-            {probing ? '분석 창 열림…' : '위젯 API 분석 창 열기'}
+          <SBtn size="sm" disabled={!loggedIn} onClick={() => void probe()}>
+            {probing ? '분석 창 다시 보기' : '위젯 API 분석 창 열기'}
           </SBtn>
         </div>
       )}

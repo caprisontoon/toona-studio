@@ -28,9 +28,12 @@ const ENTRY_MAX = 3000;
 let current: BrowserWindow | null = null;
 
 export function openWidgetProbe(o: ProbeOptions): Promise<ProbeResult> {
+  // 이미 열려 있으면 앞으로 꺼낸다 (최소화했거나 다른 창 뒤에 숨은 경우)
   if (current && !current.isDestroyed()) {
+    if (current.isMinimized()) current.restore();
+    current.show();
     current.focus();
-    return Promise.resolve({ ok: false, error: '분석 창이 이미 열려 있어요.' });
+    return Promise.resolve({ ok: false, error: '분석 창을 앞으로 꺼냈어요. 다 했으면 창 위 [다 했어요]를 눌러 주세요.' });
   }
   const mask = makeMasker(o.secrets);
   const entries: ProbeEntry[] = [];
@@ -46,7 +49,7 @@ export function openWidgetProbe(o: ProbeOptions): Promise<ProbeResult> {
   const win = new BrowserWindow({
     width: 1280,
     height: 900,
-    parent: o.parent ?? undefined,
+    // 메인 창에 붙이지 않는다: 붙이면 작업 표시줄 버튼이 없어 최소화했을 때 다시 찾을 수 없다
     title: '위젯 API 분석 — 기록 중',
     webPreferences: { partition: o.partition, contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
