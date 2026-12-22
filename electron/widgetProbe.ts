@@ -3,7 +3,7 @@
 // 그 창이 투네이션 서버와 주고받는 요청·응답·웹소켓 메시지를 Chrome 개발자 도구 프로토콜(CDP)로 기록한다.
 // 창을 닫을 때 비밀값을 가린 기록 파일을 저장한다 → 그 파일로 위젯 설정을 받는·저장하는 주소를 알아낸다 (src/api/widgetSettings.ts).
 // 가리는 규칙·요약은 src/api/widgetProbe.ts (순수 함수, 단위 시험 있음).
-import { BrowserWindow, app, dialog, session, shell } from 'electron';
+import { BrowserWindow, Menu, app, dialog, session, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { clip, isToonaHost, makeMasker, pathShape, summarize, type ProbeEntry } from '../src/api/widgetProbe';
@@ -17,6 +17,9 @@ export interface ProbeOptions {
 }
 
 export type ProbeResult = { ok: true; path?: string; count: number } | { ok: false; error: string };
+
+/** 처음 여는 화면: 크리에이터 페이지 대시보드 (로그인이 끝나면 넘어가는 곳과 같다. /dashboard는 빈 화면) */
+export const PROBE_START_PATH = '/streamer/dashboard';
 
 /** 스크립트 파일은 모두 합쳐 이만큼까지만 담는다 (기록 파일이 너무 커지지 않게) */
 const SCRIPT_BUDGET = 15 * 1024 * 1024;
@@ -45,11 +48,21 @@ export function openWidgetProbe(o: ProbeOptions): Promise<ProbeResult> {
     height: 900,
     parent: o.parent ?? undefined,
     title: '위젯 API 분석 — 기록 중',
-    autoHideMenuBar: true,
     webPreferences: { partition: o.partition, contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
   current = win;
   const wc = win.webContents;
+  // 주소 칸이 없는 창이라 길을 잃지 않게 이동 메뉴를 둔다
+  const start = `${o.host}${PROBE_START_PATH}`;
+  win.setMenu(
+    Menu.buildFromTemplate([
+      { label: '◀ 뒤로', click: () => wc.navigationHistory.canGoBack() && wc.navigationHistory.goBack() },
+      { label: '앞으로 ▶', click: () => wc.navigationHistory.canGoForward() && wc.navigationHistory.goForward() },
+      { label: '새로고침', click: () => wc.reload() },
+      { label: '대시보드 처음으로', click: () => void wc.loadURL(start) },
+      { label: '다 했어요 (저장하고 닫기)', click: () => win.close() },
+    ]),
+  );
   // page: 요청을 보낸 때의 화면 (응답은 화면을 옮긴 뒤에 끝날 수 있다)
   const push = (e: Omit<ProbeEntry, 'n' | 'at' | 'page'> & { page?: string }) => {
     if (entries.length >= ENTRY_MAX) return;
@@ -196,7 +209,11 @@ export function openWidgetProbe(o: ProbeOptions): Promise<ProbeResult> {
     }
   });
 
-  void wc.loadURL(`${o.host}/dashboard`);
+  // 화면을 못 열면 기록에 남긴다 (빈 화면일 때 원인을 알 수 있게)
+  wc.on('did-fail-load', (_e, code, desc, url, isMain) => {
+    if (isMain && code !== -3) push({ kind: 'page', url: mask.url(url), responseBody: `(화면을 열지 못함: ${desc})` });
+  });
+  void wc.loadURL(start);
   o.log('위젯 API 분석 창을 열었어요');
 
   return new Promise((resolve) => {
