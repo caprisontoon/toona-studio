@@ -16,6 +16,9 @@ import { AddSourceWindow, ConfirmCloseWindow, GoLiveWindow, SourceEditor } from 
 import { OptimizeWindow, StatsWindow } from './studio/StatsWindow';
 import { initDonationScenes } from './studio/donationScenes';
 import { initAgentWatch } from './studio/agentWatch';
+import { dataSource } from './lib/dataSource';
+import { WidgetSlotContext } from './studio/SourceView';
+import { initWidgetSync } from './studio/widgets/widgetSyncInit';
 import { DockPanel, DockRail, NoticeCard } from './studio/Dock';
 import { DeleteSourceConfirm, SourceContextMenu } from './studio/editor/SourceMenu';
 import { Onboarding } from './studio/Onboarding';
@@ -31,7 +34,16 @@ import { setStudioMode, studioStore } from './studio/store';
 import { acceptResume, dismissResume, initEngine } from './studio/engine';
 import { initStreamKey } from './studio/streamKey';
 
+/** 서버 모드에서는 편집 화면에 예시 위젯(가짜 후원)을 그리지 않는다 */
 export default function App() {
+  return (
+    <WidgetSlotContext.Provider value={dataSource === 'server' ? 'outline' : 'sample'}>
+      <Studio />
+    </WidgetSlotContext.Provider>
+  );
+}
+
+function Studio() {
   const theme = useStore(settingsStore, (s) => s.theme);
   const page = useStore(studioStore, (s) => s.page);
   const settingsTab = useStore(studioStore, (s) => s.settingsTab);
@@ -60,6 +72,7 @@ export default function App() {
   useEffect(() => initStreamKey(), []);
   useEffect(() => initDonationScenes(), []);
   useEffect(() => initAgentWatch(), []);
+  useEffect(() => initWidgetSync(), []);
 
   // 방송·녹화 중 창 닫기 확인: 메인 프로세스에 상태를 알린다
   useEffect(() => desktop?.app.setLive(liveState !== 'off' || recording), [liveState, recording]);

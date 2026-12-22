@@ -10,11 +10,11 @@ import { desktop } from '../../platform';
 import { Popover } from '../../components/ui';
 import { useStore } from '../../state/store';
 import { DROPPED_WARN, stopStream } from '../agent';
-import { hasEngine, saveReplay, toggleRecording, toggleReplay, toggleVirtualCam } from '../engine';
+import { accountLinked, hasEngine, saveReplay, toggleRecording, toggleReplay, toggleVirtualCam } from '../engine';
 import { SBtn } from '../parts';
 import { activeScene, openSettings, studioStore, type Page } from '../store';
 import { MODE_MESSAGES, outputsBusy, requestDualOutput, requestStudioMode } from '../modes';
-import { fireTest, TESTS } from '../testWidgets';
+import { fireAlertTest, fireTest, TESTS } from '../testWidgets';
 import { ProjectorItems, useMonitors } from '../Projector';
 import { targetLabel } from '../streamTargets';
 import { PANELS } from '../dock/panels';
@@ -250,15 +250,18 @@ export function StatusBar() {
         <FlaskConical size={15} /> 테스트 위젯
       </button>
       <Popover anchor={testBtn.current} open={testOpen} onClose={() => setTestOpen(false)} side="top" align="right" className="w-64 p-2">
-        <div className="px-1 pb-1.5 text-caption font-bold text-text-secondary">미리보기에 테스트 알림 띄우기</div>
-        <div className="grid grid-cols-2 gap-1.5">
+        <SBtn size="sm" variant="primary" className="w-full mb-2" onClick={() => void fireAlertTest()}>
+          통합 알림창에 테스트 알림
+        </SBtn>
+        {/* 로그인하면 위젯이 모두 실제 페이지라 이 PC에서 만든 가짜 후원에는 반응하지 않는다 → 체험용에서만 보인다 */}
+        {!accountLinked() && <div className="grid grid-cols-2 gap-1.5">
           {TESTS.map((t) => (
             <SBtn key={t.kind} size="sm" variant="secondary" onClick={() => fireTest(t.kind)}>
               {t.label}
             </SBtn>
           ))}
-        </div>
-        <p className="px-1 pt-2 text-micro text-text-tertiary">이 PC의 미리보기에만 보여요. 방송 알림창 테스트는 투네이션 서버 API 확인 후 연결해요.</p>
+        </div>}
+        <p className="px-1 pt-2 text-micro text-text-tertiary">투네이션에 로그인하면 방송 화면의 실제 알림창에 떠요 (하루 횟수가 정해져 있어요).</p>
       </Popover>
       <button
         aria-label={vcam === 'off' ? '가상 카메라 켜기' : '가상 카메라 끄기'}

@@ -4,9 +4,11 @@
 // 결과(log.txt, PNG, MP4)는 TOONA_SMOKE_OUT 폴더에 남기고, 실패하면 종료 코드 1.
 import { BrowserWindow, app, desktopCapturer, nativeImage, screen } from 'electron';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import { EngineClient } from '../electron/engineClient';
 import { OverlayServer } from '../electron/overlay';
+import { withWidgetPages } from '../electron/widgetPage';
 import { StreamKeyStore } from '../electron/streamKey';
 import { cleanupScript } from '../electron/quitCleanup';
 import { encodePs } from '../electron/updateHelper';
@@ -108,6 +110,11 @@ process.on('uncaughtException', (e) => {
   log('FAIL 예외', String(e?.stack ?? e));
   app.exit(1);
 });
+// 시험 코드의 오류로 멈춘 채 300초를 기다리지 않게 바로 실패로 끝낸다
+process.on('unhandledRejection', (e) => {
+  log('FAIL 예외', String((e as Error)?.stack ?? e));
+  app.exit(1);
+});
 setTimeout(() => {
   log('FAIL 시간 초과 (300초)');
   app.exit(1);
@@ -157,6 +164,7 @@ app.whenReady().then(async () => {
     sources: {
       t1: { kind: 'text', w: 0.7, h: 0.14, options: { text: '투네이션 스튜디오 엔진 시험', fontSize: 72, color: '#ffffff' } },
       g1: { kind: 'toonGoal', w: 0.4, h: 0.1 },
+      ac: { kind: 'toonAlert', w: 0.15, h: 0.15 },
       t2: { kind: 'text', w: 0.4, h: 0.2, options: { text: '두 번째 장면', fontSize: 64, color: '#ffffff' } },
     },
   };
@@ -188,6 +196,8 @@ app.whenReady().then(async () => {
           // 단색 판(왼쪽 아래)과 미디어(시험용 소리 파일, 반복 재생)
           { id: 'col', kind: 'color', visible: true, x: 0.02, y: 0.55, w: 0.15, h: 0.2, options: { color: '#ff3366' } },
           { id: 'med', kind: 'media', visible: true, x: 0.2, y: 0.55, w: 0.1, h: 0.1, options: { file: wavFile, loop: true, restart: true } },
+          // (아래 시험이 앞의 소스를 순서 번호로 찾으므로 새 소스는 뒤에 넣는다)
+          { id: 'ac', kind: 'toonAlert', visible: true, x: 0.5, y: 0.24, w: 0.15, h: 0.15 },
           { id: 'dsp', kind: 'display', visible: true, x: 0, y: 0, w: 1, h: 1 },
         ],
       },
@@ -270,6 +280,39 @@ app.whenReady().then(async () => {
   const shot = await engine.screenshot(out);
   check(!!shot && fs.existsSync(shot), `방송 화면 캡처 ${shot}`);
   dumpImage(shot, 'shot1');
+
+  // 계정 위젯 페이지: 로그인하면 스튜디오가 그린 알림창 대신 투네이션 페이지(시험에서는 초록 한 장)를 같은 자리에 띄운다
+  {
+    let size = '';
+    const page = http.createServer((q, r) => {
+      if (q.url?.startsWith('/size')) size = q.url;
+      r.setHeader('content-type', 'text/html');
+      r.end('<body style="background:#00ff00 !important"><div style="position:fixed;inset:0;background:#00ff00"></div><script>fetch("/size?" + innerWidth + "x" + innerHeight)</script>');
+    });
+    await new Promise<void>((ok) => page.listen(0, '127.0.0.1', () => ok()));
+    const account = { host: `http://127.0.0.1:${(page.address() as { port: number }).port}`, hash: 'smoke' };
+    const marked = { ...snap, scenes: snap.scenes.map((sc) => ({ ...sc, sources: sc.sources.map((x) => (x.id === 'ac' ? { ...x, account: true } : x)) })) };
+    engine.sync(withWidgetPages(marked, account));
+    for (let i = 0; i < 40 && !size; i++) await sleep(250);
+    await sleep(1000);
+    // 칸 288×162 → 최소 800×600에 맞춰 1067×600으로 열고 줄여서 넣는다
+    check(size === '/size?1067x600', `알림창 페이지 열림 ${size}`);
+    const ac = await engine.itemReport('smoke', 'ac');
+    check(!!ac && Math.abs(ac.volume - 0.25) < 0.01, `알림창 페이지도 위젯 소리 크기를 따름 ${ac?.volume}`);
+    const acShot = await engine.screenshot(out);
+    if (acShot) {
+      const img = nativeImage.createFromPath(acShot);
+      const { width, height } = img.getSize();
+      const at = (x: number, y: number) => [...img.crop({ x: Math.round(x * width), y: Math.round(y * height), width: 1, height: 1 }).toBitmap()];
+      const green = (p: number[]) => p[1] > 200 && p[0] < 60 && p[2] < 60;
+      check(green(at(0.575, 0.315)) && green(at(0.51, 0.26)) && !green(at(0.49, 0.315)), `알림창 페이지가 소스 칸에 맞게 나옴 ${at(0.575, 0.315)}`);
+      dumpImage(acShot, 'alert-page');
+    } else check(false, '알림창 페이지 화면 캡처');
+    engine.sync(snap);
+    page.close();
+    page.closeAllConnections();
+    await sleep(1500);
+  }
 
   // 미리보기 선택 표시: 엔진은 선택 테두리를 그리지 않는다 (OSN이 색을 못 바꿔 초록으로만 그림 → 화면 위 창이 빨강으로 그림).
   // 선택 있을 때와 없을 때 화면 캡처의 초록(OBS 기본 테두리 색) 점 수가 같아야 한다

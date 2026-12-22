@@ -6,6 +6,7 @@
 import { api } from '../state/app';
 import { createStore } from '../state/store';
 import { dataStore } from '../state/stores';
+import { dataSource } from '../lib/dataSource';
 import { desktop } from '../platform';
 import { useEffect, useState } from 'react';
 import { useStore } from '../state/store';
@@ -78,7 +79,10 @@ export function useEngineNotice(): string | null {
 
 // ------------------------------------------------------------------ 모습 만들기
 
-export function buildSnapshot(s: StudioState): EngineSnapshot {
+/** 투네이션 서버 모드로 로그인했는지. 그러면 위젯은 스튜디오가 그리지 않고 투네이션 위젯 페이지를 그대로 띄운다 (주소는 electron/widgetPage.ts) */
+export const accountLinked = () => dataSource === 'server' && dataStore.get().session.phase === 'ready';
+
+export function buildSnapshot(s: StudioState, linked = accountLinked()): EngineSnapshot {
   // 가로/세로 모드: 세로 화면 위치(v)와 보일 화면(display)을 같이 보낸다. 끄면 세로 전용 소스는 뺀다
   const sources = (sc: Scene) =>
     sc.sources
@@ -94,6 +98,7 @@ export function buildSnapshot(s: StudioState): EngineSnapshot {
         options: x.options,
         filters: x.filters,
         xf: x.xf,
+        ...(linked && isWidget(x.kind) ? { account: true } : {}),
         ...(s.dualOutput ? { display: x.display ?? 'both', v: verticalRect(x) } : {}),
       }));
   const scenes: EngineSnapshot['scenes'] = s.scenes.map((sc) => ({ id: sc.id, sources: sources(sc) }));
@@ -120,7 +125,9 @@ export function buildSnapshot(s: StudioState): EngineSnapshot {
 function buildOverlay(s: StudioState): OverlayState {
   const d = dataStore.get();
   const sources: OverlayState['sources'] = {};
-  for (const sc of s.scenes) for (const x of sc.sources) if (isWidget(x.kind) || x.kind === 'text') sources[x.id] = { kind: x.kind, w: x.w, h: x.h, options: x.options };
+  // 스튜디오가 그린 예시 위젯은 체험용 목업에서만 방송 화면에 보낸다. 서버 모드에서는 로그인 전이라도 가짜 후원이 방송에 나가지 않게 비워 둔다
+  const drawn = dataSource === 'mock';
+  for (const sc of s.scenes) for (const x of sc.sources) if ((drawn && isWidget(x.kind)) || x.kind === 'text') sources[x.id] = { kind: x.kind, w: x.w, h: x.h, options: x.options };
   return {
     data: { donations: d.donations.slice(0, 50), chat: d.chat.slice(-60), crew: d.crew, vote: d.vote },
     widgetSettings: s.widgetSettings,
@@ -191,6 +198,13 @@ export function initEngine() {
     pushOverlay();
   });
   dataStore.subscribe(pushOverlay);
+  // 로그인·로그아웃하면 계정 위젯 페이지를 띄우거나 뗀다
+  let linked = accountLinked();
+  dataStore.subscribe(() => {
+    if (linked === accountLinked()) return;
+    linked = !linked;
+    pushSnapshot();
+  });
   // 엔진이 다시 준비되면 처음부터 다시 보낸다. 준비될 때마다 이어갈 방송이 있는지 묻는다 (켤 때·엔진이 멈췄다 다시 켜졌을 때)
   let wasReady = false;
   engineStore.subscribe(() => {

@@ -7,13 +7,17 @@
 //  - 연동 기록: 요청·응답·웹소켓 메시지를 최근 400개까지 보관하고, 비밀값을 가려 파일로 내보낸다
 // 응답을 리모컨 화면 상태로 바꾸는 일은 렌더러(src/api/serverBackend.ts)가 한다.
 import { BrowserWindow, app, dialog, net, safeStorage, session, type Session } from 'electron';
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import WebSocket from 'ws';
+import { openWidgetProbe, type ProbeResult } from './widgetProbe';
 import {
   CLOSE_REASON,
+  isProductionHost,
   DEFAULT_SERVER_HOST,
   PATHS,
+  encodeMultipart,
   fillPath,
   findSocketBase,
   maskSecrets,
@@ -47,6 +51,8 @@ function serverMessage(b: unknown): string {
   const m = [r.message, r.msg, r.error, r.reason].find((x) => typeof x === 'string' && x.trim());
   return typeof m === 'string' ? m.trim().slice(0, 120) : '';
 }
+/** 로그인 뒤 페이지가 다 뜬 다음 세션을 묻기 전에 기다리는 시간 (리모컨 2.17.x와 같음) */
+const SESSION_SETTLE_MS = 1500;
 const SESSION_RETRY_MS = [0, 400, 700, 1200, 2000, 3000, 4000];
 const PING_MS = 12_000;
 const RECONNECT_MS = 10_000;
@@ -141,6 +147,11 @@ export class ToonaServer {
     return { host: this.saved.host, wsBase: this.saved.wsBase, apiHost: this.saved.apiHost ?? '', apiDefault: defaultApiHost(this.saved.host), loggedIn: !!this.sess, method: this.sess?.method, linktag: this.sess?.linktag, hasToken: !!this.sess?.jwt, channels: this.sess?.channels ?? {} };
   }
 
+  /** 위젯 페이지 주소를 만들 계정 정보. 메인 프로세스 안에서만 쓴다 (화면으로 돌려주지 않음) */
+  widgetAccount() {
+    return this.sess ? { host: this.saved.host, hash: this.sess.hash } : null;
+  }
+
   /** 서버 주소 바꾸기. 주소가 바뀌면 로그인 세션은 지운다 */
   configure(host: string, wsBase: string, apiHost?: string) {
     const h = normalizeHost(host) ?? DEFAULT_SERVER_HOST;
@@ -209,15 +220,18 @@ export class ToonaServer {
 
   request(
     url: string,
-    o: { method?: 'GET' | 'POST' | 'PUT' | 'DELETE'; form?: Record<string, unknown>; json?: unknown; headers?: Record<string, string>; binary?: boolean; noAuth?: boolean } = {},
+    o: { method?: 'GET' | 'POST' | 'PUT' | 'DELETE'; form?: Record<string, unknown>; json?: unknown; multipart?: Record<string, string>; headers?: Record<string, string>; binary?: boolean; noAuth?: boolean } = {},
   ): Promise<HttpResult & { buffer?: Buffer; fileName?: string }> {
     // 설정한 서버·통합 API 주소로만 보낸다
     if (!url.startsWith(`${this.saved.host}/`) && !url.startsWith(`${this.apiBase()}/`)) return Promise.reject(new Error(`허용되지 않은 주소: ${url}`));
-    const method = o.method ?? (o.form || o.json !== undefined ? 'POST' : 'GET');
-    const body = o.json !== undefined ? JSON.stringify(o.json) : o.form ? encodeForm(o.form) : undefined;
+    const method = o.method ?? (o.form || o.multipart || o.json !== undefined ? 'POST' : 'GET');
+    const boundary = `----ToonaStudio${randomBytes(12).toString('hex')}`;
+    const body = o.json !== undefined ? JSON.stringify(o.json) : o.multipart ? encodeMultipart(o.multipart, boundary) : o.form ? encodeForm(o.form) : undefined;
+    // 위젯 설정은 길고 개인 문구가 들어 있어 기록에는 칸 이름만 남긴다
+    const sent = o.multipart ? `폼 칸: ${Object.keys(o.multipart).join(', ')} · ${body?.length}자` : body?.slice(0, 2000);
     return new Promise((resolve, reject) => {
       const req = net.request({ url, method, session: this.ses, useSessionCookies: true });
-      req.setHeader('Content-Type', o.json !== undefined ? 'application/json; charset=UTF-8' : 'application/x-www-form-urlencoded; charset=UTF-8');
+      req.setHeader('Content-Type', o.json !== undefined ? 'application/json; charset=UTF-8' : o.multipart ? `multipart/form-data; boundary=${boundary}` : 'application/x-www-form-urlencoded; charset=UTF-8');
       req.setHeader('Accept', o.binary ? '*/*' : 'application/json, text/plain, */*');
       if (this.sess?.jwt && !o.noAuth) req.setHeader('Authorization', `Bearer ${this.sess.jwt}`);
       for (const [k, v] of Object.entries(o.headers ?? {})) req.setHeader(k, v);
@@ -241,7 +255,7 @@ export class ToonaServer {
           } catch {
             /* HTML 등은 문자열 그대로 */
           }
-          this.record('http', `${method} ${url} → ${res.statusCode}${body ? ` (보냄: ${body.slice(0, 2000)})` : ''}`, parsed);
+          this.record('http', `${method} ${url} → ${res.statusCode}${sent ? ` (보냄: ${sent})` : ''}`, parsed);
           resolve({ status: res.statusCode, body: parsed });
         });
       });
@@ -298,7 +312,7 @@ export class ToonaServer {
     const url = base + fillPath(c.path, { hash: this.sess.hash, ...(c.vars ?? {}) });
     // 폼 값 '{hash}'는 세션 해시로 채운다 (렌더러는 해시를 모른다)
     const form = c.form ? Object.fromEntries(Object.entries(c.form).map(([k, v]) => [k, v === '{hash}' ? this.sess!.hash : v])) : undefined;
-    const r = await this.request(url, { method: c.method, form, json: c.json, binary: !!c.download });
+    const r = await this.request(url, { method: c.method, form, json: c.json, multipart: c.multipart, binary: !!c.download });
     if (!c.download || !r.buffer) return { status: r.status, body: r.body };
     const opts = { defaultPath: path.join(app.getPath('downloads'), r.fileName ?? c.download), filters: [{ name: '파일', extensions: [path.extname(r.fileName ?? c.download).slice(1) || '*'] }] };
     const d = parent ? await dialog.showSaveDialog(parent, opts) : await dialog.showSaveDialog(opts);
@@ -339,6 +353,22 @@ export class ToonaServer {
   // ------------------------------------------------------------------ 로그인
 
   /** 투네이션 웹 로그인 창. 로그인이 끝나 크리에이터 페이지로 넘어가면 세션을 받아 창을 닫는다 */
+  /**
+   * 위젯 API 분석 창 (직원용, 개발 서버 전용): 로그인한 세션으로 크리에이터 대시보드를 열고 요청을 기록한다.
+   * 해시를 알아야 기록에서 가릴 수 있어 로그인이 필요하다. 운영 서버는 설정 변경이 실제 방송에 반영되므로 막는다.
+   */
+  openWidgetProbe(parent: BrowserWindow | null): Promise<ProbeResult> {
+    if (!this.sess) return Promise.resolve({ ok: false, error: '먼저 투네이션에 로그인해 주세요.' });
+    if (isProductionHost(this.saved.host)) return Promise.resolve({ ok: false, error: '개발 서버에서만 쓸 수 있어요. 운영 서버에서는 설정을 바꾸면 실제 방송에 반영돼요.' });
+    return openWidgetProbe({
+      host: this.saved.host,
+      partition: PARTITION,
+      secrets: { hash: this.sess.hash, jwt: this.sess.jwt },
+      parent,
+      log: (t) => this.record('info', t),
+    });
+  }
+
   async loginWithWeb(parent: BrowserWindow | null): Promise<LoginResult> {
     if (this.loginWin && !this.loginWin.isDestroyed()) {
       this.loginWin.focus();
@@ -349,11 +379,25 @@ export class ToonaServer {
       await this.clearing;
     }
     const host = new URL(this.saved.host);
+    // 로그아웃으로 쿠키를 지운 뒤 첫 로그인은 서버 세션이 만들어지지 않는 일이 있었다 (리모컨 2026-12-04 연동 기록:
+    // 대시보드는 로그인된 채로 /service/login/session이 계속 {} → 같은 창에서 한 번 더 로그인하면 성공).
+    // 서버 세션 쿠키가 없을 때 로그인하면 로그인 정보가 서버 세션에 묶이지 않는 것으로 보여, 로그인 전에 세션 쿠키를 먼저 받아 둔다
+    await this.recordCookies('로그인 창 열기 전');
+    try {
+      // 서버에 닿지 않으면 로그인 창이 늦게 뜨지 않도록 3초까지만 기다린다 (접속 오류 안내는 로그인 창이 한다)
+      await Promise.race([this.request(`${this.saved.host}${PATHS.loginSession}`, { noAuth: true }), new Promise((_, rej) => setTimeout(() => rej(new Error('3초 안에 응답 없음')), 3000))]);
+    } catch (e) {
+      this.record('info', `로그인 전 세션 준비 실패: ${(e as Error).message}`);
+    }
+    await this.recordCookies('세션 준비 뒤');
     return new Promise((resolve) => {
       let done = false;
+      // 세션 없이 대시보드까지 간 경우, 창을 닫지 않고 로그인 화면으로 한 번 되돌려 다시 로그인하게 한다
+      let relogged = false;
       const finish = (r: LoginResult) => {
         if (done) return;
         done = true;
+        this.ses.webRequest.onCompleted(null);
         if (this.loginWin && !this.loginWin.isDestroyed()) this.loginWin.close();
         this.loginWin = null;
         resolve(r);
@@ -367,6 +411,19 @@ export class ToonaServer {
         webPreferences: { partition: PARTITION, contextIsolation: true, nodeIntegration: false, sandbox: true },
       });
       this.loginWin = win;
+      // 진단용 기록: 로그인 창이 지나가는 페이지와 요청 결과 (주소는 호스트·경로만, 쿼리는 남기지 않는다)
+      const wcId = win.webContents.id;
+      this.ses.webRequest.onCompleted({ urls: ['*://*/*'] }, (d) => {
+        if (d.webContentsId !== wcId || !['mainFrame', 'subFrame', 'xhr'].includes(d.resourceType)) return;
+        let where = d.url;
+        try {
+          const x = new URL(d.url);
+          where = `${x.host}${x.pathname}`;
+        } catch {
+          /* 그대로 */
+        }
+        this.record('info', `로그인 창 ${d.resourceType === 'mainFrame' ? '페이지' : '요청'}: ${d.method} ${where} → ${d.statusCode}`);
+      });
       // SNS 로그인 팝업은 같은 세션의 새 창으로 연다
       win.webContents.setWindowOpenHandler(() => ({
         action: 'allow',
@@ -388,7 +445,27 @@ export class ToonaServer {
         if (!u.pathname.startsWith('/streamer') || u.pathname.startsWith('/streamer/login') || u.pathname.startsWith('/streamer/redirect') || checking) return;
         checking = true;
         this.record('info', `로그인 창 이동: ${u.origin}${u.pathname}`);
+        void this.recordCookies('로그인 뒤');
+        // 로그인 정보를 확인하는 동안(1~2초) 크리에이터 페이지가 보이지 않게 창을 숨긴다. 확인에 실패해 창을 계속 쓸 때만 다시 보여 준다
+        if (!win.isDestroyed()) win.hide();
+        const showAgain = () => {
+          if (!done && !win.isDestroyed()) win.show();
+        };
         try {
+          // 페이지가 스스로 로그인 마무리(쿠키 정리·로그인 확인)를 끝낼 때까지 기다렸다가 묻는다.
+          // 너무 일찍 /service/login/session을 부르면 개발 서버에서 막 만든 로그인이 풀리는 일이 있었다 (리모컨 2026-12-04 연동 기록:
+          // 대시보드 이동 0.02초 뒤에 물으면 그 뒤로 계속 {} → 페이지도 로그인 화면으로, 페이지가 먼저 끝난 뒤 물으면 정상)
+          if (!win.isDestroyed() && win.webContents.isLoading()) {
+            await new Promise<void>((r) => {
+              const t = setTimeout(r, 10_000);
+              win.webContents.once('did-finish-load', () => {
+                clearTimeout(t);
+                r();
+              });
+            });
+          }
+          await new Promise((r) => setTimeout(r, SESSION_SETTLE_MS));
+          if (done) return;
           // 로그인 직후에는 서버가 세션을 만드는 중이라 첫 요청에 세션이 없을 수 있다 → 잠깐씩 기다리며 다시 묻는다
           let last: HttpResult | null = null;
           for (const wait of SESSION_RETRY_MS) {
@@ -418,6 +495,20 @@ export class ToonaServer {
           }
           const isObject = !!last?.body && typeof last.body === 'object';
           this.record('info', `세션 없음 (${u.pathname}, HTTP ${last?.status}, ${isObject ? 'JSON' : '페이지'})`);
+          await this.recordCookies('세션 없음');
+          // 빈 세션({})이면 이번 로그인이 서버 세션에 묶이지 않은 것. 이제는 세션 쿠키가 생겼으니 같은 창에서 한 번 더 로그인하게 한다
+          const empty = isObject && !Array.isArray(last!.body) && Object.keys(last!.body as object).length === 0;
+          if (empty && !relogged && !win.isDestroyed()) {
+            relogged = true;
+            this.record('info', '빈 세션 → 로그인 화면으로 되돌려 한 번 더 로그인 요청');
+            win.webContents.once('did-finish-load', () => {
+              if (win.isDestroyed()) return;
+              void win.webContents.executeJavaScript(bannerScript('로그인 확인이 끝나지 않았어요. 한 번만 더 로그인해 주세요.'), true).catch(() => undefined);
+            });
+            void win.loadURL(`${this.saved.host}${PATHS.loginPage}`);
+            showAgain();
+            return;
+          }
           if (isObject) {
             const msg = serverMessage(last!.body);
             return finish({ ok: false, error: `로그인은 되었지만 크리에이터(알림창) 정보를 받지 못했습니다. 크리에이터 계정인지 확인해 주세요.${msg ? ` (서버: ${msg})` : ''} 크리에이터 계정이 맞다면 다시 로그인해 주시고, 계속되면 로그인 화면 아래 [연동 기록 저장]으로 기록을 보내 주세요.` });
@@ -427,6 +518,7 @@ export class ToonaServer {
             return finish({ ok: false, error: '로그인 상태를 확인하지 못했습니다. 잠시 뒤 다시 로그인해 주세요. 계속되면 로그인 화면 아래 [연동 기록 저장]으로 기록을 보내 주세요.' });
           }
           // 대시보드가 아닌 중간 페이지면 창을 닫지 않고 다음 이동을 기다린다
+          showAgain();
         } catch (e) {
           finish({ ok: false, error: `세션을 받지 못했습니다: ${(e as Error).message}` });
         } finally {
@@ -434,7 +526,6 @@ export class ToonaServer {
         }
       };
       win.webContents.on('did-navigate', (_e, url) => void check(url));
-      win.webContents.on('did-redirect-navigation', (_e, url) => void check(url));
       win.webContents.on('did-navigate-in-page', (_e, url) => void check(url));
       win.webContents.on('did-fail-load', (_e, code, desc, url, isMain) => {
         if (isMain && code !== -3) {
@@ -451,6 +542,17 @@ export class ToonaServer {
       win.on('closed', () => finish({ ok: false, error: '로그인 창을 닫았습니다.' }));
       void win.loadURL(`${this.saved.host}${PATHS.loginPage}`);
     });
+  }
+
+  /** 진단용: 서버 주소에 붙는 쿠키 이름만 기록한다 (값은 남기지 않는다) */
+  private async recordCookies(when: string) {
+    try {
+      const list = await this.ses.cookies.get({ url: this.saved.host });
+      const names = [...new Set(list.map((c) => c.name))].sort();
+      this.record('info', `쿠키(${when}): ${names.length ? names.join(', ') : '없음'}`);
+    } catch {
+      /* 기록 실패는 무시 */
+    }
   }
 
   /** 웹 리모컨 주소로 연결: 주소의 서버로 바꾸고 해시를 세션으로 쓴다. 알림 목록을 받아 보고 맞는지 확인한다 */
@@ -640,6 +742,11 @@ function maskFields(text: string): string {
   return text
     .replace(/("(?:hash|toonnation_api_jwt|accessToken|access_token|token|jwt|itoken)"\s*:\s*")([^"]{0,3})[^"]*"/g, '$1$2…(가림)"')
     .replace(/(streamingapp\/v3\/|widget\/controller\/|widget\/alertbox\/)([^/?\s"]{0,3})[^/?\s"]*/g, '$1$2…(가림)');
+}
+
+/** 로그인 창 맨 위에 파란 안내 띠를 띄우는 스크립트 (페이지 동작에는 영향 없음) */
+function bannerScript(text: string): string {
+  return `(() => { const d = document.createElement('div'); d.textContent = ${JSON.stringify(text)}; d.style.cssText = 'position:fixed;left:0;right:0;top:0;z-index:2147483647;padding:12px 16px;background:#3b82f6;color:#fff;font:600 14px/1.4 sans-serif;text-align:center;pointer-events:none'; document.body.appendChild(d); })()`;
 }
 
 /** 범용 요청(call)이 쓸 수 있는 경로 */
