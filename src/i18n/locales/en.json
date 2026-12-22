@@ -2086,7 +2086,6 @@
 "후원": "Donations",
 "후원 QR코드": "Donation QR code",
 "후원 감사 목록": "Donation thank-you list",
-"후원 규칙(금액·비율·시간)은 투네이션 서버에 저장되는 값이에요. 서버 API가 열리기 전까지는 이 PC에만 저장되고 실제 후원에는 반영되지 않아요.": "Donation rules (amount, rate, time) are values stored on the Toonation server. Until the server API opens, they're saved only on this PC and don't affect actual donations.",
 "후원 금액": "Donation amount",
 "후원 금액 목표를 정하고 지금까지 모인 금액을 막대로 보여 줘요. 목표를 세워 시청자와 소통해 보세요.": "Set a donation goal and show the amount collected so far as a bar. Set a goal and engage with your viewers.",
 "후원 금액 순위": "Donation amount ranking",
@@ -2145,7 +2144,6 @@
 "개발 서버의 크리에이터 대시보드를 앱 안에서 열고, 위젯 설정을 받고 저장하는 요청을 기록해요. 위젯 설정 화면마다 값을 하나 바꿔 저장한 뒤 창을 닫으면 기록 파일을 저장해요. 알림창 해시·토큰·쿠키는 가려서 저장해요.": "Opens the dev server's creator dashboard inside the app and records the requests that load and save widget settings. Change and save one value on each widget settings page, then close the window to save the record file. Alertbox hashes, tokens and cookies are masked.",
 "위젯 API 분석 창 열기": "Open widget API analysis window",
 "계정 연결이 확인된 위젯은 설정이 투네이션 계정과 자동으로 맞춰지고, 나머지 위젯은 이 PC에 저장해요. 위젯 설정 창 아래에서 상태를 볼 수 있어요.": "Widgets confirmed to work with your account sync their settings with your Toonation account automatically; other widgets are saved on this PC. You can see the status at the bottom of the widget settings window.",
-"이 위젯은 아직 투네이션 계정과 연결되지 않았어요.": "This widget isn't linked to your Toonation account yet.",
 "투네이션에 로그인하면 계정 설정과 맞춰져요.": "Log in to Toonation to sync with your account settings.",
 "받는 중": "Loading",
 "투네이션 계정의 설정을 받고 있어요.": "Loading settings from your Toonation account.",
@@ -2162,5 +2160,13 @@
 "계정 설정을 받지 못했어요": "Couldn't load account settings",
 "계정에 저장하지 못했어요": "Couldn't save to account",
 "위젯 설정을 투네이션 계정에 저장하지 못했어요. 이 PC에는 저장돼 있어요.": "Couldn't save widget settings to your Toonation account. They're saved on this PC.",
-"분석 창 다시 보기": "Show analysis window again"
+"분석 창 다시 보기": "Show analysis window again",
+"이 PC에만 저장돼요 (계정 설정에 없는 값)": "Saved only on this PC (not part of your account settings)",
+"이 위젯은 계정 설정과 맞는 값이 없어 이 PC에만 저장돼요.": "This widget has no matching account settings, so it's saved only on this PC.",
+"계정 설정에 없는 값을 고른 칸은 이 PC에만 저장돼요.": "Options your account settings don't support are saved only on this PC.",
+"계정에서 받기만": "Read-only from account",
+"운영 서버에는 아직 저장하지 않아요. 바꾼 값은 이 PC에만 있어요.": "Changes aren't saved to the live server yet. They stay on this PC only.",
+"후원 규칙(금액·비율·시간)은 투네이션 계정에 저장되면 실제 후원에도 바로 적용돼요.": "Donation rules (amounts, rates, times) apply to real donations as soon as they're saved to your Toonation account.",
+"저장할 프리셋 그룹을 찾지 못했어요": "Couldn't find the preset group to save to",
+"서버가 저장을 받지 않았어요": "The server didn't accept the save"
 }

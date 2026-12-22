@@ -1,43 +1,67 @@
 // 위젯·통합 알림창 설정을 투네이션 계정과 주고받는 규칙 (순수 함수, 단위 시험 있음).
 // 투나 스튜디오의 가장 큰 장점: 투네이션 회원이 크리에이터 페이지에서 만든 위젯 설정을 그대로 가져와
 // 위젯 주소(URL) 등록 없이 쓰고, 설정도 스튜디오 안에서 바꾸면 계정에 저장된다.
-//
-// [서버 연결] 실서버: 위젯 종류별 '설정 받기'·'설정 저장' 주소와 값 이름 — 지금은 비어 있다(개발 서버 분석 전).
-//   비어 있는 위젯은 지금처럼 이 PC에만 저장한다. 채우는 방법: 설정 > 투네이션 연동 > [위젯 API 분석 창 열기]로 만든
-//   기록 파일에서 대시보드가 부르는 주소를 찾아 WIDGET_API에 넣는다 (docs/server/위젯설정-동기화.md).
+// 이 파일은 틀(규칙 모양·값 이름 표), 위젯별 주소와 짝은 widgetApis.ts에 있다 (docs/server/위젯설정-동기화.md).
 // 주소는 서버 주소(개발 dev.toon.at / 운영 toon.at)를 붙이지 않은 경로만 쓴다 → 실서버로 옮길 때 서버 주소만 바꾸면 된다.
-import type { WidgetKind, WidgetOptions } from '../studio/store';
-import type { ServerCall } from './toonaServer';
+import type { WidgetOptions } from '../studio/store';
+import { isProductionHost, type ServerCall } from './toonaServer';
+
+/** 서버 설정 원본 (크리에이터 페이지가 conf라고 부르는 것) */
+export type Conf = Record<string, unknown>;
+type Value = string | number | boolean;
 
 export interface WidgetApi {
   /** 설정 받기. 경로의 {hash}는 메인 프로세스가 로그인 세션의 해시로 채운다 */
-  load: Pick<ServerCall, 'method' | 'base' | 'path'> & { form?: Record<string, unknown> };
-  /** 설정 저장 */
-  save: Pick<ServerCall, 'method' | 'base' | 'path'> & { format: 'form' | 'json' };
-  /** 서버 응답 → 스튜디오 설정 (아는 값만. 응답 모양이 다르면 null) */
-  fromServer(res: unknown): Partial<WidgetOptions> | null;
-  /** 스튜디오 설정 → 서버로 보낼 본문. raw = 마지막으로 받은 서버 원본 (스튜디오가 모르는 값을 지우지 않게 그대로 실어 보낸다) */
-  toServer(opts: WidgetOptions, raw: unknown): Record<string, unknown>;
-  /** 저장 응답이 성공인지 (HTTP 2xx 말고도 본문에 결과 코드가 있는 경우) */
+  load: Pick<ServerCall, 'method' | 'base' | 'path'>;
+  /** 설정 저장. data = 폼의 data 칸에 JSON 하나, fields = 값마다 폼 칸 하나 (둘 다 multipart), json = JSON 본문 */
+  save: Pick<ServerCall, 'method' | 'base' | 'path'> & { format: 'data' | 'fields' | 'json' };
+  /** 저장 주소를 채우는 데 필요한 것을 저장 직전에 받는다 (통합 알림창의 프리셋 그룹) */
+  context?: Pick<ServerCall, 'method' | 'base' | 'path'>;
+  /** context 응답 → 저장 주소의 {이름} 값 (못 찾으면 null = 저장하지 않음) */
+  saveVars?(context: unknown): Record<string, string | number> | null;
+  /** 서버 응답 → 온전한 서버 설정 (빠진 값은 기본값으로). 모양이 다르면 null */
+  parse(res: unknown): Conf | null;
+  /** 계정과 짝이 있는 스튜디오 설정 이름 (나머지 칸은 이 PC에만 저장) */
+  keys: string[];
+  /** 서버 설정 → 스튜디오 설정 (아는 값만) */
+  fromServer(conf: Conf): Partial<WidgetOptions>;
+  /** 서버 설정 위에 스튜디오에서 바꾼 칸(changed)만 덮는다. skipped = 서버에 짝이 되는 값이 없어 못 보낸 칸 */
+  toServer(opts: WidgetOptions, conf: Conf, changed: string[]): { conf: Conf; skipped: string[] };
+  /** 보내기 직전 모양 다듬기 */
+  encode?(conf: Conf): Conf;
+  /** 저장 응답이 성공인지 (HTTP 200이어도 본문에 error가 올 수 있다) */
   saved?(res: unknown): boolean;
 }
 
-/** 위젯 종류별 서버 규칙. 분석이 끝난 위젯부터 채운다 */
-export const WIDGET_API: Partial<Record<WidgetKind, WidgetApi>> = {};
+/** 저장 요청 만들기 */
+export function saveCall(api: WidgetApi, conf: Conf, vars?: Record<string, string | number>): ServerCall {
+  const body = api.encode ? api.encode(conf) : conf;
+  const { format, ...to } = api.save;
+  if (format === 'json') return { ...to, vars, json: body };
+  const multipart = format === 'data' ? { data: JSON.stringify(body) } : Object.fromEntries(Object.entries(body).map(([k, v]) => [k, String(v ?? '')]));
+  return { ...to, vars, multipart };
+}
 
-export const hasServerApi = (kind: WidgetKind, apis: Partial<Record<WidgetKind, WidgetApi>> = WIDGET_API) => !!apis[kind];
+/**
+ * 이 서버에 위젯 설정을 저장해도 되는지. 저장 규칙은 개발 서버에서만 확인했으므로 운영 서버(toon.at)에서는 받기만 한다
+ * (잘못 저장하면 실제 방송 화면이 바뀐다). 개발 서버 확인이 끝나면 늘 true를 돌려주게 바꾼다.
+ */
+export const canSaveTo = (host: string): boolean => !isProductionHost(host);
 
 // ------------------------------------------------------------------ 값 이름 표로 fromServer·toServer 만들기
 
 export interface FieldRule {
   /** 스튜디오 설정 이름 (catalog.ts의 설정 칸 key) */
   local: string;
-  /** 서버 값 위치 (점으로 구분: 'data.alertbox.font_size') */
-  server: string;
-  /** 서버 값 → 스튜디오 값 (없으면 그대로) */
-  read?: (v: unknown) => string | number | boolean | undefined;
-  /** 스튜디오 값 → 서버 값 (없으면 그대로) */
-  write?: (v: string | number | boolean) => unknown;
+  /** 서버 값 위치 (점으로 구분: 'donation.tts.activated') */
+  server?: string;
+  /** 서버 값 → 스튜디오 값 (없으면 그대로). undefined = 스튜디오에 없는 값이라 받지 않음 */
+  read?: (v: unknown) => Value | undefined;
+  /** 스튜디오 값 → 서버 값 (없으면 그대로). undefined = 서버에 없는 값이라 보내지 않음 */
+  write?: (v: Value) => unknown;
+  /** 서버 값 하나와 짝이 안 되는 칸: 서버 설정 전체를 보고 읽고 쓴다 (server·read·write 대신) */
+  from?: (conf: Conf) => Value | undefined;
+  to?: (v: Value, conf: Conf) => Conf | undefined;
 }
 
 export function getPath(obj: unknown, path: string): unknown {
@@ -62,35 +86,45 @@ export function setPath(obj: Record<string, unknown>, path: string, value: unkno
 
 const asPrimitive = (v: unknown): string | number | boolean | undefined => (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean' ? v : undefined);
 
+const readRule = (r: FieldRule, conf: Conf): Value | undefined => {
+  if (r.from) return r.from(conf);
+  const raw = r.server ? getPath(conf, r.server) : undefined;
+  if (raw === undefined || raw === null) return undefined;
+  return r.read ? r.read(raw) : asPrimitive(raw);
+};
+const writeRule = (r: FieldRule, v: Value, conf: Conf): Conf | undefined => {
+  if (r.to) return r.to(v, conf);
+  const out = r.write ? r.write(v) : v;
+  return r.server && out !== undefined ? setPath(conf, r.server, out) : undefined;
+};
+
 /**
  * 값 이름 표로 받기·보내기 함수를 만든다.
- * - root: 응답에서 설정이 들어 있는 위치 ('data' 등). 보낼 때는 이 위치 안쪽 모양으로 보낸다
  * - 받을 때 서버에 없는 값은 스튜디오 값을 건드리지 않는다
+ * - 보낼 때 바꾼 칸만 덮는다 → 스튜디오가 모르는 값, 대강만 옮긴 값(속도·효과)이 엉뚱하게 바뀌지 않는다
  */
-export function byFields(rules: FieldRule[], root = ''): Pick<WidgetApi, 'fromServer' | 'toServer'> {
-  const inner = (res: unknown) => (root ? getPath(res, root) : res);
+export function byFields(rules: FieldRule[]): Pick<WidgetApi, 'keys' | 'fromServer' | 'toServer'> {
   return {
-    fromServer(res) {
-      const src = inner(res);
-      if (!src || typeof src !== 'object') return null;
+    keys: rules.map((r) => r.local),
+    fromServer(conf) {
       const out: Partial<WidgetOptions> = {};
       for (const r of rules) {
-        const raw = getPath(src, r.server);
-        if (raw === undefined || raw === null) continue;
-        const v = r.read ? r.read(raw) : asPrimitive(raw);
+        const v = readRule(r, conf);
         if (v !== undefined) out[r.local] = v;
       }
       return out;
     },
-    toServer(opts, raw) {
-      const base = inner(raw);
-      let body: Record<string, unknown> = base && typeof base === 'object' ? { ...(base as Record<string, unknown>) } : {};
+    toServer(opts, conf, changed) {
+      const skipped: string[] = [];
+      let body = conf;
       for (const r of rules) {
         const v = opts[r.local];
-        if (v === undefined) continue;
-        body = setPath(body, r.server, r.write ? r.write(v) : v);
+        if (v === undefined || !changed.includes(r.local)) continue;
+        const next = writeRule(r, v, body);
+        if (next) body = next;
+        else skipped.push(r.local);
       }
-      return body;
+      return { conf: body, skipped };
     },
   };
 }

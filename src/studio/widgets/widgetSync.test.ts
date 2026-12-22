@@ -1,28 +1,40 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createStore } from '../../state/store';
-import { byFields, getPath, setPath, webUrlFor, type WidgetApi } from '../../api/widgetSettings';
+import { byFields, canSaveTo, getPath, saveCall, setPath, webUrlFor, type Conf, type WidgetApi } from '../../api/widgetSettings';
 import type { HttpResult, ServerCall } from '../../api/toonaServer';
 import { WidgetSync, statusOf, type SyncSnapshot } from './widgetSync';
 import type { WidgetKind, WidgetOptions } from '../store';
 
 describe('widgetSettings 값 이름 표', () => {
-  const rules = byFields(
-    [
-      { local: 'fontSize', server: 'font.size' },
-      { local: 'showImage', server: 'show_image', read: (v) => v === 1 || v === '1', write: (v) => (v ? 1 : 0) },
-    ],
-    'data',
-  );
+  const rules = byFields([
+    { local: 'fontSize', server: 'font.size' },
+    { local: 'showImage', server: 'show_image', read: (v) => v === 1 || v === '1', write: (v) => (v ? 1 : 0) },
+    { local: 'layout', server: 'layout', write: (v) => (v === 'above' ? 1 : undefined) },
+  ]);
 
-  it('응답에서 아는 값만 꺼낸다', () => {
-    expect(rules.fromServer({ data: { font: { size: 40 }, show_image: '1', other: 'x' } })).toEqual({ fontSize: 40, showImage: true });
-    expect(rules.fromServer({ data: { font: {} } })).toEqual({});
-    expect(rules.fromServer({ nope: 1 })).toBeNull();
+  it('서버 설정에서 아는 값만 꺼낸다', () => {
+    expect(rules.fromServer({ font: { size: 40 }, show_image: '1', other: 'x' })).toEqual({ fontSize: 40, showImage: true });
+    expect(rules.fromServer({ font: {} })).toEqual({});
   });
 
-  it('보낼 때 서버가 준 모르는 값은 그대로 싣는다', () => {
-    const raw = { data: { font: { size: 40, family: 'Pretendard' }, show_image: 1, other: 'x' } };
-    expect(rules.toServer({ fontSize: 52, showImage: false }, raw)).toEqual({ font: { size: 52, family: 'Pretendard' }, show_image: 0, other: 'x' });
+  it('보낼 때 바꾼 칸만 덮고 나머지 서버 값은 그대로 싣는다', () => {
+    const conf = { font: { size: 40, family: 'Pretendard' }, show_image: 1, other: 'x' };
+    expect(rules.toServer({ fontSize: 52, showImage: false }, conf, ['fontSize'])).toEqual({ conf: { font: { size: 52, family: 'Pretendard' }, show_image: 1, other: 'x' }, skipped: [] });
+  });
+
+  it('서버에 없는 값은 보내지 않고 알려 준다', () => {
+    expect(rules.toServer({ layout: 'text' }, { layout: 3 }, ['layout'])).toEqual({ conf: { layout: 3 }, skipped: ['layout'] });
+  });
+
+  it('운영 서버에는 저장하지 않는다', () => {
+    expect(canSaveTo('https://dev.toon.at')).toBe(true);
+    expect(canSaveTo('https://toon.at')).toBe(false);
+  });
+
+  it('저장 요청은 크리에이터 페이지처럼 multipart다', () => {
+    const base = { load: { method: 'GET' as const, path: '/a' }, parse: () => null, ...rules };
+    expect(saveCall({ ...base, save: { method: 'POST', path: '/b', format: 'data' } }, { a: 1 }).multipart).toEqual({ data: '{"a":1}' });
+    expect(saveCall({ ...base, save: { method: 'POST', path: '/b', format: 'fields' } }, { a: 1, b: '' }).multipart).toEqual({ a: '1', b: '' });
   });
 
   it('getPath·setPath는 원본을 바꾸지 않는다', () => {
@@ -48,10 +60,19 @@ describe('WidgetSync', () => {
 
   const api: WidgetApi = {
     load: { method: 'GET', path: '/dapi/test/fetch/{hash}' },
-    save: { method: 'POST', path: '/dapi/test/save/{hash}', format: 'form' },
-    ...byFields([{ local: 'fontSize', server: 'font_size' }], 'data'),
+    save: { method: 'POST', path: '/dapi/test/save/{hash}', format: 'data' },
+    parse: (res) => (getPath(res, 'data') as Conf | undefined) ?? null,
+    ...byFields([
+      { local: 'fontSize', server: 'font_size' },
+      { local: 'layout', server: 'layout', read: (v) => (v === 1 ? 'above' : undefined), write: (v) => (v === 'above' ? 1 : undefined) },
+    ]),
+    saved: (res) => !!res && typeof res === 'object' && !('error' in res),
   };
 
+  const sent = (c: ServerCall) => JSON.parse(c.multipart!.data) as Conf;
+  const change = (p: Record<string, string | number>) => {
+    settings.toonAlert = { ...settings.toonAlert, ...p };
+  };
   const make = () =>
     new WidgetSync(
       {
@@ -104,8 +125,10 @@ describe('WidgetSync', () => {
     s.changed(KIND);
     expect(store.get().status[KIND]?.state).toBe('saving');
     await vi.advanceTimersByTimeAsync(800);
-    expect(calls).toHaveLength(1);
-    expect(calls[0]).toMatchObject({ method: 'POST', path: '/dapi/test/save/{hash}', form: { font_size: 60, extra: 'keep' } });
+    // 저장 직전에 다시 받고, 그 위에 바꾼 값만 덮어 보낸다
+    expect(calls.map((c) => c.method)).toEqual(['GET', 'POST']);
+    expect(calls[1].path).toBe('/dapi/test/save/{hash}');
+    expect(sent(calls[1])).toEqual({ font_size: 60, extra: 'keep' });
     expect(store.get().status[KIND]?.state).toBe('synced');
   });
 
@@ -156,5 +179,90 @@ describe('WidgetSync', () => {
     await entering;
     expect(settings.toonAlert.fontSize).toBe(36);
     expect(store.get().connected).toBe(false);
+  });
+
+  it('저장하기 전에 크리에이터 페이지에서 바꾼 값을 지우지 않고 받아온다', async () => {
+    const s = make();
+    await s.enter('https://dev.toon.at');
+    respond = async (c) => (c.method === 'GET' ? { status: 200, body: { data: { font_size: 48, layout: 1, extra: 'web' } } } : { status: 200, body: {} });
+    calls = [];
+    change({ fontSize: 60 });
+    s.changed(KIND);
+    await vi.advanceTimersByTimeAsync(800);
+    expect(sent(calls[1])).toEqual({ font_size: 60, layout: 1, extra: 'web' });
+    expect(settings.toonAlert).toMatchObject({ fontSize: 60, layout: 'above' });
+  });
+
+  it('계정과 짝이 없는 칸만 바꾸면 저장하지 않는다', async () => {
+    const s = make();
+    await s.enter('https://dev.toon.at');
+    calls = [];
+    change({ color: '#000' });
+    s.changed(KIND);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(calls).toHaveLength(0);
+    expect(store.get().status[KIND]?.state).toBe('synced');
+  });
+
+  it('스튜디오에만 있는 값은 이 PC에 남기고, 다른 칸 저장·다시 받기에도 지킨다', async () => {
+    const s = make();
+    await s.enter('https://dev.toon.at');
+    respond = async (c) => (c.method === 'GET' ? { status: 200, body: { data: { font_size: 48, layout: 1 } } } : { status: 200, body: {} });
+    calls = [];
+    change({ layout: 'text' });
+    s.changed(KIND);
+    await vi.advanceTimersByTimeAsync(800);
+    expect(calls.some((c) => c.method === 'POST')).toBe(false);
+    expect(store.get().status[KIND]).toMatchObject({ state: 'synced', partial: true });
+    s.reload(KIND);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(settings.toonAlert.layout).toBe('text');
+  });
+
+  it('저장하는 동안 또 바꾸면 끝난 뒤 이어서 저장한다 (한 번에 하나씩)', async () => {
+    const s = make();
+    await s.enter('https://dev.toon.at');
+    let release!: () => void;
+    respond = (c) => (c.method === 'GET' ? Promise.resolve({ status: 200, body: { data: { font_size: 48 } } }) : new Promise((r) => (release = () => r({ status: 200, body: {} }))));
+    calls = [];
+    change({ fontSize: 60 });
+    s.changed(KIND);
+    await vi.advanceTimersByTimeAsync(800);
+    change({ fontSize: 70 });
+    s.changed(KIND);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(calls.filter((c) => c.method === 'POST')).toHaveLength(1);
+    release();
+    await vi.advanceTimersByTimeAsync(800);
+    const posts = calls.filter((c) => c.method === 'POST');
+    expect(posts).toHaveLength(2);
+    expect(sent(posts[1])).toEqual({ font_size: 70 });
+    expect(settings.toonAlert.fontSize).toBe(70);
+  });
+
+  it('200이어도 본문에 error가 있거나 로그인 페이지(HTML)면 저장 실패다', async () => {
+    for (const body of [{ error: 'x' }, '<html></html>']) {
+      settings.toonAlert = { fontSize: 1 };
+      const s = make();
+      await s.enter('https://dev.toon.at');
+      respond = async (c) => (c.method === 'GET' ? { status: 200, body: { data: { font_size: 48 } } } : { status: 200, body });
+      change({ fontSize: 60 });
+      s.changed(KIND);
+      await vi.advanceTimersByTimeAsync(800);
+      expect(store.get().status[KIND]).toMatchObject({ state: 'error', failed: 'save' });
+    }
+  });
+
+  it('운영 서버에서는 받기만 하고, 이 PC에서 바꾼 값은 다시 받아도 남는다', async () => {
+    const s = make();
+    await s.enter('https://toon.at');
+    expect(store.get().status[KIND]?.state).toBe('readonly');
+    calls = [];
+    change({ fontSize: 60 });
+    s.changed(KIND);
+    s.reload(KIND);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(calls.every((c) => c.method === 'GET')).toBe(true);
+    expect(settings.toonAlert.fontSize).toBe(60);
   });
 });

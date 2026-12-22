@@ -1,7 +1,7 @@
 // 투네이션 위젯 목록과 설정 항목 (스트림랩스 위젯 관리 방식).
 // - 위젯 메뉴 / 소스 추가 [위젯] 탭: 묶음별 카드 → 고르면 오른쪽에 설명·미리보기·[장면에 추가]
 // - 위젯 설정 창: 위쪽 미리보기, 왼쪽 메뉴(탭), 오른쪽 설정 항목, 아래 [웹에서 관리] [변경 되돌리기] [닫기]
-// 위젯 설정은 계정 단위다 (같은 위젯을 여러 장면에 넣어도 설정은 하나). 지금은 이 PC에 저장하고, 서버 API가 열리면 계정에 저장한다.
+// 위젯 설정은 계정 단위다 (같은 위젯을 여러 장면에 넣어도 설정은 하나). 로그인하면 투네이션 계정과 동기화한다 (widgetSync.ts, 짝이 없는 칸은 이 PC에만).
 import type { MediaKind, WidgetKind } from '../store';
 
 export interface WidgetInfo {
@@ -21,27 +21,27 @@ export const WIDGET_GROUPS: { id: string; title: string; kinds: WidgetKind[] }[]
   { id: 'extra', title: '꾸미기·크루', kinds: ['toonWallpaper', 'toonCrew'] },
 ];
 
-const DASH = 'https://toon.at/dashboard';
+const DASH = 'https://toon.at/streamer';
 
 export const WIDGET_INFO: Record<WidgetKind, WidgetInfo> = {
-  toonAlert: { kind: 'toonAlert', short: '후원·플랫폼 알림', description: '모든 후원 알림을 한 위젯에서 띄워요: 텍스트·게임·시그니처·음성·영상·룰렛·위시리스트·투표·퀘스트·그림·기프트·럭키박스·플레이 후원과 유튜브(슈퍼챗·스폰서)·치지직(구독·치즈)·트위치(구독·팔로우·비트·구독선물·레이드) 알림.', web: `${DASH}/alertbox` },
-  toonChat: { kind: 'toonChat', short: '방송 채팅 표시', description: '방송 화면에 채팅창을 맞춤 설정해서 넣어요. 통합·트위치·유튜브 채팅 중에 고르고, 한 줄·두 줄 스타일과 숨길 닉네임(봇)을 정해요.', web: `${DASH}/chatbox` },
-  toonQr: { kind: 'toonQr', short: '후원 페이지 QR', description: '시청자가 휴대폰으로 찍으면 내 후원 페이지로 가는 QR코드를 방송 화면에 띄워요.', web: `${DASH}/qrcode` },
-  toonGoal: { kind: 'toonGoal', short: '후원 목표 막대', description: '후원 금액 목표를 정하고 지금까지 모인 금액을 막대로 보여 줘요. 목표를 세워 시청자와 소통해 보세요.', web: `${DASH}/goal` },
-  toonTotal: { kind: 'toonTotal', short: '기간 누적 금액', description: '정한 기간 동안 모인 후원 금액을 방송 화면에 보여 줘요.', web: `${DASH}/accumulate` },
-  toonRecent: { kind: 'toonRecent', short: '흐르는 최근 후원', description: '최근 후원·구독·팔로우를 화면 아래에 흐르는 글자로 보여 줘요.', web: `${DASH}/recent` },
-  toonEvent: { kind: 'toonEvent', short: '후원·알림 목록', description: '후원과 각종 알림(구독·팔로우·비트·슈퍼챗 등)을 채팅처럼 쌓아서 보여 줘요.', web: `${DASH}/event` },
-  toonMini: { kind: 'toonMini', short: '소액 후원 흘러가기', description: '1,000캐시 미만의 소액 후원을 받을 수 있게 하고, 받은 메시지를 화면에 흘려 보내거나 말풍선으로 띄워요.', web: `${DASH}/mini` },
-  toonRank: { kind: 'toonRank', short: '후원 금액 순위', description: '정한 기간(일간·주간·월간·분기·연간) 후원 금액을 기준으로 순위를 화면에 보여 줘요.', web: `${DASH}/ranking` },
-  toonWishlist: { kind: 'toonWishlist', short: '원하는 선물 목록', description: '원하는 것들을 방송을 통해 도네이터들에게 알려 주세요. 상품별로 후원한 사람이 함께 보여요.', web: `${DASH}/wishlist` },
-  toonVote: { kind: 'toonVote', short: '시청자 투표', description: '도네이터들의 의견을 투표로 들어요. 투표는 프리셋으로 미리 만들어 두고 리모컨에서 시작해요.', web: `${DASH}/vote` },
-  toonQuest: { kind: 'toonQuest', short: '도네이터 요청 수행', description: '도네이터들의 요청을 퀘스트로 받고 수행해요. 성공 상금·남은 시간이 화면에 보이고, 성공·실패는 리모컨에서 정해요.', web: `${DASH}/quest` },
-  toonDrawing: { kind: 'toonDrawing', short: '도네이터 그림', description: '도네이터가 직접 그린 그림을 그리는 과정과 함께 방송 화면에 보여 줘요.', web: `${DASH}/drawing` },
-  toonLuckybox: { kind: 'toonLuckybox', short: '럭키박스 후원', description: '도네이터가 보낸 럭키박스를 열어 당첨·꽝을 함께 확인하며 즐겨요.', web: `${DASH}/luckybox` },
-  toonPlay: { kind: 'toonPlay', short: '퀴즈 후원', description: '객관식·초성·그림 퀴즈 같은 재미있는 방법으로 도네이터와 소통해요.', web: `${DASH}/play` },
-  toonGacha: { kind: 'toonGacha', short: '뽑기 당첨', description: '시청자가 후원으로 뽑기를 하면 당첨 상품을 화면에 보여 줘요. 상품 소진형 뽑기는 남은 수량도 보여요.', web: `${DASH}/gacha` },
-  toonWallpaper: { kind: 'toonWallpaper', short: '고른 후원 모아 붙이기', description: '리모컨에서 [벽지 등록]한 후원 메시지를 방송 화면에 메모처럼 모아 붙여요.', web: `${DASH}/wallpaper` },
-  toonCrew: { kind: 'toonCrew', short: '크루 멤버 순위', description: '크루 후원 중 멤버별 점수와 순위를 방송 화면에 보여 줘요.', web: `${DASH}/crew` },
+  toonAlert: { kind: 'toonAlert', short: '후원·플랫폼 알림', description: '모든 후원 알림을 한 위젯에서 띄워요: 텍스트·게임·시그니처·음성·영상·룰렛·위시리스트·투표·퀘스트·그림·기프트·럭키박스·플레이 후원과 유튜브(슈퍼챗·스폰서)·치지직(구독·치즈)·트위치(구독·팔로우·비트·구독선물·레이드) 알림.', web: `${DASH}/widget_alertbox` },
+  toonChat: { kind: 'toonChat', short: '방송 채팅 표시', description: '방송 화면에 채팅창을 맞춤 설정해서 넣어요. 통합·트위치·유튜브 채팅 중에 고르고, 한 줄·두 줄 스타일과 숨길 닉네임(봇)을 정해요.', web: `${DASH}/widget_chatbox` },
+  toonQr: { kind: 'toonQr', short: '후원 페이지 QR', description: '시청자가 휴대폰으로 찍으면 내 후원 페이지로 가는 QR코드를 방송 화면에 띄워요.', web: `${DASH}/widget_qrcode` },
+  toonGoal: { kind: 'toonGoal', short: '후원 목표 막대', description: '후원 금액 목표를 정하고 지금까지 모인 금액을 막대로 보여 줘요. 목표를 세워 시청자와 소통해 보세요.', web: `${DASH}/widget_donation_goal` },
+  toonTotal: { kind: 'toonTotal', short: '기간 누적 금액', description: '정한 기간 동안 모인 후원 금액을 방송 화면에 보여 줘요.', web: `${DASH}/widget_donation_accum` },
+  toonRecent: { kind: 'toonRecent', short: '흐르는 최근 후원', description: '최근 후원·구독·팔로우를 화면 아래에 흐르는 글자로 보여 줘요.', web: `${DASH}/widget_donation_ticker` },
+  toonEvent: { kind: 'toonEvent', short: '후원·알림 목록', description: '후원과 각종 알림(구독·팔로우·비트·슈퍼챗 등)을 채팅처럼 쌓아서 보여 줘요.', web: `${DASH}/widget_eventbox` },
+  toonMini: { kind: 'toonMini', short: '소액 후원 흘러가기', description: '1,000캐시 미만의 소액 후원을 받을 수 있게 하고, 받은 메시지를 화면에 흘려 보내거나 말풍선으로 띄워요.', web: `${DASH}/widget_mini_donation` },
+  toonRank: { kind: 'toonRank', short: '후원 금액 순위', description: '정한 기간(일간·주간·월간·분기·연간) 후원 금액을 기준으로 순위를 화면에 보여 줘요.', web: `${DASH}/widget_ranking` },
+  toonWishlist: { kind: 'toonWishlist', short: '원하는 선물 목록', description: '원하는 것들을 방송을 통해 도네이터들에게 알려 주세요. 상품별로 후원한 사람이 함께 보여요.', web: `${DASH}/widget_wishlist` },
+  toonVote: { kind: 'toonVote', short: '시청자 투표', description: '도네이터들의 의견을 투표로 들어요. 투표는 프리셋으로 미리 만들어 두고 리모컨에서 시작해요.', web: `${DASH}/widget_voting` },
+  toonQuest: { kind: 'toonQuest', short: '도네이터 요청 수행', description: '도네이터들의 요청을 퀘스트로 받고 수행해요. 성공 상금·남은 시간이 화면에 보이고, 성공·실패는 리모컨에서 정해요.', web: `${DASH}/widget_quest` },
+  toonDrawing: { kind: 'toonDrawing', short: '도네이터 그림', description: '도네이터가 직접 그린 그림을 그리는 과정과 함께 방송 화면에 보여 줘요.', web: `${DASH}/widget_painting` },
+  toonLuckybox: { kind: 'toonLuckybox', short: '럭키박스 후원', description: '도네이터가 보낸 럭키박스를 열어 당첨·꽝을 함께 확인하며 즐겨요.', web: `${DASH}/widget_luckybox` },
+  toonPlay: { kind: 'toonPlay', short: '퀴즈 후원', description: '객관식·초성·그림 퀴즈 같은 재미있는 방법으로 도네이터와 소통해요.', web: `${DASH}/widget_playbox` },
+  toonGacha: { kind: 'toonGacha', short: '뽑기 당첨', description: '시청자가 후원으로 뽑기를 하면 당첨 상품을 화면에 보여 줘요. 상품 소진형 뽑기는 남은 수량도 보여요.', web: `${DASH}/widget_randompicker` },
+  toonWallpaper: { kind: 'toonWallpaper', short: '고른 후원 모아 붙이기', description: '리모컨에서 [벽지 등록]한 후원 메시지를 방송 화면에 메모처럼 모아 붙여요.', web: `${DASH}/widget_wallpaper` },
+  toonCrew: { kind: 'toonCrew', short: '크루 멤버 순위', description: '크루 후원 중 멤버별 점수와 순위를 방송 화면에 보여 줘요.', web: `${DASH}/widget_crew` },
 };
 
 export const MEDIA_GROUPS: { id: string; title: string; kinds: MediaKind[] }[] = [
@@ -104,7 +104,7 @@ const CHAT_STYLES: [string, string][] = [
   ['two-box', '두 줄 상자 테두리'],
   ['two-messenger', '두 줄 메신저'],
 ];
-const SERVER_NOTE: Field = { type: 'note', key: 'serverNote', text: '후원 규칙(금액·비율·시간)은 투네이션 서버에 저장되는 값이에요. 서버 API가 열리기 전까지는 이 PC에만 저장되고 실제 후원에는 반영되지 않아요.' };
+const SERVER_NOTE: Field = { type: 'note', key: 'serverNote', text: '후원 규칙(금액·비율·시간)은 투네이션 계정에 저장되면 실제 후원에도 바로 적용돼요.' };
 
 /** 위젯별 설정 항목 (투네이션 크리에이터 페이지 위젯 설정 화면을 따름) */
 export const WIDGET_TABS: Record<WidgetKind, WidgetTab[]> = {
@@ -374,7 +374,7 @@ export const WIDGET_TABS: Record<WidgetKind, WidgetTab[]> = {
         { type: 'seg', key: 'nameType', label: '표시할 이름 유형', options: [['account', '계정'], ['nickname', '후원 닉네임']] },
         { type: 'select', key: 'period', label: '산정 기간', options: [['today', '일간'], ['week', '주간'], ['month', '월간'], ['quarter', '분기'], ['year', '연간']] },
         { type: 'toggle', key: 'showAmount', label: '금액 표시하기' },
-        { type: 'range', key: 'rows', label: '표시 등수', min: 1, max: 10, unit: '등까지' },
+        { type: 'range', key: 'rows', label: '표시 등수', min: 1, max: 50, unit: '등까지' },
       ],
     },
     {

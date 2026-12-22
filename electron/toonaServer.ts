@@ -7,6 +7,7 @@
 //  - 연동 기록: 요청·응답·웹소켓 메시지를 최근 400개까지 보관하고, 비밀값을 가려 파일로 내보낸다
 // 응답을 리모컨 화면 상태로 바꾸는 일은 렌더러(src/api/serverBackend.ts)가 한다.
 import { BrowserWindow, app, dialog, net, safeStorage, session, type Session } from 'electron';
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import WebSocket from 'ws';
@@ -16,6 +17,7 @@ import {
   isProductionHost,
   DEFAULT_SERVER_HOST,
   PATHS,
+  encodeMultipart,
   fillPath,
   findSocketBase,
   maskSecrets,
@@ -213,15 +215,18 @@ export class ToonaServer {
 
   request(
     url: string,
-    o: { method?: 'GET' | 'POST' | 'PUT' | 'DELETE'; form?: Record<string, unknown>; json?: unknown; headers?: Record<string, string>; binary?: boolean; noAuth?: boolean } = {},
+    o: { method?: 'GET' | 'POST' | 'PUT' | 'DELETE'; form?: Record<string, unknown>; json?: unknown; multipart?: Record<string, string>; headers?: Record<string, string>; binary?: boolean; noAuth?: boolean } = {},
   ): Promise<HttpResult & { buffer?: Buffer; fileName?: string }> {
     // 설정한 서버·통합 API 주소로만 보낸다
     if (!url.startsWith(`${this.saved.host}/`) && !url.startsWith(`${this.apiBase()}/`)) return Promise.reject(new Error(`허용되지 않은 주소: ${url}`));
-    const method = o.method ?? (o.form || o.json !== undefined ? 'POST' : 'GET');
-    const body = o.json !== undefined ? JSON.stringify(o.json) : o.form ? encodeForm(o.form) : undefined;
+    const method = o.method ?? (o.form || o.multipart || o.json !== undefined ? 'POST' : 'GET');
+    const boundary = `----ToonaStudio${randomBytes(12).toString('hex')}`;
+    const body = o.json !== undefined ? JSON.stringify(o.json) : o.multipart ? encodeMultipart(o.multipart, boundary) : o.form ? encodeForm(o.form) : undefined;
+    // 위젯 설정은 길고 개인 문구가 들어 있어 기록에는 칸 이름만 남긴다
+    const sent = o.multipart ? `폼 칸: ${Object.keys(o.multipart).join(', ')} · ${body?.length}자` : body?.slice(0, 2000);
     return new Promise((resolve, reject) => {
       const req = net.request({ url, method, session: this.ses, useSessionCookies: true });
-      req.setHeader('Content-Type', o.json !== undefined ? 'application/json; charset=UTF-8' : 'application/x-www-form-urlencoded; charset=UTF-8');
+      req.setHeader('Content-Type', o.json !== undefined ? 'application/json; charset=UTF-8' : o.multipart ? `multipart/form-data; boundary=${boundary}` : 'application/x-www-form-urlencoded; charset=UTF-8');
       req.setHeader('Accept', o.binary ? '*/*' : 'application/json, text/plain, */*');
       if (this.sess?.jwt && !o.noAuth) req.setHeader('Authorization', `Bearer ${this.sess.jwt}`);
       for (const [k, v] of Object.entries(o.headers ?? {})) req.setHeader(k, v);
@@ -245,7 +250,7 @@ export class ToonaServer {
           } catch {
             /* HTML 등은 문자열 그대로 */
           }
-          this.record('http', `${method} ${url} → ${res.statusCode}${body ? ` (보냄: ${body.slice(0, 2000)})` : ''}`, parsed);
+          this.record('http', `${method} ${url} → ${res.statusCode}${sent ? ` (보냄: ${sent})` : ''}`, parsed);
           resolve({ status: res.statusCode, body: parsed });
         });
       });
@@ -302,7 +307,7 @@ export class ToonaServer {
     const url = base + fillPath(c.path, { hash: this.sess.hash, ...(c.vars ?? {}) });
     // 폼 값 '{hash}'는 세션 해시로 채운다 (렌더러는 해시를 모른다)
     const form = c.form ? Object.fromEntries(Object.entries(c.form).map(([k, v]) => [k, v === '{hash}' ? this.sess!.hash : v])) : undefined;
-    const r = await this.request(url, { method: c.method, form, json: c.json, binary: !!c.download });
+    const r = await this.request(url, { method: c.method, form, json: c.json, multipart: c.multipart, binary: !!c.download });
     if (!c.download || !r.buffer) return { status: r.status, body: r.body };
     const opts = { defaultPath: path.join(app.getPath('downloads'), r.fileName ?? c.download), filters: [{ name: '파일', extensions: [path.extname(r.fileName ?? c.download).slice(1) || '*'] }] };
     const d = parent ? await dialog.showSaveDialog(parent, opts) : await dialog.showSaveDialog(opts);

@@ -2,15 +2,20 @@
 // 규칙 (리모컨 서버 연동과 같은 원칙):
 //  - 로그인하면 계정 설정을 받아 스튜디오에 넣는다 (계정이 기준. 크리에이터 페이지에서 바꾼 값이 그대로 보인다)
 //  - 스튜디오에서 바꾸면 0.8초 뒤 한 번에 계정에 저장한다 (슬라이더를 끌 때마다 보내지 않게)
+//  - 저장 직전에 계정 설정을 다시 받아 그 위에 '바꾼 칸만' 덮는다 (그 사이 크리에이터 페이지에서 바꾼 값과 스튜디오가 모르는 값을 지키려고)
+//  - 계정과 짝이 없는 칸(WidgetApi.keys에 없는 것)은 이 PC에만 저장한다
+//  - 운영 서버에는 아직 저장하지 않고 받기만 한다 (canSaveTo)
 //  - 저장에 실패하면 이 PC 값은 그대로 두고 '저장 못 함'으로 표시한다 (설정 창에서 다시 시도)
 //  - 로그아웃·계정이 바뀌면 세대 번호를 올려, 늦게 끝난 이전 계정의 응답은 버린다
 //  - 서버 규칙(WIDGET_API)이 없는 위젯은 지금처럼 이 PC에만 저장한다
 import { createStore } from '../../state/store';
 import type { HttpResult, ServerCall } from '../../api/toonaServer';
-import { WIDGET_API, webUrlFor, type WidgetApi } from '../../api/widgetSettings';
+import { WIDGET_API } from '../../api/widgetApis';
+import { canSaveTo, saveCall, webUrlFor, type Conf, type WidgetApi } from '../../api/widgetSettings';
 import type { WidgetKind, WidgetOptions } from '../store';
 
-export type SyncState = 'local' | 'loading' | 'synced' | 'saving' | 'error';
+/** readonly = 받기만 하는 서버(운영). 바꾼 값은 이 PC에만 있다 */
+export type SyncState = 'local' | 'loading' | 'synced' | 'saving' | 'readonly' | 'error';
 export interface KindStatus {
   state: SyncState;
   /** 마지막으로 계정과 맞춘 시각 */
@@ -18,6 +23,8 @@ export interface KindStatus {
   error?: string;
   /** 실패한 일: 받기(load)·저장(save) — [다시 시도]가 무엇을 다시 할지 */
   failed?: 'load' | 'save';
+  /** 서버에 짝이 되는 값이 없어 계정에 못 보낸 칸이 있다 (이 PC에는 저장됨) */
+  partial?: boolean;
 }
 
 export interface SyncSnapshot {
@@ -47,18 +54,20 @@ export interface SyncDeps {
 }
 
 const ok = (r: HttpResult) => r.status >= 200 && r.status < 300;
+type Apis = Partial<Record<WidgetKind, WidgetApi>>;
 
 export class WidgetSync {
   private gen = 0;
-  private raw = new Map<WidgetKind, unknown>();
-  /** 계정과 마지막으로 맞춘 값 (이 값과 같으면 저장하지 않는다) */
-  private synced = new Map<WidgetKind, string>();
+  /** 계정과 마지막으로 맞춘 스튜디오 값 (이 값과 다른 칸만 저장한다) */
+  private base = new Map<WidgetKind, WidgetOptions>();
   private timers = new Map<WidgetKind, ReturnType<typeof setTimeout>>();
+  /** 저장 중인 위젯. 저장은 위젯마다 한 번에 하나씩 (먼저 보낸 저장이 나중 저장을 덮지 않게) */
+  private saving = new Set<WidgetKind>();
   private applying = false;
 
   constructor(
     private deps: SyncDeps,
-    private apis: Partial<Record<WidgetKind, WidgetApi>> = WIDGET_API,
+    private apis: Apis = WIDGET_API,
     private store = syncStore,
     private debounceMs = 800,
   ) {}
@@ -67,8 +76,33 @@ export class WidgetSync {
     this.store.set((s) => ({ status: { ...s.status, [kind]: st } }));
   }
 
+  private setSynced(kind: WidgetKind, partial = false) {
+    this.setStatus(kind, { state: canSaveTo(this.store.get().host) ? 'synced' : 'readonly', at: Date.now(), ...(partial ? { partial } : {}) });
+  }
+
   private kinds(): WidgetKind[] {
     return Object.keys(this.apis) as WidgetKind[];
+  }
+
+  /** 계정과 짝이 있는 칸 중 마지막으로 맞춘 뒤 바뀐 것 */
+  private changedKeys(kind: WidgetKind, opts = this.deps.read(kind)): string[] {
+    const base = this.base.get(kind);
+    return base ? this.apis[kind]!.keys.filter((k) => opts[k] !== base[k]) : [];
+  }
+
+  /** 계정에서 받은 값을 스튜디오에 넣는다 (이때의 변경은 저장하지 않는다) */
+  private apply(kind: WidgetKind, patch: Partial<WidgetOptions>) {
+    this.applying = true;
+    try {
+      this.deps.write(kind, patch);
+    } finally {
+      this.applying = false;
+    }
+  }
+
+  /** 스튜디오에만 있는 값을 고른 칸 (알림 레이아웃 '글자만' 등). 계정에 못 보내므로 계정 값으로 덮지도 않는다 */
+  private pcOnly(api: WidgetApi, opts: WidgetOptions, conf: Conf): string[] {
+    return api.toServer(opts, conf, api.keys).skipped;
   }
 
   /** 로그인한 뒤: 서버 규칙이 있는 위젯의 설정을 모두 받는다 */
@@ -84,14 +118,25 @@ export class WidgetSync {
     this.gen += 1;
     this.timers.forEach((t) => clearTimeout(t));
     this.timers.clear();
-    this.raw.clear();
-    this.synced.clear();
+    this.saving.clear();
+    this.base.clear();
     this.store.set({ host: '', connected: false, status: {} });
   }
 
-  /** 설정 창의 [다시 받기] */
+  /** 계정 설정 다시 받기 ([다시 시도], 위젯 설정 창을 열 때). 아직 계정에 못 보낸 칸은 덮지 않는다 */
   reload(kind: WidgetKind) {
-    if (this.store.get().connected) void this.load(kind, this.gen);
+    const st = this.store.get().status[kind];
+    if (!this.store.get().connected || !this.apis[kind] || st?.state === 'loading' || st?.state === 'saving' || st?.failed === 'save') return;
+    void this.load(kind, this.gen);
+  }
+
+  /** 서버에서 지금 설정을 받는다 */
+  private async fetchConf(api: WidgetApi) {
+    const res = await this.deps.call({ ...api.load });
+    if (!ok(res)) throw new Error(`서버 응답 ${res.status}`);
+    const conf = api.parse(res.body);
+    if (!conf) throw new Error('설정 모양이 예상과 달라요');
+    return conf;
   }
 
   private async load(kind: WidgetKind, gen: number) {
@@ -99,19 +144,17 @@ export class WidgetSync {
     if (!api) return;
     this.setStatus(kind, { state: 'loading' });
     try {
-      const res = await this.deps.call({ method: api.load.method, base: api.load.base, path: api.load.path, form: api.load.form });
+      const conf = await this.fetchConf(api);
       if (gen !== this.gen) return;
-      const patch = ok(res) ? api.fromServer(res.body) : null;
-      if (!patch) throw new Error(ok(res) ? '설정 모양이 예상과 달라요' : `서버 응답 ${res.status}`);
-      this.raw.set(kind, res.body);
-      this.applying = true;
-      try {
-        this.deps.write(kind, patch);
-      } finally {
-        this.applying = false;
-      }
-      this.synced.set(kind, JSON.stringify(this.deps.read(kind)));
-      this.setStatus(kind, { state: 'synced', at: Date.now() });
+      const patch = api.fromServer(conf);
+      const now = this.deps.read(kind);
+      // 다시 받을 때: 아직 계정에 못 보낸 칸은 덮지 않는다 (로그인하고 처음 받을 때는 계정이 기준이라 모두 덮는다)
+      const mine = this.changedKeys(kind, now);
+      const pcOnly = this.pcOnly(api, now, conf);
+      this.base.set(kind, { ...now, ...omit(patch, pcOnly) } as WidgetOptions);
+      this.apply(kind, omit(patch, [...mine, ...pcOnly]));
+      this.setSynced(kind, pcOnly.length > 0);
+      if (mine.length) this.changed(kind);
     } catch (e) {
       if (gen !== this.gen) return;
       this.setStatus(kind, { state: 'error', failed: 'load', error: `계정 설정을 받지 못했어요: ${(e as Error).message}` });
@@ -120,19 +163,19 @@ export class WidgetSync {
 
   /** 스튜디오에서 설정이 바뀌었을 때 (studioStore 구독에서 부른다) */
   changed(kind: WidgetKind) {
-    if (this.applying || !this.store.get().connected || !this.apis[kind]) return;
     // 계정 설정을 아직 못 받았으면 저장하지 않는다 (받기 전 값으로 계정 설정을 덮지 않게)
-    if (!this.synced.has(kind)) return;
-    if (JSON.stringify(this.deps.read(kind)) === this.synced.get(kind)) {
-      // 바꿨다가 되돌린 경우: 예약한 저장을 취소한다
-      if (this.timers.has(kind)) {
-        clearTimeout(this.timers.get(kind));
-        this.timers.delete(kind);
-        this.setStatus(kind, { state: 'synced', at: Date.now() });
-      }
+    if (this.applying || !this.store.get().connected || !this.apis[kind] || !this.base.has(kind)) return;
+    if (!canSaveTo(this.store.get().host)) return;
+    const waiting = this.timers.has(kind);
+    clearTimeout(this.timers.get(kind));
+    this.timers.delete(kind);
+    if (!this.changedKeys(kind).length) {
+      // 바꿨다가 되돌린 경우: 예약한 저장을 취소한다. 저장이 이미 나갔으면 끝난 뒤에 다시 비교한다
+      if (!this.saving.has(kind) && (waiting || this.store.get().status[kind]?.failed === 'save')) this.setSynced(kind);
       return;
     }
-    clearTimeout(this.timers.get(kind));
+    // 받는 중이면 받기가 끝난 뒤(load) 바뀐 칸을 저장한다
+    if (this.store.get().status[kind]?.state === 'loading') return;
     this.setStatus(kind, { state: 'saving' });
     this.timers.set(
       kind,
@@ -142,34 +185,51 @@ export class WidgetSync {
 
   /** 설정 창의 [다시 시도] */
   retry(kind: WidgetKind) {
-    if (this.store.get().connected && this.synced.has(kind)) void this.save(kind, this.gen);
+    if (this.store.get().connected && this.base.has(kind)) void this.save(kind, this.gen);
   }
 
   private async save(kind: WidgetKind, gen: number) {
     this.timers.delete(kind);
     const api = this.apis[kind];
-    if (!api) return;
+    if (!api || this.saving.has(kind)) return; // 저장 중이면 끝난 뒤 이어서 보낸다
     const opts = this.deps.read(kind);
-    const snapshot = JSON.stringify(opts);
-    const body = api.toServer(opts, this.raw.get(kind));
+    const keys = this.changedKeys(kind, opts);
+    this.saving.add(kind);
+    this.setStatus(kind, { state: 'saving' });
+    let done = false;
     try {
-      const res = await this.deps.call({
-        method: api.save.method,
-        base: api.save.base,
-        path: api.save.path,
-        ...(api.save.format === 'json' ? { json: body } : { form: body }),
-      });
+      const latest = await this.fetchConf(api);
       if (gen !== this.gen) return;
-      if (!ok(res) || (api.saved && !api.saved(res.body))) throw new Error(`서버 응답 ${res.status}`);
-      this.synced.set(kind, snapshot);
-      // 다음 저장 때 쓸 원본도 방금 보낸 값으로 (서버가 모르는 값 보존)
-      this.raw.set(kind, body);
-      // 저장하는 동안 또 바뀌었으면 '저장 중'을 유지한다 (예약된 저장이 이어서 보낸다)
-      if (!this.timers.has(kind)) this.setStatus(kind, { state: 'synced', at: Date.now() });
+      const { conf, skipped } = api.toServer(opts, latest, keys);
+      if (keys.length > skipped.length) {
+        const ctx = api.context ? await this.deps.call({ ...api.context }) : null;
+        if (gen !== this.gen) return;
+        const vars = ctx && api.saveVars ? api.saveVars(ctx.body) : undefined;
+        if (vars === null) throw new Error('저장할 프리셋 그룹을 찾지 못했어요');
+        const res = await this.deps.call(saveCall(api, conf, vars));
+        if (gen !== this.gen) return;
+        if (!ok(res)) throw new Error(`서버 응답 ${res.status}`);
+        if (api.saved && !api.saved(res.body)) throw new Error('서버가 저장을 받지 않았어요');
+      }
+      // 이번에 보내지 않은 칸은 방금 받은 계정 값으로 맞춘다 (크리에이터 페이지에서 바꾼 값). 보낸 칸은 쓰는 중일 수 있어 건드리지 않는다
+      const now = this.deps.read(kind);
+      const fresh = api.fromServer(conf);
+      const pcOnly = this.pcOnly(api, opts, conf);
+      const others = omit(fresh, [...keys, ...pcOnly, ...Object.keys(fresh).filter((k) => now[k] !== opts[k])]);
+      this.base.set(kind, { ...opts, ...others } as WidgetOptions);
+      this.apply(kind, others);
+      this.setSynced(kind, pcOnly.length > 0);
+      done = true;
     } catch (e) {
       if (gen !== this.gen) return;
       this.setStatus(kind, { state: 'error', failed: 'save', error: `계정에 저장하지 못했어요: ${(e as Error).message}` });
       this.deps.notify('위젯 설정을 투네이션 계정에 저장하지 못했어요. 이 PC에는 저장돼 있어요.');
+    } finally {
+      if (gen === this.gen) this.saving.delete(kind);
     }
+    // 저장하는 동안 또 바뀌었으면 이어서 저장한다
+    if (done && this.changedKeys(kind).length) this.changed(kind);
   }
 }
+
+const omit = (o: Partial<WidgetOptions>, keys: string[]) => Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k))) as Partial<WidgetOptions>;

@@ -29,6 +29,12 @@ export function fillPath(path: string, vars: Record<string, string | number>): s
   return path.replace(/\{(\w+)\}/g, (_, k: string) => encodeURIComponent(String(vars[k] ?? '')));
 }
 
+/** multipart/form-data 본문 (글자 칸만) */
+export function encodeMultipart(fields: Record<string, string>, boundary: string): string {
+  const name = (k: string) => k.replace(/"/g, '%22').replace(/[\r\n]/g, ' ');
+  return `${Object.entries(fields).map(([k, v]) => `--${boundary}\r\nContent-Disposition: form-data; name="${name(k)}"\r\n\r\n${v}\r\n`).join('')}--${boundary}--\r\n`;
+}
+
 // ------------------------------------------------------------------ 값 변환
 
 /** 서버 시간은 .NET 틱(1/10,000ms, 0001-01-01 기준) */
@@ -504,6 +510,8 @@ export interface ServerCall {
   form?: Record<string, unknown>;
   /** JSON 전송 (기존 앱의 api.post.json / api.put.json) */
   json?: unknown;
+  /** multipart 폼 전송 (크리에이터 페이지의 위젯 설정 저장) */
+  multipart?: Record<string, string>;
   /** 응답을 파일로 저장 (기본 파일 이름) */
   download?: string;
 }

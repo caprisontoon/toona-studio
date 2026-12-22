@@ -1,8 +1,8 @@
 // 위젯 설정 창 (스트림랩스 WidgetLayout과 같은 배치):
 // 위쪽 미리보기(250px) / 왼쪽 메뉴(탭) / 오른쪽 설정 항목 / 아래 [웹에서 관리] [변경 되돌리기] … [닫기]
-// 바꾼 값은 바로 적용된다(스트림랩스처럼 저장 버튼 없음). 서버 규칙(widgetSettings.ts)이 있는 위젯은 로그인한 투네이션 계정에 자동 저장되고(widgetSync.ts), 없는 위젯은 이 PC에 저장한다.
+// 바꾼 값은 바로 적용된다(스트림랩스처럼 저장 버튼 없음). 서버 규칙(widgetApis.ts)이 있는 위젯은 로그인한 투네이션 계정에 자동 저장되고(widgetSync.ts), 없는 위젯은 이 PC에 저장한다.
 import { ExternalLink, Plus, RefreshCw, RotateCcw } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { openUrl } from '../../platform';
 import { useStore } from '../../state/store';
 import { Toggle } from '../../components/primitives';
@@ -15,6 +15,7 @@ import { fireTest } from '../testWidgets';
 import { DraftNumber } from '../../components/ui';
 import { statusOf, syncStore, widgetWebUrl } from './widgetSync';
 import { widgetSync } from './widgetSyncInit';
+import { WIDGET_API } from '../../api/widgetApis';
 
 export function WidgetEditor({ kind }: { kind: WidgetKind }) {
   const options = useStore(studioStore, (s) => s.widgetSettings[kind]);
@@ -25,6 +26,11 @@ export function WidgetEditor({ kind }: { kind: WidgetKind }) {
   const changed = JSON.stringify(initial) !== JSON.stringify(options);
   const close = () => studioStore.set({ widgetEditor: null });
   const current = tabs.find((t) => t.id === tab) ?? tabs[0];
+  // 크리에이터 페이지에서 바꾼 값이 있을 수 있어 창을 열 때 계정 설정을 다시 받는다
+  useEffect(() => widgetSync.reload(kind), [kind]);
+  // 계정과 연결된 위젯이면, 계정에 짝이 없는 칸에 [이 PC에만] 표시를 붙인다
+  const linked = useStore(syncStore, (s) => statusOf(s, kind).state !== 'local');
+  const pcOnly = (f: Field) => linked && f.type !== 'note' && !WIDGET_API[kind]?.keys.includes(f.key);
   return (
     <ChildWindow
       testId="widget-editor"
@@ -75,7 +81,10 @@ export function WidgetEditor({ kind }: { kind: WidgetKind }) {
             {tab === 'source' ? <SourceSection kind={kind} /> : (
               <div className="max-w-[560px] space-y-4">
                 {current.fields.map((f) => (
-                  <FieldRow key={f.key} f={f} value={options[f.key]} onChange={(v) => setWidgetOption(kind, f.key, v)} />
+                  <div key={f.key} data-pc-only={pcOnly(f) || undefined}>
+                    <FieldRow f={f} value={options[f.key]} onChange={(v) => setWidgetOption(kind, f.key, v)} />
+                    {pcOnly(f) && <p className="mt-1 text-micro text-text-tertiary">이 PC에만 저장돼요 (계정 설정에 없는 값)</p>}
+                  </div>
                 ))}
               </div>
             )}
@@ -203,7 +212,7 @@ function SyncNote({ kind }: { kind: WidgetKind }) {
     local: (
       <>
         <Tag tone="muted" className="mr-1.5">이 PC에 저장</Tag>
-        {connected ? '이 위젯은 아직 투네이션 계정과 연결되지 않았어요.' : '투네이션에 로그인하면 계정 설정과 맞춰져요.'}
+        {connected ? '이 위젯은 계정 설정과 맞는 값이 없어 이 PC에만 저장돼요.' : '투네이션에 로그인하면 계정 설정과 맞춰져요.'}
       </>
     ),
     loading: (
@@ -215,7 +224,13 @@ function SyncNote({ kind }: { kind: WidgetKind }) {
     synced: (
       <>
         <Tag tone="success" className="mr-1.5">계정과 동기화됨</Tag>
-        바꾼 값은 투네이션 계정에 바로 저장돼요.
+        {st.partial ? '계정 설정에 없는 값을 고른 칸은 이 PC에만 저장돼요.' : '바꾼 값은 투네이션 계정에 바로 저장돼요.'}
+      </>
+    ),
+    readonly: (
+      <>
+        <Tag tone="muted" className="mr-1.5">계정에서 받기만</Tag>
+        운영 서버에는 아직 저장하지 않아요. 바꾼 값은 이 PC에만 있어요.
       </>
     ),
     saving: (
