@@ -8,7 +8,7 @@
 // 방송 엔진이 켜져 있으면 가로 화면 위에 OBS가 그린 실제 화면(캡처·카메라 포함)을 겹친다 (EngineSurface).
 // OBS 화면은 클릭이 통과하므로 끌기·오른쪽 클릭은 아래 편집 화면이 그대로 받는다.
 import { Info, Plus, Sparkles, SquareArrowOutUpRight } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { desktop } from '../../platform';
 import { engineStore } from '../engine';
 import { useStore } from '../../state/store';
@@ -17,6 +17,7 @@ import { useData } from '../../lib/hooks';
 import { dataSource } from '../../lib/dataSource';
 import { openSourceMenu } from './SourceMenu';
 import { SBtn } from '../parts';
+import { WidgetSlotContext } from '../SourceView';
 import { XfSourceView } from '../XfSourceView';
 import { cleanTransform, normRotation } from '../transform';
 import { HANDLES, aabb, handleCursor, hitBox, nextAtPoint, resizeBox, rotateBy, snapMove, snapRotation, type Box, type Handle } from './boxMath';
@@ -139,6 +140,11 @@ function Canvas({ scene, orientation, editable, chip, noEngine }: { scene: Scene
   const ref = useRef<HTMLDivElement>(null);
   const W = orientation === 'vertical' ? 1080 : 1920;
   const H = orientation === 'vertical' ? 1920 : 1080;
+
+  // 실제 화면이 겹치는 칸이면 위젯 자리를 비운다 (서버 모드에서만. 체험용은 예시 위젯이 방송 화면과 같다)
+  const engineOn = useStore(engineStore, (e) => e.status.state === 'ready' && e.preview === 'engine');
+  const slot = useContext(WidgetSlotContext);
+  const widgetSlot = slot !== 'sample' && engineOn && !noEngine ? 'blank' : slot;
 
   const [hoverId, setHoverId] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -302,6 +308,7 @@ function Canvas({ scene, orientation, editable, chip, noEngine }: { scene: Scene
     >
       {/* 소스 그림은 화면 안만 보인다. 선택 상자·손잡이·빗금은 화면 밖 회색 칸까지 나온다 (OBS와 같음: 밖으로 나간 소스도 잡을 수 있다) */}
       <div className="absolute inset-0 overflow-hidden">
+      <WidgetSlotContext.Provider value={widgetSlot}>
       {[...scene.sources].reverse().map((src) => {
         if (!shows(src, orientation)) return null;
         const r = rectOf(src, orientation);
@@ -320,6 +327,7 @@ function Canvas({ scene, orientation, editable, chip, noEngine }: { scene: Scene
           </div>
         );
       })}
+      </WidgetSlotContext.Provider>
       </div>
 
       {/* 선택 표시 그림 (마우스는 통과) */}

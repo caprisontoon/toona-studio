@@ -9,7 +9,7 @@ import { useData } from '../lib/hooks';
 import { KIND_LABEL } from '../lib/donation';
 import type { DonationKind } from '../types';
 import { useStore } from '../state/store';
-import { studioStore, type StudioSource, type WidgetKind, type WidgetOptions } from './store';
+import { KIND_META, studioStore, type StudioSource, type WidgetKind, type WidgetOptions } from './store';
 import { XfSourceView } from './XfSourceView';
 
 /** 크기에 맞춰 커지는 글자: 화면 높이 기준 (container query 단위). 화면 = containerType: size 인 상자 */
@@ -20,6 +20,25 @@ function Label({ children }: { children: React.ReactNode }) {
     <span style={{ fontSize: cq(22), left: cq(26), bottom: cq(26) }} className="absolute text-white/45 font-semibold">
       {children}
     </span>
+  );
+}
+
+/**
+ * 편집 화면에서 투네이션 위젯 자리를 어떻게 그릴지.
+ * - sample: 스튜디오가 그린 예시 (체험용 목업, 목업의 방송 화면)
+ * - outline: 점선 상자와 이름만 (서버 모드. 실제 위젯은 엔진 화면에만 있어서 가짜 후원 대신 자리만 보인다)
+ * - blank: 아무것도 안 그림 (위에 엔진의 실제 화면이 겹치는 곳. 메뉴가 열려 엔진 화면이 잠깐 숨어도 가짜가 비치지 않게)
+ */
+export const WidgetSlotContext = createContext<'sample' | 'outline' | 'blank'>('sample');
+
+function WidgetSlot({ kind }: { kind: WidgetKind }) {
+  const slot = useContext(WidgetSlotContext);
+  if (slot === 'sample') return <WidgetView kind={kind} />;
+  if (slot === 'blank') return null;
+  return (
+    <div data-testid="widget-outline" className="w-full h-full border border-dashed border-white/30 flex items-center justify-center overflow-hidden">
+      <span style={{ fontSize: cq(24) }} className="font-semibold text-white/45 truncate">{KIND_META[kind].label}</span>
+    </div>
   );
 }
 
@@ -78,7 +97,7 @@ export function SourceView({ src }: { src: StudioSource }) {
         </div>
       );
     default:
-      return <WidgetView kind={src.kind} />;
+      return <WidgetSlot kind={src.kind} />;
   }
 }
 
