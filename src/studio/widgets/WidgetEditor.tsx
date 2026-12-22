@@ -1,7 +1,7 @@
 // 위젯 설정 창 (스트림랩스 WidgetLayout과 같은 배치):
 // 위쪽 미리보기(250px) / 왼쪽 메뉴(탭) / 오른쪽 설정 항목 / 아래 [웹에서 관리] [변경 되돌리기] … [닫기]
-// 바꾼 값은 바로 적용된다(스트림랩스처럼 저장 버튼 없음). 지금은 이 PC에 저장하고, 위젯 설정 서버 API가 열리면 계정에 저장한다.
-import { ExternalLink, Plus, RotateCcw } from 'lucide-react';
+// 바꾼 값은 바로 적용된다(스트림랩스처럼 저장 버튼 없음). 서버 규칙(widgetSettings.ts)이 있는 위젯은 로그인한 투네이션 계정에 자동 저장되고(widgetSync.ts), 없는 위젯은 이 PC에 저장한다.
+import { ExternalLink, Plus, RefreshCw, RotateCcw } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { openUrl } from '../../platform';
 import { useStore } from '../../state/store';
@@ -13,6 +13,8 @@ import { KIND_META, activeScene, addSource, setWidgetOption, studioStore, update
 import { WIDGET_INFO, WIDGET_TABS, type Field } from './catalog';
 import { fireTest } from '../testWidgets';
 import { DraftNumber } from '../../components/ui';
+import { statusOf, syncStore, widgetWebUrl } from './widgetSync';
+import { widgetSync } from './widgetSyncInit';
 
 export function WidgetEditor({ kind }: { kind: WidgetKind }) {
   const options = useStore(studioStore, (s) => s.widgetSettings[kind]);
@@ -32,7 +34,7 @@ export function WidgetEditor({ kind }: { kind: WidgetKind }) {
       height={700}
       footer={
         <>
-          <SBtn variant="ghost" onClick={() => openUrl(WIDGET_INFO[kind].web)}>
+          <SBtn variant="ghost" onClick={() => openUrl(widgetWebUrl(WIDGET_INFO[kind].web))}>
             <ExternalLink size={14} /> 웹에서 관리
           </SBtn>
           {changed && (
@@ -40,10 +42,7 @@ export function WidgetEditor({ kind }: { kind: WidgetKind }) {
               <RotateCcw size={14} /> 변경 되돌리기
             </SBtn>
           )}
-          <span className="flex-1 text-micro text-text-tertiary">
-            <Tag tone="muted" className="mr-1.5">이 PC에 저장</Tag>
-            위젯 설정 서버 API가 열리면 투네이션 계정에 저장돼요.
-          </span>
+          <SyncNote kind={kind} />
           <SBtn variant="primary" onClick={close}>
             닫기
           </SBtn>
@@ -193,5 +192,51 @@ function SourceSection({ kind }: { kind: WidgetKind }) {
       </div>
       {src.locked && <p className="text-micro text-text-tertiary">잠긴 소스는 위치를 바꿀 수 없어요.</p>}
     </div>
+  );
+}
+
+/** 설정 창 아래: 이 위젯 설정이 어디에 저장되는지 (계정 동기화 상태) */
+function SyncNote({ kind }: { kind: WidgetKind }) {
+  const st = useStore(syncStore, (s) => statusOf(s, kind));
+  const connected = useStore(syncStore, (s) => s.connected);
+  const body = {
+    local: (
+      <>
+        <Tag tone="muted" className="mr-1.5">이 PC에 저장</Tag>
+        {connected ? '이 위젯은 아직 투네이션 계정과 연결되지 않았어요.' : '투네이션에 로그인하면 계정 설정과 맞춰져요.'}
+      </>
+    ),
+    loading: (
+      <>
+        <Tag tone="muted" className="mr-1.5">받는 중</Tag>
+        투네이션 계정의 설정을 받고 있어요.
+      </>
+    ),
+    synced: (
+      <>
+        <Tag tone="success" className="mr-1.5">계정과 동기화됨</Tag>
+        바꾼 값은 투네이션 계정에 바로 저장돼요.
+      </>
+    ),
+    saving: (
+      <>
+        <Tag tone="brand" className="mr-1.5">저장 중</Tag>
+        투네이션 계정에 저장하고 있어요.
+      </>
+    ),
+    error: (
+      <>
+        <Tag tone="danger" className="mr-1.5">저장 못 함</Tag>
+        <span className="mr-1.5">{st.error ?? '투네이션 계정과 맞추지 못했어요.'}</span>
+        <button className="font-semibold text-link inline-flex items-center gap-1" onClick={() => (st.failed === 'load' ? widgetSync.reload(kind) : widgetSync.retry(kind))}>
+          <RefreshCw size={11} /> 다시 시도
+        </button>
+      </>
+    ),
+  }[st.state];
+  return (
+    <span data-testid="widget-sync-note" data-state={st.state} className="flex-1 min-w-0 text-micro text-text-tertiary">
+      {body}
+    </span>
   );
 }

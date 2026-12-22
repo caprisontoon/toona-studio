@@ -8,6 +8,7 @@ import { SBtn, SrcIcon, Tag } from '../parts';
 import { SourceView, WidgetView, ZoomFrame } from '../SourceView';
 import { KIND_META, isWidget, makeSource, studioStore, type MediaKind, type SourceKind, type WidgetKind } from '../store';
 import { MEDIA_GROUPS, MEDIA_INFO, WIDGET_GROUPS, WIDGET_INFO } from './catalog';
+import { widgetWebUrl } from './widgetSync';
 
 /** 위젯이 들어 있는 장면 이름들 */
 export function useWidgetUsage() {
@@ -123,7 +124,7 @@ function Detail({ kind, usage, onAdd }: { kind: SourceKind; usage?: string[]; on
             <SBtn variant="secondary" size="lg" onClick={() => studioStore.set({ widgetEditor: kind as WidgetKind })}>
               <Settings2 size={15} /> 위젯 설정
             </SBtn>
-            <SBtn variant="ghost" onClick={() => openUrl(WIDGET_INFO[kind as WidgetKind].web)}>
+            <SBtn variant="ghost" onClick={() => openUrl(widgetWebUrl(WIDGET_INFO[kind as WidgetKind].web))}>
               웹에서 관리 <ExternalLink size={13} />
             </SBtn>
           </>

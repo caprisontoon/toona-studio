@@ -11,7 +11,7 @@ const ts = require('typescript');
 const ent = (t) => t.replace(/&(gt|lt|amp|quot|#39|apos|nbsp);/g, (_, e) => ({ gt: '>', lt: '<', amp: '&', quot: '"', '#39': "'", apos: "'", nbsp: ' ' })[e]);
 const root = path.join(__dirname, '..', 'src');
 const SKIP = new Set(['overlay', 'assets', 'chat']);
-const SKIP_FILES = new Set(['api/mockData.ts', 'api/adminMock.ts', 'api/mock.ts', 'lib/i18n.ts', 'studio/testWidgets.ts', 'i18n/index.ts', 'i18n/lang.ts', 'i18n/translateProps.ts', 'i18n/jsx-runtime.ts', 'i18n/jsx-dev-runtime.ts']);
+const SKIP_FILES = new Set(['api/mockData.ts', 'api/widgetProbe.ts', 'api/adminMock.ts', 'api/mock.ts', 'lib/i18n.ts', 'studio/testWidgets.ts', 'i18n/index.ts', 'i18n/lang.ts', 'i18n/translateProps.ts', 'i18n/jsx-runtime.ts', 'i18n/jsx-dev-runtime.ts']);
 const files = [];
 (function walk(d) { for (const f of fs.readdirSync(d)) { const p = path.join(d, f); if (fs.statSync(p).isDirectory()) { if (!SKIP.has(f)) walk(p); } else if (/\.tsx?$/.test(f) && !/\.test\./.test(f) && !SKIP_FILES.has(path.relative(root, p))) files.push(p); } })(root);
 const HAN = /[가-힣]/;

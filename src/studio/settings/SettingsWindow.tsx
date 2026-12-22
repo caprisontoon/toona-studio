@@ -258,6 +258,17 @@ function ServerSection({ loggedIn }: { loggedIn: boolean }) {
     const r = await desktop!.server.exportLog();
     if (r.ok) setMsg({ tone: 'ok', text: `연동 기록을 저장했어요: ${r.path}` });
   };
+  // 직원용: 위젯 API 분석 창 (개발 서버 대시보드의 요청을 기록 → 위젯 설정 동기화에 쓸 주소를 알아낸다)
+  const [probing, setProbing] = useState(false);
+  const probe = async () => {
+    setProbing(true);
+    setMsg({ tone: 'ok', text: '분석 창을 열었어요. 위젯 설정 화면에서 값을 하나씩 바꾸고 저장한 뒤 창을 닫아 주세요.' });
+    const r = await desktop!.server.widgetProbe();
+    setProbing(false);
+    if (!r.ok) setMsg({ tone: 'error', text: r.error });
+    else if (r.path) setMsg({ tone: 'ok', text: `분석 기록 ${r.count}건을 저장했어요: ${r.path}` });
+    else setMsg(null);
+  };
   return (
     <div className="space-y-4">
       <label className="block">
@@ -296,9 +307,21 @@ function ServerSection({ loggedIn }: { loggedIn: boolean }) {
         </SBtn>
       </div>
       {msg && <p className={`text-caption break-all ${msg.tone === 'error' ? 'text-danger' : 'text-text-secondary'}`}>{msg.text}</p>}
+      {!isProductionHost(initial.host || host) && (
+        <div className="rounded-control border border-line bg-surface-sunken/50 p-3 space-y-2">
+          <p className="text-caption font-semibold text-text">직원용 · 위젯 API 분석</p>
+          <p className="text-caption text-text-secondary break-keep">
+            개발 서버의 크리에이터 대시보드를 앱 안에서 열고, 위젯 설정을 받고 저장하는 요청을 기록해요. 위젯 설정 화면마다 값을 하나 바꿔 저장한 뒤 창을 닫으면 기록 파일을 저장해요.
+            알림창 해시·토큰·쿠키는 가려서 저장해요.
+          </p>
+          <SBtn size="sm" disabled={!loggedIn || probing} onClick={() => void probe()}>
+            {probing ? '분석 창 열림…' : '위젯 API 분석 창 열기'}
+          </SBtn>
+        </div>
+      )}
       <ul className="text-caption text-text-tertiary space-y-1 list-disc pl-4">
         <li>로그인하면 위젯의 후원 알림이 실제 계정으로 동작해요.</li>
-        <li>위젯 설정은 아직 이 PC에 저장해요. 위젯 설정 서버 API가 열리면 계정에 저장해요.</li>
+        <li>계정 연결이 확인된 위젯은 설정이 투네이션 계정과 자동으로 맞춰지고, 나머지 위젯은 이 PC에 저장해요. 위젯 설정 창 아래에서 상태를 볼 수 있어요.</li>
         <li>화면이 이상하면 [연동 기록 저장]으로 만든 파일을 전달해 주세요. 알림창 해시·토큰은 가려서 저장돼요.</li>
       </ul>
     </div>

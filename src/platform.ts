@@ -87,6 +87,8 @@ export interface DesktopBridge {
     command(c: ServerCommand): Promise<HttpResult>;
     /** 연동 기록(요청·응답·웹소켓 메시지)을 파일로 저장 */
     exportLog(): Promise<{ ok: boolean; path?: string }>;
+    /** 위젯 API 분석 창 (직원용, 개발 서버 전용). 창을 닫으면 비밀값을 가린 기록 파일을 저장한다 */
+    widgetProbe(): Promise<{ ok: true; path?: string; count: number } | { ok: false; error: string }>;
     /** 실제 방송 채팅 연결 (트위치 IRC·치지직 채팅, 읽기 전용) */
     chatStart(channels: { twitch?: string; chzzk?: string }): Promise<void>;
     chatStop(): Promise<void>;

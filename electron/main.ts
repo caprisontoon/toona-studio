@@ -335,6 +335,7 @@ ipcMain.handle('server:disconnect', () => srv().disconnect());
 ipcMain.handle('server:fetch', (_e, what: Parameters<ToonaServer['fetch']>[0]) => srv().fetch(what));
 ipcMain.handle('server:command', (_e, c: Parameters<ToonaServer['command']>[0]) => srv().command(c));
 ipcMain.handle('server:exportLog', () => srv().exportLog(main));
+ipcMain.handle('server:widgetProbe', () => srv().openWidgetProbe(main));
 
 const chat = new ChatHub(
   (msg) => main?.webContents.send('server:event', { type: 'chat', msg }),

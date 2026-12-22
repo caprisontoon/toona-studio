@@ -10,8 +10,10 @@ import { BrowserWindow, app, dialog, net, safeStorage, session, type Session } f
 import fs from 'node:fs';
 import path from 'node:path';
 import WebSocket from 'ws';
+import { openWidgetProbe, type ProbeResult } from './widgetProbe';
 import {
   CLOSE_REASON,
+  isProductionHost,
   DEFAULT_SERVER_HOST,
   PATHS,
   fillPath,
@@ -339,6 +341,22 @@ export class ToonaServer {
   // ------------------------------------------------------------------ 로그인
 
   /** 투네이션 웹 로그인 창. 로그인이 끝나 크리에이터 페이지로 넘어가면 세션을 받아 창을 닫는다 */
+  /**
+   * 위젯 API 분석 창 (직원용, 개발 서버 전용): 로그인한 세션으로 크리에이터 대시보드를 열고 요청을 기록한다.
+   * 해시를 알아야 기록에서 가릴 수 있어 로그인이 필요하다. 운영 서버는 설정 변경이 실제 방송에 반영되므로 막는다.
+   */
+  openWidgetProbe(parent: BrowserWindow | null): Promise<ProbeResult> {
+    if (!this.sess) return Promise.resolve({ ok: false, error: '먼저 투네이션에 로그인해 주세요.' });
+    if (isProductionHost(this.saved.host)) return Promise.resolve({ ok: false, error: '개발 서버에서만 쓸 수 있어요. 운영 서버에서는 설정을 바꾸면 실제 방송에 반영돼요.' });
+    return openWidgetProbe({
+      host: this.saved.host,
+      partition: PARTITION,
+      secrets: { hash: this.sess.hash, jwt: this.sess.jwt },
+      parent,
+      log: (t) => this.record('info', t),
+    });
+  }
+
   async loginWithWeb(parent: BrowserWindow | null): Promise<LoginResult> {
     if (this.loginWin && !this.loginWin.isDestroyed()) {
       this.loginWin.focus();
