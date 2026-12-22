@@ -110,6 +110,11 @@ process.on('uncaughtException', (e) => {
   log('FAIL 예외', String(e?.stack ?? e));
   app.exit(1);
 });
+// 시험 코드의 오류로 멈춘 채 300초를 기다리지 않게 바로 실패로 끝낸다
+process.on('unhandledRejection', (e) => {
+  log('FAIL 예외', String((e as Error)?.stack ?? e));
+  app.exit(1);
+});
 setTimeout(() => {
   log('FAIL 시간 초과 (300초)');
   app.exit(1);
@@ -170,7 +175,6 @@ app.whenReady().then(async () => {
         id: 'smoke',
         sources: [
           { id: 't1', kind: 'text', visible: true, x: 0.15, y: 0.08, w: 0.7, h: 0.14, options: overlayState.sources.t1.options },
-          { id: 'ac', kind: 'toonAlert', visible: true, x: 0.5, y: 0.24, w: 0.15, h: 0.15 },
           { id: 'g1', kind: 'toonGoal', visible: true, x: 0.05, y: 0.82, w: 0.4, h: 0.1 },
           {
             id: 'img',
@@ -192,6 +196,8 @@ app.whenReady().then(async () => {
           // 단색 판(왼쪽 아래)과 미디어(시험용 소리 파일, 반복 재생)
           { id: 'col', kind: 'color', visible: true, x: 0.02, y: 0.55, w: 0.15, h: 0.2, options: { color: '#ff3366' } },
           { id: 'med', kind: 'media', visible: true, x: 0.2, y: 0.55, w: 0.1, h: 0.1, options: { file: wavFile, loop: true, restart: true } },
+          // (아래 시험이 앞의 소스를 순서 번호로 찾으므로 새 소스는 뒤에 넣는다)
+          { id: 'ac', kind: 'toonAlert', visible: true, x: 0.5, y: 0.24, w: 0.15, h: 0.15 },
           { id: 'dsp', kind: 'display', visible: true, x: 0, y: 0, w: 1, h: 1 },
         ],
       },
