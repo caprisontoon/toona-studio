@@ -4,7 +4,7 @@
 // 여기에 없는 위젯(뽑기 후원·벽지·크루 후원)은 스튜디오 설정 칸과 짝이 되는 서버 값이 없어 이 PC에 저장한다.
 import type { ServerCall } from './toonaServer';
 import type { WidgetKind } from '../studio/store';
-import { byFields, getPath, setPath, type Conf, type FieldRule, type WidgetApi } from './widgetSettings';
+import { type AlertPreset, byFields, getPath, setPath, type Conf, type FieldRule, type WidgetApi } from './widgetSettings';
 
 // ------------------------------------------------------------------ 값 바꾸기
 
@@ -203,27 +203,46 @@ const goalTitled = { ...goalContent, title_color: '#FFFFFF', title_font: FONT, t
 
 // ------------------------------------------------------------------ 통합 알림창
 
-/** 텍스트 후원 프리셋 중 1번 (번호가 가장 작은 것). 스튜디오의 알림 모양 칸은 이 프리셋과 맞춘다 */
-function textPreset(c: Conf): string | null {
+/** 텍스트 후원 프리셋 목록 (번호 순) */
+function textPresets(c: Conf): AlertPreset[] {
   const d = c.donation;
-  if (!isObj(d)) return null;
-  const items = Object.keys(d).filter((k) => /^item\d+$/.test(k) && isObj(d[k]));
-  return items.sort((a, b) => Number(a.slice(4)) - Number(b.slice(4)))[0] ?? null;
+  if (!isObj(d)) return [];
+  return Object.keys(d)
+    .filter((k) => /^item\d+$/.test(k) && isObj(d[k]))
+    .map((id) => {
+      const p = d[id] as Conf;
+      return { id, no: Number(id.slice(4)), min: Number(p.donation_min) || 0, exact: String(p.cash_type) === '1', on: p.enabled === undefined || isOn(p.enabled) };
+    })
+    .sort((a, b) => a.no - b.no);
 }
-/** 규칙 하나를 1번 프리셋 안의 값에 적용한다 */
-const inPreset = (rule: FieldRule): FieldRule => ({
-  local: rule.local,
-  from: (c) => {
-    const p = textPreset(c);
-    const v = p ? getPath(c, `donation.${p}.${rule.server}`) : undefined;
-    return v === undefined || v === null ? undefined : rule.read ? rule.read(v) : (v as string | number | boolean);
-  },
-  to: (v, c) => {
-    const p = textPreset(c);
-    const out = rule.write ? rule.write(v) : v;
-    return p && out !== undefined ? setPath(c, `donation.${p}.${rule.server}`, out) : undefined;
-  },
-});
+
+/** 웹에서만 고를 수 있는 값(스튜디오 목록에 없는 효과 등). 화면에 '웹에서 정한 값'으로 보이고, 저장해도 서버 값을 바꾸지 않는다 */
+export const WEB_VALUE = 'web';
+/** 알림 최소 금액의 하한 (크리에이터 페이지와 같음) */
+const PRESET_MIN_CASH = 100;
+
+/** 규칙 하나를 프리셋 안의 값에 적용한다 (preset이 없으면 1번) */
+const inPreset = (preset: string | undefined, rule: FieldRule): FieldRule => {
+  const at = (c: Conf) => {
+    const id = preset ?? textPresets(c)[0]?.id;
+    return id && getPath(c, `donation.${id}`) !== undefined ? `donation.${id}.${rule.server}` : null;
+  };
+  return {
+    local: rule.local,
+    from: (c) => {
+      const p = at(c);
+      const v = p ? getPath(c, p) : undefined;
+      if (v === undefined || v === null) return undefined;
+      return rule.read ? (rule.read(v) ?? WEB_VALUE) : (v as string | number | boolean);
+    },
+    to: (v, c) => {
+      if (v === WEB_VALUE) return c;
+      const p = at(c);
+      const out = rule.write ? rule.write(v) : v;
+      return p && out !== undefined ? setPath(c, p, out) : undefined;
+    },
+  };
+};
 
 export interface PresetGroup {
   idx: number;
@@ -248,32 +267,37 @@ export const groupCallOk = (res: unknown) => isObj(res) && !('error' in res) && 
 /** 지운 프리셋 목록. 저장할 때마다 비워 보낸다 (남아 있으면 같은 번호의 새 프리셋이 지워질 수 있다) */
 const REMOVED = ['extra_image_removed_list', 'extra_donation_removed', 'extra_twitch_subs_removed', 'extra_twitch_subgift_removed', 'extra_twitch_hosting_removed', 'extra_twitch_cheer_removed', 'extra_twitch_raid_removed', 'extra_painting_removed', 'extra_chzzk_donation_removed', 'extra_chzzk_subs_removed'];
 
-const alertApi: WidgetApi = {
+/** 통합 알림창 규칙. 알림 모양 칸은 고른 프리셋(기본 1번)의 값이고, 보이스·알림 종류 켜기는 계정 전체 값이다 */
+const alertApiFor = (preset?: string): WidgetApi => ({
+  presets: textPresets,
+  forPreset: alertApiFor,
   load: { method: 'GET', path: '/dapi/streamer/widget_alertbox' },
   // 저장할 프리셋 그룹 번호를 알아야 한다 (지금 쓰는 그룹 = isActive)
   context: PRESET_GROUPS,
   save: { method: 'POST', path: '/dapi/streamer/submit/conf/alert?idx_preset_group={group}', format: 'data' },
   parse(res) {
     const c = getPath(res, 'conf');
-    return isObj(c) && textPreset(c) ? c : null;
+    return isObj(c) && textPresets(c).length ? c : null;
   },
   saveVars(ctx) {
     const active = parsePresetGroups(ctx)?.find((g) => g.active);
     return active ? { group: active.idx } : null;
   },
   ...byFields([
-    // 서버 2(겹침)는 스튜디오에 없는 모양이고, 스튜디오 '글자만'은 서버에 없다
-    inPreset(pick('layout', 'layout', [['above', 1], ['side', 3]])),
-    inPreset(effect('effect', 'alert_ani_begin', { bounce: 'bounceIn', fade: 'fadeIn', slide: 'slideInUp' })),
-    inPreset(effect('effectOut', 'alert_ani_end', { fade: 'fadeOut', slide: 'slideOutUp' })),
-    inPreset(pick('textAnim', 'text_ani', [['pulse', 'pulse']])),
-    inPreset(num('duration', 'alert_remaining_time')),
-    inPreset(template('template', 'text_template')),
-    inPreset(num('fontSize', 'text_size')),
-    inPreset(same('highlight', 'text_highlight_color')),
-    inPreset(same('textColor', 'text2_color')),
-    inPreset(num('minAmount', 'donation_min')),
-    inPreset(num('soundVolume', 'sound_volume')),
+    // 스튜디오 '글자만'은 서버에 없다 (로그인하면 고르기에서 숨긴다: catalog.ts PC_ONLY_OPTIONS)
+    inPreset(preset, pick('layout', 'layout', [['above', 1], ['overlay', 2], ['side', 3]])),
+    inPreset(preset, effect('effect', 'alert_ani_begin', { bounce: 'bounceIn', fade: 'fadeIn', slide: 'slideInUp' })),
+    inPreset(preset, effect('effectOut', 'alert_ani_end', { fade: 'fadeOut', slide: 'slideOutUp' })),
+    inPreset(preset, pick('textAnim', 'text_ani', [['pulse', 'pulse']])),
+    inPreset(preset, num('duration', 'alert_remaining_time')),
+    inPreset(preset, template('template', 'text_template')),
+    inPreset(preset, num('fontSize', 'text_size')),
+    inPreset(preset, same('highlight', 'text_highlight_color')),
+    inPreset(preset, same('textColor', 'text2_color')),
+    inPreset(preset, flag('presetOn', 'enabled')),
+    inPreset(preset, { ...num('minAmount', 'donation_min'), write: (v) => (Number(v) >= PRESET_MIN_CASH ? Number(v) : undefined) }),
+    inPreset(preset, pick('amountRule', 'cash_type', [['min', 0], ['exact', 1]])),
+    inPreset(preset, num('soundVolume', 'sound_volume')),
     flag('tts', 'donation.tts.activated'),
     num('videoMax', 'donation.mediashare.duration_max'),
     // 크리에이터 페이지의 '알림 표시'. 프리셋마다 켜고 끄는 알림(텍스트·그림·치지직·트위치 구독 등)은 스위치 하나로 옮길 수 없어 이 PC에만 둔다
@@ -301,13 +325,13 @@ const alertApi: WidgetApi = {
     return { ...conf, ...Object.fromEntries(REMOVED.map((k) => [k, []])) };
   },
   saved: savedOk,
-};
+});
 
 // ------------------------------------------------------------------ 위젯별 규칙
 
 /** 위젯 종류별 서버 규칙 */
 export const WIDGET_API: Partial<Record<WidgetKind, WidgetApi>> = {
-  toonAlert: alertApi,
+  toonAlert: alertApiFor(),
   toonChat: page({
     page: 'chatbox',
     conf: 'chat',

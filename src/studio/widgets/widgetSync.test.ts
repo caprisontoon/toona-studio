@@ -96,7 +96,7 @@ describe('WidgetSync', () => {
     settings = { toonAlert: { fontSize: 36, color: '#fff' } };
     calls = [];
     notices = [];
-    store = createStore<SyncSnapshot>({ host: '', connected: false, status: {}, groups: [] });
+    store = createStore<SyncSnapshot>({ host: '', connected: false, status: {}, groups: [], presets: [], preset: '' });
     respond = async (c) => (c.path.includes('fetch') ? { status: 200, body: { data: { font_size: 48, extra: 'keep' } } } : { status: 200, body: { result: 'ok' } });
   });
   afterEach(() => vi.useRealTimers());
@@ -289,6 +289,74 @@ describe('WidgetSync', () => {
     expect(notices).toHaveLength(1);
     expect(settings.toonAlert.fontSize).toBe(20);
     expect(store.get().status[KIND]?.state).toBe('synced');
+  });
+
+  describe('프리셋', () => {
+    const presetApi = (id = 'item1'): WidgetApi => ({
+      ...api,
+      ...byFields([{ local: 'fontSize', server: `${id}.font_size` }]),
+      presets: (c) => Object.keys(c).map((k) => ({ id: k, no: Number(k.slice(4)), min: 1000, exact: false, on: true })),
+      forPreset: presetApi,
+    });
+    let conf: Conf;
+    const enter = async () => {
+      conf = { item1: { font_size: 10 }, item2: { font_size: 20 } };
+      respond = async (c) => {
+        if (c.path.includes('/preset-group')) return { status: 200, body: {} };
+        if (c.method === 'POST') conf = sent(c);
+        return { status: 200, body: { data: conf } };
+      };
+      const s = new WidgetSync({ call: (c) => (calls.push(c), respond(c)), read: (k) => settings[k], write: (k, p) => (settings[k] = { ...settings[k], ...p } as WidgetOptions), notify: (m) => notices.push(m) }, { toonAlert: presetApi() }, store);
+      await s.enter('https://dev.toon.at');
+      return s;
+    };
+
+    it('고른 프리셋의 값을 받고, 바꾸면 그 프리셋에만 저장한다', async () => {
+      const s = await enter();
+      expect([store.get().preset, settings.toonAlert.fontSize]).toEqual(['item1', 10]);
+      s.selectPreset('item2');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(settings.toonAlert.fontSize).toBe(20);
+      change({ fontSize: 25 });
+      s.changed(KIND);
+      s.selectPreset('item1'); // 저장하기 전에는 다른 프리셋으로 못 옮긴다
+      expect(store.get().preset).toBe('item2');
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(conf).toEqual({ item1: { font_size: 10 }, item2: { font_size: 25 } });
+    });
+
+    it('조용히 다시 받기: 웹에서 바꾼 값이 들어오고, 저장할 것이 있으면 덮지 않는다', async () => {
+      const s = await enter();
+      conf = { item1: { font_size: 33 }, item2: { font_size: 20 } };
+      await s.refresh(KIND);
+      expect(settings.toonAlert.fontSize).toBe(33);
+      expect(calls.some((c) => c.method === 'POST')).toBe(false);
+      change({ fontSize: 40 });
+      s.changed(KIND);
+      await s.refresh(KIND);
+      expect(settings.toonAlert.fontSize).toBe(40);
+    });
+
+    it('고치던 프리셋이 웹에서 지워지면 1번으로 옮기고, 지워진 값은 저장하지 않는다', async () => {
+      const s = await enter();
+      s.selectPreset('item2');
+      await vi.advanceTimersByTimeAsync(0);
+      conf = { item1: { font_size: 10 } };
+      change({ fontSize: 25 });
+      s.changed(KIND);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(store.get().status[KIND]?.state).toBe('error');
+      expect(conf).toEqual({ item1: { font_size: 10 } });
+      s.reload(KIND); // [다시 시도] → 계정 값으로 새로 맞춘다
+      await vi.advanceTimersByTimeAsync(0);
+      expect([store.get().preset, store.get().status[KIND]?.state, settings.toonAlert.fontSize]).toEqual(['item1', 'synced', 10]);
+      const s2 = await enter();
+      s2.selectPreset('item2');
+      await vi.advanceTimersByTimeAsync(0);
+      conf = { item1: { font_size: 11 } };
+      await s2.refresh(KIND);
+      expect([store.get().preset, settings.toonAlert.fontSize]).toEqual(['item1', 11]);
+    });
   });
 
   it('저장하지 못한 값이 있거나 운영 서버면 프리셋 그룹을 바꾸지 않는다', async () => {

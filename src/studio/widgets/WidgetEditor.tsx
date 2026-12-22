@@ -10,30 +10,53 @@ import { RangeField, SBtn, Seg, Tag, inputCls } from '../parts';
 import { WidgetView, ZoomFrame } from '../SourceView';
 import { ChildWindow } from '../Window';
 import { KIND_META, activeScene, addSource, setWidgetOption, studioStore, updateSource, type WidgetKind, type WidgetOptions } from '../store';
-import { WEB_ONLY, WIDGET_INFO, WIDGET_TABS, type Field } from './catalog';
+import { ACCOUNT_ONLY_KEYS, PC_ONLY_OPTIONS, PRESET_TABS, WEB_ONLY, WIDGET_INFO, WIDGET_TABS, type Field } from './catalog';
 import { fireAlertTest, fireTest } from '../testWidgets';
 import { DraftNumber } from '../../components/ui';
 import { statusOf, syncStore, widgetWebUrl } from './widgetSync';
 import { widgetSync } from './widgetSyncInit';
-import { WIDGET_API } from '../../api/widgetApis';
+import { WEB_VALUE, WIDGET_API } from '../../api/widgetApis';
+import { api } from '../../state/app';
+
+/** 설정 창이 열려 있는 동안 계정 설정을 다시 받는 간격 */
+const REFRESH_MS = 3000;
 
 export function WidgetEditor({ kind }: { kind: WidgetKind }) {
   const options = useStore(studioStore, (s) => s.widgetSettings[kind]);
   // 계정과 연결된 위젯은 방송 화면에 투네이션 위젯 페이지가 그대로 뜬다 → 계정에 짝이 없는 칸은 바꿔도 소용없으니 숨긴다
   const linked = useStore(syncStore, (s) => statusOf(s, kind).state !== 'local');
   const tabs = useMemo(() => {
-    if (!linked) return WIDGET_TABS[kind];
+    if (!linked) return WIDGET_TABS[kind].map((t) => ({ ...t, fields: t.fields.filter((f) => !ACCOUNT_ONLY_KEYS.includes(f.key)) }));
     const works = (f: Field) => f.type === 'note' || !!WIDGET_API[kind]?.keys.includes(f.key);
-    return WIDGET_TABS[kind].map((t) => ({ ...t, fields: t.fields.filter(works) })).filter((t) => t.fields.some((f) => f.type !== 'note'));
+    const hidden = PC_ONLY_OPTIONS[kind] ?? {};
+    const trim = (f: Field): Field => ('options' in f && hidden[f.key] ? { ...f, options: f.options.filter(([v]) => v !== hidden[f.key]) } : f);
+    return WIDGET_TABS[kind].map((t) => ({ ...t, fields: t.fields.filter(works).map(trim) })).filter((t) => t.fields.some((f) => f.type !== 'note'));
   }, [kind, linked]);
   const [tab, setTab] = useState(tabs[0]?.id ?? 'source');
-  // 창을 연 때의 값 (변경 되돌리기)
-  const initial = useMemo(() => ({ ...studioStore.get().widgetSettings[kind] }), [kind]);
-  const changed = JSON.stringify(initial) !== JSON.stringify(options);
+  // [변경 되돌리기]: 이 창에서 직접 바꾼 칸의 바꾸기 전 값. 웹에서 들어온 값은 되돌리지 않는다.
+  // 프리셋·그룹을 옮기면 비운다 (이전 프리셋의 값이 다른 프리셋에 들어가지 않게)
+  const target = useStore(syncStore, (s) => (kind === 'toonAlert' ? `${s.groups.find((g) => g.active)?.idx ?? ''}/${s.preset}` : ''));
+  const [undo, setUndo] = useState<{ target: string; values: WidgetOptions }>({ target, values: {} });
+  const before = undo.target === target ? undo.values : {};
+  const changed = Object.keys(before).some((k) => before[k] !== options[k]);
+  const edit = (key: string, v: string | number | boolean) => {
+    if (key === 'presetOn' && !v && isLastPreset()) return api.toast('프리셋은 하나 이상 켜 두어야 해요.', 'error');
+    if (!(key in before)) setUndo({ target, values: { ...before, [key]: options[key] } });
+    setWidgetOption(kind, key, v);
+  };
+  const revert = () => {
+    studioStore.set((s) => ({ widgetSettings: { ...s.widgetSettings, [kind]: { ...s.widgetSettings[kind], ...before } } }));
+    setUndo({ target, values: {} });
+  };
   const close = () => studioStore.set({ widgetEditor: null });
   const current = tabs.find((t) => t.id === tab) ?? tabs[0];
   // 크리에이터 페이지에서 바꾼 값이 있을 수 있어 창을 열 때 계정 설정을 다시 받는다
-  useEffect(() => widgetSync.reload(kind), [kind]);
+  // 열려 있는 동안에도 몇 초마다 받아, 웹에서 바꾸면 바로 따라 바뀐다 (설정 변경을 알려 주는 신호를 스튜디오 연결로는 받지 못한다)
+  useEffect(() => {
+    widgetSync.reload(kind);
+    const t = setInterval(() => widgetSync.refresh(kind), REFRESH_MS);
+    return () => clearInterval(t);
+  }, [kind]);
   return (
     <ChildWindow
       testId="widget-editor"
@@ -47,7 +70,7 @@ export function WidgetEditor({ kind }: { kind: WidgetKind }) {
             <ExternalLink size={14} /> 웹에서 관리
           </SBtn>
           {changed && (
-            <SBtn variant="ghost" onClick={() => studioStore.set((s) => ({ widgetSettings: { ...s.widgetSettings, [kind]: initial } }))}>
+            <SBtn variant="ghost" onClick={revert}>
               <RotateCcw size={14} /> 변경 되돌리기
             </SBtn>
           )}
@@ -89,8 +112,9 @@ export function WidgetEditor({ kind }: { kind: WidgetKind }) {
             ) : (
               <div className="max-w-[560px] space-y-4">
                 {kind === 'toonAlert' && tab === tabs[0].id && <PresetGroupField />}
+                {kind === 'toonAlert' && PRESET_TABS.includes(tab) && <PresetPicker />}
                 {current.fields.map((f) => (
-                  <FieldRow key={f.key} f={f} value={options[f.key]} onChange={(v) => setWidgetOption(kind, f.key, v)} />
+                  <FieldRow key={f.key} f={f} value={options[f.key]} onChange={(v) => edit(f.key, v)} />
                 ))}
                 {linked && <p className="text-caption text-text-tertiary">위 미리보기는 예시 그림이에요. 방송 화면에는 투네이션 위젯이 그대로 떠서 이미지·소리까지 계정 설정대로 나와요.</p>}
                 {tab === tabs[0].id && <WebOnlyNote kind={kind} />}
@@ -124,8 +148,44 @@ function PresetGroupField() {
           </option>
         ))}
       </select>
-      <span className="block mt-1 text-micro text-text-tertiary">바꾸면 방송 중인 알림도 바로 이 그룹의 모양으로 나와요. 아래 칸은 이 그룹의 1번 프리셋이에요.</span>
+      <span className="block mt-1 text-micro text-text-tertiary">바꾸면 방송 중인 알림도 바로 이 그룹의 모양으로 나와요.</span>
     </label>
+  );
+}
+
+/** 켜진 프리셋이 지금 고른 것 하나뿐인지 (모두 끄면 서버가 저장을 받지 않는다) */
+const isLastPreset = () => {
+  const { presets, preset } = syncStore.get();
+  return !presets.some((p) => p.on && p.id !== preset);
+};
+
+/** 통합 알림창: 고칠 프리셋 고르기 (후원 금액마다 다른 알림). 추가·삭제는 웹에서 */
+function PresetPicker() {
+  const presets = useStore(syncStore, (s) => s.presets);
+  const preset = useStore(syncStore, (s) => s.preset);
+  const state = useStore(syncStore, (s) => statusOf(s, 'toonAlert').state);
+  if (!presets.length) return null;
+  return (
+    <div>
+      <span className="block text-caption text-text-secondary mb-1">프리셋</span>
+      <div role="radiogroup" aria-label="프리셋" className="max-h-[164px] overflow-y-auto rounded-control border border-line divide-y divide-line">
+        {presets.map((p) => (
+          <button
+            key={p.id}
+            role="radio"
+            aria-checked={p.id === preset}
+            disabled={p.id !== preset && state !== 'synced' && state !== 'readonly'}
+            onClick={() => widgetSync.selectPreset(p.id)}
+            className={`w-full h-10 px-3 flex items-center gap-2 text-left text-body ${p.id === preset ? 'bg-brand-tint font-bold text-text' : 'text-text-secondary hover:bg-surface-raised'}`}
+          >
+            <span className="w-6 font-num">{p.no}</span>
+            <span className="flex-1">{p.exact ? <>{p.min.toLocaleString()}캐시</> : <>{p.min.toLocaleString()}캐시 이상</>}</span>
+            {!p.on && <Tag tone="muted">꺼짐</Tag>}
+          </button>
+        ))}
+      </div>
+      <span className="block mt-1 text-micro text-text-tertiary">후원 금액에 맞는 프리셋이 떠요. 고른 프리셋의 설정이 아래에 나와요.</span>
+    </div>
   );
 }
 
@@ -171,6 +231,11 @@ function FieldRow({ f, value, onChange }: { f: Field; value: string | number | b
         <Seg label={f.label} value={String(value ?? f.options[0][0])} options={f.options} onChange={onChange} />
       ) : f.type === 'select' ? (
         <select aria-label={f.label} value={String(value ?? '')} onChange={(e) => onChange(e.target.value)} className={inputCls}>
+          {value === WEB_VALUE && (
+            <option value={WEB_VALUE} disabled>
+              웹에서 정한 값
+            </option>
+          )}
           {f.options.map(([v, l]) => (
             <option key={v} value={v}>
               {l}

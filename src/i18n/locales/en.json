@@ -2191,5 +2191,21 @@
 "벽지 모양은 [웹에서 관리]에서 정해요. 리모컨 후원 목록에서 [벽지 등록]한 후원이 붙어요.": "Set the wallpaper design in [Manage on web]. Donations you add with [Add to wallpaper] in the remote's donation list appear here.",
 "통합 알림창에 테스트 알림": "Send a test alert to the alert box",
 "투네이션에 로그인하면 방송 화면의 실제 알림창에 떠요 (하루 횟수가 정해져 있어요).": "After you log in to Toonation, it shows on your real alert box on stream (limited per day).",
-"위 미리보기는 예시 그림이에요. 방송 화면에는 투네이션 위젯이 그대로 떠서 이미지·소리까지 계정 설정대로 나와요.": "The preview above is a sample. On stream, your actual Toonation widget is shown, with images and sound from your account settings."
+"위 미리보기는 예시 그림이에요. 방송 화면에는 투네이션 위젯이 그대로 떠서 이미지·소리까지 계정 설정대로 나와요.": "The preview above is a sample. On stream, your actual Toonation widget is shown, with images and sound from your account settings.",
+"프리셋은 하나 이상 켜 두어야 해요.": "Keep at least one preset on.",
+"바꾸면 방송 중인 알림도 바로 이 그룹의 모양으로 나와요.": "Alerts on stream switch to this group right away.",
+"프리셋": "Presets",
+"후원 금액에 맞는 프리셋이 떠요. 고른 프리셋의 설정이 아래에 나와요.": "The preset matching the donation amount is shown. Its settings appear below.",
+"웹에서 정한 값": "Set on the web",
+"글꼴, 알림 이미지·효과음, 보이스, 영상 최대 길이, 시그니처·룰렛 목록, 프리셋 추가·삭제는 [웹에서 관리]에서 정해요.": "Fonts, alert images and sounds, voices, max video length, signature and roulette lists, and adding or deleting presets are set in [Manage on web].",
+"프리셋 설정": "Preset settings",
+"이 프리셋 사용": "Use this preset",
+"알림 금액": "Alert amount",
+"금액 조건": "Amount condition",
+"이상": "Or more",
+"해당 금액만": "Exact amount only",
+"이미지 아래 글자": "Text below image",
+"이미지에 겹친 글자": "Text over image",
+"고른 프리셋이 웹에서 지워졌어요": "The selected preset was deleted on the web",
+"웹에서 프리셋 그룹이 바뀌었어요": "The preset group was changed on the web"
 }

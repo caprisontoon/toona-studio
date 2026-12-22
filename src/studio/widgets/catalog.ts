@@ -109,7 +109,7 @@ const CHAT_STYLES: [string, string][] = [
  * 스튜디오에는 방송 화면에 보이는 모양과 방송 전·중에 자주 바꾸는 값만 둔다. 한 번 정하면 되는 후원 규칙·목록·파일 등록·글꼴은 웹에서 한다.
  */
 export const WEB_ONLY: Partial<Record<WidgetKind, string>> = {
-  toonAlert: '글꼴, 알림 이미지·효과음, 보이스, 영상 최대 길이, 시그니처·룰렛 목록, 프리셋 만들기는 [웹에서 관리]에서 정해요.',
+  toonAlert: '글꼴, 알림 이미지·효과음, 보이스, 영상 최대 길이, 시그니처·룰렛 목록, 프리셋 추가·삭제는 [웹에서 관리]에서 정해요.',
   toonChat: '글꼴과 채팅이 나타나고 사라지는 효과는 [웹에서 관리]에서 정해요.',
   toonQr: '코드 스타일, 테두리 색, 로고, QR 내려받기는 [웹에서 관리]에서 해요.',
   toonGoal: '글꼴, 글자 외곽선, 시작하는 날은 [웹에서 관리]에서 정해요.',
@@ -129,6 +129,13 @@ export const WEB_ONLY: Partial<Record<WidgetKind, string>> = {
   toonCrew: '크루원, 점수 규칙, 리더보드 모양은 [웹에서 관리]에서 정해요.',
 };
 
+/** 통합 알림창에서 고른 프리셋마다 다른 탭 (위에 프리셋 고르기가 붙는다) */
+export const PRESET_TABS = ['general', 'message'];
+/** 계정(프리셋)에만 있는 칸: 로그인 전에는 숨긴다 */
+export const ACCOUNT_ONLY_KEYS = ['presetOn', 'amountRule'];
+/** 계정에 없는 선택지: 골라도 방송 화면에 반영되지 않으므로 로그인하면 숨긴다 (설정 칸 key → 값) */
+export const PC_ONLY_OPTIONS: Partial<Record<WidgetKind, Record<string, string>>> = { toonAlert: { layout: 'text', effectOut: 'none' } };
+
 /** 설정 창에서 뺀 칸 중 계정에도 없는 값. 예전에 바꿔 둔 값이 남아 못 고치는 일이 없게 저장된 값을 버리고 기본값을 쓴다 */
 export const DROPPED_OPTIONS: Partial<Record<WidgetKind, string[]>> = {
   toonAlert: ['ttsVoice', 'sound'],
@@ -146,12 +153,16 @@ export const WIDGET_TABS: Record<WidgetKind, WidgetTab[]> = {
   toonAlert: [
     {
       id: 'general',
-      label: '기본 설정',
+      label: '프리셋 설정',
       fields: [
-        { type: 'seg', key: 'layout', label: '알림 레이아웃', options: [['above', '이미지 위 글자'], ['text', '글자만'], ['side', '이미지 옆 글자']] },
+        { type: 'toggle', key: 'presetOn', label: '이 프리셋 사용' },
+        { type: 'number', key: 'minAmount', label: '알림 금액', unit: '캐시' },
+        { type: 'seg', key: 'amountRule', label: '금액 조건', options: [['min', '이상'], ['exact', '해당 금액만']] },
+        { type: 'seg', key: 'layout', label: '알림 레이아웃', options: [['above', '이미지 아래 글자'], ['overlay', '이미지에 겹친 글자'], ['text', '글자만'], ['side', '이미지 옆 글자']] },
         { type: 'select', key: 'effect', label: '나타날 때 효과', options: [['bounce', '통통 (Bounce In)'], ['fade', '서서히 (Fade In)'], ['slide', '밀어서 (Slide In)']] },
         { type: 'select', key: 'effectOut', label: '사라질 때 효과', options: [['fade', '서서히 (Fade Out)'], ['slide', '밀어서 (Slide Out)'], ['none', '바로']] },
-        { type: 'range', key: 'duration', label: '알림 노출 시간', min: 2, max: 15, unit: '초' },
+        { type: 'range', key: 'duration', label: '알림 노출 시간', min: 3, max: 15, unit: '초' },
+        { type: 'range', key: 'soundVolume', label: '알림 효과음 볼륨', min: 0, max: 100, unit: '%' },
       ],
     },
     {
@@ -186,11 +197,9 @@ export const WIDGET_TABS: Record<WidgetKind, WidgetTab[]> = {
     },
     {
       id: 'donation',
-      label: '소리·최소 금액',
+      label: '보이스',
       fields: [
-        { type: 'number', key: 'minAmount', label: '알림 최소 금액', unit: '캐시 이상' },
         { type: 'toggle', key: 'tts', label: 'TTS(보이스)로 읽기', desc: '후원 메시지를 음성으로 읽어요' },
-        { type: 'range', key: 'soundVolume', label: '알림 효과음 볼륨', min: 0, max: 100, unit: '%' },
       ],
     },
     {

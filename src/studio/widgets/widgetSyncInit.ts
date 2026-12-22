@@ -12,6 +12,8 @@ let sync: WidgetSync | null = null;
 export const widgetSync = {
   reload: (kind: WidgetKind) => sync?.reload(kind),
   retry: (kind: WidgetKind) => sync?.retry(kind),
+  refresh: (kind: WidgetKind) => void sync?.refresh(kind),
+  selectPreset: (id: string) => sync?.selectPreset(id),
   switchGroup: (idx: number) => void sync?.switchGroup(idx),
 };
 

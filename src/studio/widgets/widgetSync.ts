@@ -11,7 +11,7 @@
 import { createStore } from '../../state/store';
 import type { HttpResult, ServerCall } from '../../api/toonaServer';
 import { PRESET_GROUPS, WIDGET_API, groupCallOk, parsePresetGroups, switchGroupCall, type PresetGroup } from '../../api/widgetApis';
-import { canSaveTo, saveCall, webUrlFor, type Conf, type WidgetApi } from '../../api/widgetSettings';
+import { canSaveTo, saveCall, webUrlFor, type AlertPreset, type Conf, type WidgetApi } from '../../api/widgetSettings';
 import type { WidgetKind, WidgetOptions } from '../store';
 
 /** readonly = 받기만 하는 서버(운영). 바꾼 값은 이 PC에만 있다 */
@@ -34,9 +34,13 @@ export interface SyncSnapshot {
   status: Partial<Record<WidgetKind, KindStatus>>;
   /** 통합 알림창의 텍스트 후원 프리셋 그룹 (못 받았으면 빈 목록) */
   groups: PresetGroup[];
+  /** 쓰는 그룹의 텍스트 후원 프리셋 목록과, 설정 창에서 고치고 있는 프리셋 */
+  presets: AlertPreset[];
+  preset: string;
 }
+const EMPTY: SyncSnapshot = { host: '', connected: false, status: {}, groups: [], presets: [], preset: '' };
 
-export const syncStore = createStore<SyncSnapshot>({ host: '', connected: false, status: {}, groups: [] });
+export const syncStore = createStore<SyncSnapshot>(EMPTY);
 
 /** 위젯 하나의 동기화 상태 (서버 규칙이 없거나 로그인 전이면 'local') */
 export function statusOf(s: SyncSnapshot, kind: WidgetKind, apis: Partial<Record<WidgetKind, WidgetApi>> = WIDGET_API): KindStatus {
@@ -55,6 +59,9 @@ export interface SyncDeps {
   notify(message: string): void;
 }
 
+/** 고치던 대상이 웹에서 바뀌어 저장할 곳이 없다 → [다시 시도]는 저장이 아니라 계정 설정을 새로 받는다 */
+class StaleError extends Error {}
+
 const ok = (r: HttpResult) => r.status >= 200 && r.status < 300;
 type Apis = Partial<Record<WidgetKind, WidgetApi>>;
 
@@ -66,6 +73,8 @@ export class WidgetSync {
   /** 저장 중인 위젯. 저장은 위젯마다 한 번에 하나씩 (먼저 보낸 저장이 나중 저장을 덮지 않게) */
   private saving = new Set<WidgetKind>();
   private applying = false;
+  /** 조용히 다시 받는 중 (refresh) */
+  private refreshing = false;
 
   constructor(
     private deps: SyncDeps,
@@ -84,6 +93,23 @@ export class WidgetSync {
 
   private kinds(): WidgetKind[] {
     return Object.keys(this.apis) as WidgetKind[];
+  }
+
+  /** 위젯의 서버 규칙. 프리셋이 있는 위젯이면 고른 프리셋을 고치는 규칙 */
+  private apiOf(kind: WidgetKind): WidgetApi | undefined {
+    const api = this.apis[kind];
+    const preset = this.store.get().preset;
+    return api?.forPreset && preset ? api.forPreset(preset) : api;
+  }
+
+  /** 받은 설정의 프리셋 목록을 넣는다. 고르던 프리셋이 없어졌으면 1번으로 옮기고, 그 값을 모두 새로 받게 한다 */
+  private setPresets(kind: WidgetKind, conf: Conf) {
+    const list = this.apis[kind]?.presets?.(conf);
+    if (!list) return;
+    const s = this.store.get();
+    const preset = list.some((p) => p.id === s.preset) ? s.preset : (list[0]?.id ?? '');
+    if (preset !== s.preset && s.preset) this.base.delete(kind);
+    if (preset !== s.preset || JSON.stringify(list) !== JSON.stringify(s.presets)) this.store.set({ presets: list, preset });
   }
 
   /** 계정과 짝이 있는 칸 중 마지막으로 맞춘 뒤 바뀐 것 */
@@ -111,7 +137,7 @@ export class WidgetSync {
   async enter(host: string) {
     this.leave();
     const gen = ++this.gen;
-    this.store.set({ host, connected: true, status: {}, groups: [] });
+    this.store.set({ ...EMPTY, host, connected: true });
     await Promise.all([...this.kinds().map((k) => this.load(k, gen)), ...(this.apis.toonAlert ? [this.loadGroups(gen)] : [])]);
   }
 
@@ -122,7 +148,7 @@ export class WidgetSync {
     this.timers.clear();
     this.saving.clear();
     this.base.clear();
-    this.store.set({ host: '', connected: false, status: {}, groups: [] });
+    this.store.set(EMPTY);
   }
 
   /** 계정 설정 다시 받기 ([다시 시도], 위젯 설정 창을 열 때). 아직 계정에 못 보낸 칸은 덮지 않는다 */
@@ -137,7 +163,7 @@ export class WidgetSync {
     try {
       const res = await this.deps.call({ ...PRESET_GROUPS });
       const groups = ok(res) ? parsePresetGroups(res.body) : null;
-      if (gen === this.gen && groups) this.store.set({ groups });
+      if (gen === this.gen && groups && JSON.stringify(groups) !== JSON.stringify(this.store.get().groups)) this.store.set({ groups });
     } catch {
       /* 목록을 못 받으면 고르기 칸만 안 보인다 */
     }
@@ -156,8 +182,45 @@ export class WidgetSync {
       if (gen !== this.gen) return;
       this.deps.notify('프리셋 그룹을 바꾸지 못했어요. 잠시 뒤 다시 해 주세요.');
     }
+    // 다른 그룹의 프리셋이므로 1번부터 모두 새로 받는다
+    this.base.delete('toonAlert');
+    this.store.set({ preset: '' });
     // 실패했어도 서버에서 실제로 쓰는 그룹과 설정을 다시 받아 맞춘다
     await Promise.all([this.load('toonAlert', gen), this.loadGroups(gen)]);
+  }
+
+  /** 설정 창에서 고칠 프리셋 고르기. 저장 중이거나 못 한 값이 있으면 다른 프리셋에 섞이지 않게 막는다 */
+  selectPreset(id: string) {
+    const s = this.store.get();
+    const state = s.status.toonAlert?.state;
+    if (id === s.preset || !s.presets.some((p) => p.id === id) || (state !== 'synced' && state !== 'readonly')) return;
+    this.base.delete('toonAlert');
+    this.store.set({ preset: id });
+    void this.load('toonAlert', this.gen);
+  }
+
+  /**
+   * 조용히 다시 받기: 설정 창이 열려 있는 동안 몇 초마다 불러, 크리에이터 페이지에서 바꾼 값을 바로 보여 준다.
+   * 상태 표시를 바꾸지 않고, 저장할 것이 있거나 바쁘면 건너뛴다. 실패해도 다음 차례에 다시 받으므로 알리지 않는다.
+   */
+  async refresh(kind: WidgetKind) {
+    const api = this.apis[kind];
+    const gen = this.gen;
+    const preset = this.store.get().preset;
+    const idle = () => {
+      const state = this.store.get().status[kind]?.state;
+      return gen === this.gen && preset === this.store.get().preset && this.base.has(kind) && (state === 'synced' || state === 'readonly') && !this.timers.has(kind) && !this.saving.has(kind);
+    };
+    if (!api || this.refreshing || !idle()) return;
+    this.refreshing = true;
+    try {
+      const [conf] = await Promise.all([this.fetchConf(api), kind === 'toonAlert' ? this.loadGroups(gen) : null]);
+      if (idle()) this.take(kind, conf);
+    } catch {
+      /* 다음 차례에 다시 받는다 */
+    } finally {
+      this.refreshing = false;
+    }
   }
 
   /** 서버에서 지금 설정을 받는다 */
@@ -176,19 +239,28 @@ export class WidgetSync {
     try {
       const conf = await this.fetchConf(api);
       if (gen !== this.gen) return;
-      const patch = api.fromServer(conf);
-      const now = this.deps.read(kind);
-      // 다시 받을 때: 아직 계정에 못 보낸 칸은 덮지 않는다 (로그인하고 처음 받을 때는 계정이 기준이라 모두 덮는다)
-      const mine = this.changedKeys(kind, now);
-      const pcOnly = this.pcOnly(api, now, conf);
-      this.base.set(kind, { ...now, ...omit(patch, pcOnly) } as WidgetOptions);
-      this.apply(kind, omit(patch, [...mine, ...pcOnly]));
-      this.setSynced(kind, pcOnly.length > 0);
-      if (mine.length) this.changed(kind);
+      this.take(kind, conf);
     } catch (e) {
       if (gen !== this.gen) return;
       this.setStatus(kind, { state: 'error', failed: 'load', error: `계정 설정을 받지 못했어요: ${(e as Error).message}` });
     }
+  }
+
+  /** 받은 계정 설정을 스튜디오에 넣고 '맞춤'으로 표시한다 */
+  private take(kind: WidgetKind, conf: Conf) {
+    this.setPresets(kind, conf);
+    const api = this.apiOf(kind)!;
+    const patch = api.fromServer(conf);
+    const now = this.deps.read(kind);
+    // 다시 받을 때: 아직 계정에 못 보낸 칸은 덮지 않는다 (로그인·프리셋 고르기 뒤 처음 받을 때는 계정이 기준이라 모두 덮는다)
+    const mine = this.changedKeys(kind, now);
+    const pcOnly = this.base.has(kind) ? this.pcOnly(api, now, conf) : [];
+    this.base.set(kind, { ...now, ...omit(patch, pcOnly) } as WidgetOptions);
+    const next = omit(patch, [...mine, ...pcOnly]);
+    if (Object.keys(next).some((k) => next[k] !== now[k])) this.apply(kind, next);
+    const st = this.store.get().status[kind];
+    if ((st?.state !== 'synced' && st?.state !== 'readonly') || !!st.partial !== pcOnly.length > 0) this.setSynced(kind, pcOnly.length > 0);
+    if (mine.length) this.changed(kind);
   }
 
   /** 스튜디오에서 설정이 바뀌었을 때 (studioStore 구독에서 부른다) */
@@ -220,7 +292,7 @@ export class WidgetSync {
 
   private async save(kind: WidgetKind, gen: number) {
     this.timers.delete(kind);
-    const api = this.apis[kind];
+    const api = this.apiOf(kind);
     if (!api || this.saving.has(kind)) return; // 저장 중이면 끝난 뒤 이어서 보낸다
     const opts = this.deps.read(kind);
     const keys = this.changedKeys(kind, opts);
@@ -230,18 +302,24 @@ export class WidgetSync {
     try {
       const latest = await this.fetchConf(api);
       if (gen !== this.gen) return;
+      const preset = this.store.get().preset;
+      if (api.presets && preset && !api.presets(latest).some((p) => p.id === preset)) throw new StaleError('고른 프리셋이 웹에서 지워졌어요');
       const { conf, skipped } = api.toServer(opts, latest, keys);
       if (keys.length > skipped.length) {
         const ctx = api.context ? await this.deps.call({ ...api.context }) : null;
         if (gen !== this.gen) return;
         const vars = ctx && api.saveVars ? api.saveVars(ctx.body) : undefined;
         if (vars === null) throw new Error('저장할 프리셋 그룹을 찾지 못했어요');
+        // 그 사이 웹에서 다른 그룹으로 바꿨으면 엉뚱한 프리셋을 덮지 않게 멈춘다
+        const known = this.store.get().groups.find((g) => g.active)?.idx;
+        if (vars && known !== undefined && vars.group !== known) throw new StaleError('웹에서 프리셋 그룹이 바뀌었어요');
         const res = await this.deps.call(saveCall(api, conf, vars));
         if (gen !== this.gen) return;
         if (!ok(res)) throw new Error(`서버 응답 ${res.status}`);
         if (api.saved && !api.saved(res.body)) throw new Error('서버가 저장을 받지 않았어요');
       }
       // 이번에 보내지 않은 칸은 방금 받은 계정 값으로 맞춘다 (크리에이터 페이지에서 바꾼 값). 보낸 칸은 쓰는 중일 수 있어 건드리지 않는다
+      this.setPresets(kind, conf);
       const now = this.deps.read(kind);
       const fresh = api.fromServer(conf);
       const pcOnly = this.pcOnly(api, opts, conf);
@@ -252,7 +330,9 @@ export class WidgetSync {
       done = true;
     } catch (e) {
       if (gen !== this.gen) return;
-      this.setStatus(kind, { state: 'error', failed: 'save', error: `계정에 저장하지 못했어요: ${(e as Error).message}` });
+      const stale = e instanceof StaleError;
+      if (stale) this.base.delete(kind);
+      this.setStatus(kind, { state: 'error', failed: stale ? 'load' : 'save', error: `계정에 저장하지 못했어요: ${(e as Error).message}` });
       this.deps.notify('위젯 설정을 투네이션 계정에 저장하지 못했어요. 이 PC에는 저장돼 있어요.');
     } finally {
       if (gen === this.gen) this.saving.delete(kind);

@@ -97,7 +97,7 @@ describe('위젯별 서버 규칙', () => {
       voting: { enabled: 0, layout: 1 },
       extra_painting_removed: ['item2'],
     };
-    expect(read('toonAlert', conf)).toEqual({ fontSize: 36, template: '{닉네임}님 {금액}원', tts: true, videoMax: 300, alertVote: false });
+    expect(read('toonAlert', conf)).toEqual({ layout: 'overlay', fontSize: 36, template: '{닉네임}님 {금액}원', tts: true, videoMax: 300, alertVote: false });
     const { body, call, skipped } = send('toonAlert', conf, { fontSize: 50, alertVote: true, layout: 'text' });
     expect(skipped).toEqual(['layout']);
     expect(body).toMatchObject({ donation: { item1: { text_size: 50, layout: 2 }, item2: { text_size: 20 }, tts: { voice: 'v' }, mediashare: { duration_max: 300 } }, voting: { enabled: 1, layout: 1 }, extra_painting_removed: [] });
@@ -105,6 +105,18 @@ describe('위젯별 서버 규칙', () => {
     const vars = WIDGET_API.toonAlert!.saveVars!;
     expect(vars({ data: { groups: [{ idx: 1, isActive: false }, { idx: 2, isActive: true }] } })).toEqual({ group: 2 });
     expect(vars({ data: { groups: [] } })).toBeNull();
+  });
+
+  it('통합 알림창 프리셋: 목록을 읽고, 고른 프리셋만 고친다', () => {
+    const conf = { donation: { item2: { donation_min: 5000, cash_type: 1, enabled: 0, layout: 9, text_size: 20 }, item1: { donation_min: 1000, cash_type: 0, enabled: 1, text_size: 36 }, tts: {} } };
+    const base = WIDGET_API.toonAlert!;
+    expect(base.presets!(conf)).toEqual([{ id: 'item1', no: 1, min: 1000, exact: false, on: true }, { id: 'item2', no: 2, min: 5000, exact: true, on: false }]);
+    const second = base.forPreset!('item2');
+    // 스튜디오에 없는 값(layout 9)은 '웹에서 정한 값'으로 보이고 그대로 남는다
+    expect(second.fromServer(conf)).toMatchObject({ presetOn: false, minAmount: 5000, amountRule: 'exact', layout: 'web', fontSize: 20 });
+    const r = second.toServer({ presetOn: true, minAmount: 50, fontSize: 24, layout: 'web' }, conf, ['presetOn', 'minAmount', 'fontSize', 'layout']);
+    expect(r.skipped).toEqual(['minAmount']); // 100캐시보다 작으면 서버가 받지 않는다
+    expect(r.conf).toMatchObject({ donation: { item1: { text_size: 36, enabled: 1 }, item2: { donation_min: 5000, enabled: 1, layout: 9, text_size: 24 } } });
   });
 
   it('프리셋 그룹 목록: 순서대로, 모양이 다르면 null', () => {

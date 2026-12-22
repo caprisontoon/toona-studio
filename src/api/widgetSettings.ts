@@ -10,7 +10,21 @@ import { isProductionHost, type ServerCall } from './toonaServer';
 export type Conf = Record<string, unknown>;
 type Value = string | number | boolean;
 
+/** 통합 알림창의 텍스트 후원 프리셋 한 줄 (고르기 목록용) */
+export interface AlertPreset {
+  /** 서버 이름 (item1, item2 …) */
+  id: string;
+  no: number;
+  /** 적용 금액. exact면 딱 그 금액일 때만, 아니면 그 금액 이상 */
+  min: number;
+  exact: boolean;
+  on: boolean;
+}
+
 export interface WidgetApi {
+  /** 프리셋이 여러 개인 위젯: 목록 읽기 · 고른 프리셋을 고치는 규칙 */
+  presets?(conf: Conf): AlertPreset[];
+  forPreset?(id: string): WidgetApi;
   /** 설정 받기. 경로의 {hash}는 메인 프로세스가 로그인 세션의 해시로 채운다 */
   load: Pick<ServerCall, 'method' | 'base' | 'path'>;
   /** 설정 저장. data = 폼의 data 칸에 JSON 하나, fields = 값마다 폼 칸 하나 (둘 다 multipart), json = JSON 본문 */
