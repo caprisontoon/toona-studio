@@ -100,6 +100,10 @@ export interface EngineSource {
   display?: 'both' | 'horizontal' | 'vertical';
   /** 가로/세로 모드: 세로 화면 위치 (있을 때만 세로 화면에 넣는다) */
   v?: { x: number; y: number; w: number; h: number };
+  /** 로그인한 계정의 투네이션 위젯 페이지를 그대로 띄울 소스 (화면이 표시 → 메인 프로세스가 주소를 채운다) */
+  account?: boolean;
+  /** 투네이션 위젯 페이지 주소. 계정 비밀값(해시)이 들어 있어 화면(렌더러)·기록에는 남기지 않는다 (electron/widgetPage.ts) */
+  page?: string;
 }
 
 export interface EngineScene {
@@ -281,6 +285,27 @@ export interface InputPlan {
   settings: Record<string, string | number | boolean>;
   /** exact: 소스 픽셀 = 칸 크기 (브라우저·위젯·텍스트), fit: 칸 안에 비율 유지해 맞춤 (캡처·카메라·이미지) */
   fit: 'exact' | 'fit';
+  /** 위젯·텍스트 화면: 믹서의 '위젯 소리' 채널을 따른다 (사용자가 넣은 웹 페이지와 구분) */
+  widget?: boolean;
+}
+
+/**
+ * 투네이션 위젯 페이지를 여는 최소 크기(px). 페이지의 글자·이미지가 px로 정해져 있어(알림 이미지 권장 720×390 + 글자 두 줄)
+ * 소스 칸이 작으면 페이지는 이 크기로 열고 엔진이 칸에 맞춰 줄인다 (글자가 잘리지 않게).
+ */
+const PAGE_MIN = { width: 800, height: 600 };
+/** OBS 브라우저 소스 기본 CSS와 같음: 배경 투명, 스크롤 막대 없음 */
+const PAGE_CSS = 'body { background-color: rgba(0, 0, 0, 0); margin: 0px auto; overflow: hidden; }';
+
+function planWidgetPage(url: string, w: number, h: number): InputPlan {
+  const k = Math.max(1, PAGE_MIN.width / w, PAGE_MIN.height / h);
+  return {
+    type: 'browser_source',
+    // shutdown: 화면에 안 보이는 장면의 알림창은 꺼 둔다. 켜 두면 장면마다 넣은 알림창이 같은 소리를 겹쳐 낸다
+    settings: { url, width: Math.round(w * k), height: Math.round(h * k), reroute_audio: true, shutdown: true, css: PAGE_CSS },
+    fit: 'fit',
+    widget: true,
+  };
 }
 
 /** 위젯·텍스트는 앱이 띄우는 로컬 화면(같은 React 위젯)을 브라우저 소스로 넣는다 → 미리보기와 방송 모양이 같다 */
@@ -331,7 +356,8 @@ export function planInput(src: EngineSource, overlayBase: string): InputPlan {
       return { type: 'browser_source', settings: { url: String(o.url ?? 'about:blank'), width: Number(o.width ?? w), height: Number(o.height ?? h), reroute_audio: true }, fit: 'fit' };
     default:
       // 텍스트·투네이션 위젯
-      return { type: 'browser_source', settings: { url: overlayUrl(overlayBase, src.id), width: w, height: h, reroute_audio: true, shutdown: false, css: '' }, fit: 'exact' };
+      if (src.page) return planWidgetPage(src.page, w, h);
+      return { type: 'browser_source', settings: { url: overlayUrl(overlayBase, src.id), width: w, height: h, reroute_audio: true, shutdown: false, css: '' }, fit: 'exact', widget: true };
   }
 }
 

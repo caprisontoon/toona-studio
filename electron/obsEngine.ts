@@ -736,7 +736,7 @@ export class ObsEngine {
         } else if (!t) {
           const input: OsnInput = osn.InputFactory.create(plan.type, obsInputName(src.id), plan.settings);
           // 위젯 소리(TTS·영상 후원)는 방송에 섞고 스트리머도 듣게 한다 (위젯 화면만: 사용자가 넣은 웹 페이지는 다른 소스처럼)
-          if (plan.type === 'browser_source' && plan.fit === 'exact') input.monitoringType = 2;
+          if (plan.widget) input.monitoringType = 2;
           // 장면 소스 소리(미디어·웹 페이지 등)는 1번 트랙(전체 소리)에만. 위젯 화면은 믹서의 위젯 소리 설정을 따른다
           else
             try {
@@ -749,7 +749,7 @@ export class ObsEngine {
           // 항목을 가로 화면(캔버스)에 붙인다. 엔진은 미리보기와 같은 캔버스의 항목에만 선택 테두리를 그린다 (설치 파일 분석: OSN DrawSelectedSource)
           this.setCanvas(item, this.video);
           item.boundsAlignment = 0;
-          t = { input, item, settingsKey, type: plan.type, transformKey: '', visible: true, filters: newFilterSet(), crop: null, cropKey: '', overlay: plan.type === 'browser_source' && plan.fit === 'exact', volume: 1, fader: null, adv: '' };
+          t = { input, item, settingsKey, type: plan.type, transformKey: '', visible: true, filters: newFilterSet(), crop: null, cropKey: '', overlay: !!plan.widget, volume: 1, fader: null, adv: '' };
           entry.items.set(src.id, t);
           entry.order = '';
           this.itemsAdded = true;

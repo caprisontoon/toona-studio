@@ -20,6 +20,7 @@ import { encodePs } from './updateHelper';
 import { spawn } from 'node:child_process';
 import { Projectors, listMonitors, type ProjectorTarget } from './projector';
 import { SelectionOverlays, cleanPayload, type OverlayName } from './selectionOverlay';
+import { withWidgetPages } from './widgetPage';
 import type { DeviceKind, DisplayRect, EngineSnapshot, OptimizeRequest, RecordOptions, StreamStart, StreamTargetStart, TargetsStart, VideoConfig } from '../src/studio/engineSpec';
 
 const DEV_URL = process.env.VITE_DEV_SERVER_URL;
@@ -393,7 +394,7 @@ ipcMain.handle('engine:status', () => {
   setTimeout(() => engine.replayState(), 0);
   return engine.getStatus();
 });
-ipcMain.on('engine:sync', (_e, snap: EngineSnapshot) => engine.sync(snap));
+ipcMain.on('engine:sync', (_e, snap: EngineSnapshot) => engine.sync(withWidgetPages(snap, srv().widgetAccount())));
 ipcMain.on('engine:video', (_e, v: VideoConfig) => {
   videoConfig = v;
   engine.setVideo(v);

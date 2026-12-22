@@ -11,7 +11,7 @@ import { WidgetView, ZoomFrame } from '../SourceView';
 import { ChildWindow } from '../Window';
 import { KIND_META, activeScene, addSource, setWidgetOption, studioStore, updateSource, type WidgetKind, type WidgetOptions } from '../store';
 import { WEB_ONLY, WIDGET_INFO, WIDGET_TABS, type Field } from './catalog';
-import { fireTest } from '../testWidgets';
+import { fireAlertTest, fireTest } from '../testWidgets';
 import { DraftNumber } from '../../components/ui';
 import { statusOf, syncStore, widgetWebUrl } from './widgetSync';
 import { widgetSync } from './widgetSyncInit';
@@ -92,6 +92,7 @@ export function WidgetEditor({ kind }: { kind: WidgetKind }) {
                     {pcOnly(f) && <p className="mt-1 text-micro text-text-tertiary">이 PC에만 저장돼요 (계정 설정에 없는 값)</p>}
                   </div>
                 ))}
+                {kind === 'toonAlert' && linked && <p className="text-caption text-text-tertiary">위 미리보기는 예시 그림이에요. 방송 화면에는 투네이션 알림창이 그대로 떠서 이미지·소리까지 계정 설정대로 나와요.</p>}
                 {tab === tabs[0].id && <WebOnlyNote kind={kind} />}
               </div>
             )}
@@ -142,7 +143,7 @@ function Preview({ kind, options }: { kind: WidgetKind; options: WidgetOptions }
         </ZoomFrame>
       </div>
       {TEST_KINDS.includes(kind) && (
-        <SBtn size="sm" variant="secondary" className="absolute right-3 bottom-3" onClick={() => fireTest('text')}>
+        <SBtn size="sm" variant="secondary" className="absolute right-3 bottom-3" onClick={() => (kind === 'toonAlert' ? void fireAlertTest() : fireTest('text'))}>
           테스트 알림
         </SBtn>
       )}

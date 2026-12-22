@@ -6,11 +6,12 @@
 import { api } from '../state/app';
 import { createStore } from '../state/store';
 import { dataStore } from '../state/stores';
+import { dataSource } from '../lib/dataSource';
 import { desktop } from '../platform';
 import { useEffect, useState } from 'react';
 import { useStore } from '../state/store';
 import { BLACK_SCENE_ID, PROGRAM_COPY_PREFIX, parseResolution, type DeviceKind, type DeviceList, type EngineEvent, type EngineSnapshot, type EngineStats, type EngineStatus, type OptimizeResult, type OverlayState, estimateSettings } from './engineSpec';
-import { isWidget, sid, studioStore, verticalRect, type Scene, type StudioState } from './store';
+import { isWidget, sid, studioStore, verticalRect, type Scene, type SourceKind, type StudioState } from './store';
 import { targetLabel } from './streamTargets';
 import { DropWatch, dropAlertText } from './dropWatch';
 
@@ -78,7 +79,13 @@ export function useEngineNotice(): string | null {
 
 // ------------------------------------------------------------------ 모습 만들기
 
-export function buildSnapshot(s: StudioState): EngineSnapshot {
+/** 로그인하면 스튜디오가 그리지 않고 투네이션 위젯 페이지를 그대로 띄우는 위젯 (주소는 electron/widgetPage.ts) */
+const ACCOUNT_PAGES: SourceKind[] = ['toonAlert'];
+
+/** 투네이션 서버 모드로 로그인했는지 (체험용 목업이면 예시 위젯을 그대로 쓴다) */
+export const accountLinked = () => dataSource === 'server' && dataStore.get().session.phase === 'ready';
+
+export function buildSnapshot(s: StudioState, linked = accountLinked()): EngineSnapshot {
   // 가로/세로 모드: 세로 화면 위치(v)와 보일 화면(display)을 같이 보낸다. 끄면 세로 전용 소스는 뺀다
   const sources = (sc: Scene) =>
     sc.sources
@@ -94,6 +101,7 @@ export function buildSnapshot(s: StudioState): EngineSnapshot {
         options: x.options,
         filters: x.filters,
         xf: x.xf,
+        ...(linked && ACCOUNT_PAGES.includes(x.kind) ? { account: true } : {}),
         ...(s.dualOutput ? { display: x.display ?? 'both', v: verticalRect(x) } : {}),
       }));
   const scenes: EngineSnapshot['scenes'] = s.scenes.map((sc) => ({ id: sc.id, sources: sources(sc) }));
@@ -191,6 +199,13 @@ export function initEngine() {
     pushOverlay();
   });
   dataStore.subscribe(pushOverlay);
+  // 로그인·로그아웃하면 계정 위젯 페이지를 띄우거나 뗀다
+  let linked = accountLinked();
+  dataStore.subscribe(() => {
+    if (linked === accountLinked()) return;
+    linked = !linked;
+    pushSnapshot();
+  });
   // 엔진이 다시 준비되면 처음부터 다시 보낸다. 준비될 때마다 이어갈 방송이 있는지 묻는다 (켤 때·엔진이 멈췄다 다시 켜졌을 때)
   let wasReady = false;
   engineStore.subscribe(() => {

@@ -14,7 +14,7 @@ import { hasEngine, saveReplay, toggleRecording, toggleReplay, toggleVirtualCam 
 import { SBtn } from '../parts';
 import { activeScene, openSettings, studioStore, type Page } from '../store';
 import { MODE_MESSAGES, outputsBusy, requestDualOutput, requestStudioMode } from '../modes';
-import { fireTest, TESTS } from '../testWidgets';
+import { fireAlertTest, fireTest, TESTS } from '../testWidgets';
 import { ProjectorItems, useMonitors } from '../Projector';
 import { targetLabel } from '../streamTargets';
 import { PANELS } from '../dock/panels';
@@ -250,7 +250,10 @@ export function StatusBar() {
         <FlaskConical size={15} /> 테스트 위젯
       </button>
       <Popover anchor={testBtn.current} open={testOpen} onClose={() => setTestOpen(false)} side="top" align="right" className="w-64 p-2">
-        <div className="px-1 pb-1.5 text-caption font-bold text-text-secondary">미리보기에 테스트 알림 띄우기</div>
+        <SBtn size="sm" variant="primary" className="w-full mb-2" onClick={() => void fireAlertTest()}>
+          통합 알림창에 테스트 알림
+        </SBtn>
+        <div className="px-1 pb-1.5 text-caption font-bold text-text-secondary">다른 위젯에 테스트 후원 넣기</div>
         <div className="grid grid-cols-2 gap-1.5">
           {TESTS.map((t) => (
             <SBtn key={t.kind} size="sm" variant="secondary" onClick={() => fireTest(t.kind)}>
@@ -258,7 +261,7 @@ export function StatusBar() {
             </SBtn>
           ))}
         </div>
-        <p className="px-1 pt-2 text-micro text-text-tertiary">이 PC의 미리보기에만 보여요. 방송 알림창 테스트는 투네이션 서버 API 확인 후 연결해요.</p>
+        <p className="px-1 pt-2 text-micro text-text-tertiary">위 버튼은 로그인한 계정의 실제 알림창에 뜨고 하루 횟수가 정해져 있어요. 아래 버튼은 이 PC에서만 흉내 내요.</p>
       </Popover>
       <button
         aria-label={vcam === 'off' ? '가상 카메라 켜기' : '가상 카메라 끄기'}

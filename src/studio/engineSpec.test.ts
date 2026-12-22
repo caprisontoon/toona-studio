@@ -16,6 +16,14 @@ describe('소스 → OBS 입력', () => {
     }
   });
 
+  it('계정 위젯 페이지: 작은 칸이면 크게 열어 칸에 맞춰 줄이고, 안 보일 때는 끈다', () => {
+    const s = src('toonAlert', { page: 'https://dev.example/widget/alertbox/h' });
+    const p = planInput(s, base); // 칸 960×270 → 높이 600에 맞춰 2.22배
+    expect(p).toMatchObject({ type: 'browser_source', fit: 'fit', widget: true, settings: { url: s.page, width: 2133, height: 600, shutdown: true } });
+    expect(planTransform(s, p)).toMatchObject({ boundsType: 2, bounds: { x: 960, y: 270 } });
+    expect(planInput({ ...s, w: 0.5, h: 0.75 }, base).settings).toMatchObject({ width: 960, height: 810 });
+  });
+
   it('캡처·카메라는 고른 장치를 설정 키에 넣고 칸 안에 맞춘다', () => {
     expect(planInput(src('webcam', { options: { device: 'cam:1' } }), base)).toEqual({ type: 'dshow_input', settings: { video_device_id: 'cam:1' }, fit: 'fit' });
     expect(planInput(src('display', { options: { device: 'm1' } }), base).settings).toEqual({ monitor_id: 'm1', capture_cursor: true });

@@ -147,6 +147,11 @@ export class ToonaServer {
     return { host: this.saved.host, wsBase: this.saved.wsBase, apiHost: this.saved.apiHost ?? '', apiDefault: defaultApiHost(this.saved.host), loggedIn: !!this.sess, method: this.sess?.method, linktag: this.sess?.linktag, hasToken: !!this.sess?.jwt, channels: this.sess?.channels ?? {} };
   }
 
+  /** 위젯 페이지 주소를 만들 계정 정보. 메인 프로세스 안에서만 쓴다 (화면으로 돌려주지 않음) */
+  widgetAccount() {
+    return this.sess ? { host: this.saved.host, hash: this.sess.hash } : null;
+  }
+
   /** 서버 주소 바꾸기. 주소가 바뀌면 로그인 세션은 지운다 */
   configure(host: string, wsBase: string, apiHost?: string) {
     const h = normalizeHost(host) ?? DEFAULT_SERVER_HOST;

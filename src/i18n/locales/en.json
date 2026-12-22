@@ -2189,5 +2189,9 @@
 "뽑기판(상품·확률·수량)과 당첨 리스트 모양은 [웹에서 관리]에서 정해요.": "The draw board (items, odds, quantities) and winner list design: set in [Manage on web].",
 "크루원, 점수 규칙, 리더보드 모양은 [웹에서 관리]에서 정해요.": "Crew members, scoring rules, and leaderboard design: set in [Manage on web].",
 "투표 이름·시간·참여 금액·항목은 [웹에서 관리]에서 만들고, 리모컨에서 시작해요.": "Create poll names, times, entry amounts, and options in [Manage on web], then start them from the remote.",
-"벽지 모양은 [웹에서 관리]에서 정해요. 리모컨 후원 목록에서 [벽지 등록]한 후원이 붙어요.": "Set the wallpaper design in [Manage on web]. Donations you add with [Add to wallpaper] in the remote's donation list appear here."
+"벽지 모양은 [웹에서 관리]에서 정해요. 리모컨 후원 목록에서 [벽지 등록]한 후원이 붙어요.": "Set the wallpaper design in [Manage on web]. Donations you add with [Add to wallpaper] in the remote's donation list appear here.",
+"통합 알림창에 테스트 알림": "Send a test alert to the alert box",
+"다른 위젯에 테스트 후원 넣기": "Add a test donation to other widgets",
+"위 버튼은 로그인한 계정의 실제 알림창에 뜨고 하루 횟수가 정해져 있어요. 아래 버튼은 이 PC에서만 흉내 내요.": "The button above shows on your account's real alert box and has a daily limit. The buttons below only simulate on this PC.",
+"위 미리보기는 예시 그림이에요. 방송 화면에는 투네이션 알림창이 그대로 떠서 이미지·소리까지 계정 설정대로 나와요.": "The preview above is a sample. On stream, your actual Toonation alert box is shown, with images and sound from your account settings."
 }
