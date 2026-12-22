@@ -1,5 +1,5 @@
 // 프로젝터 메뉴: 방송 화면이나 장면 하나를 다른 모니터(전체 화면) 또는 창에 크게 띄운다.
-// 위쪽 메뉴의 [프로젝터] 버튼과 장면 ⋯ 메뉴에서 연다. 웹 화면(엔진 없음)에서는 안내만 한다.
+// 맨 위 메뉴 [보기 › 프로젝터](shell/MenuBar.tsx)와 장면 ⋯ 메뉴에서 연다. 웹 화면(엔진 없음)에서는 안내만 한다.
 import { AppWindow, Monitor } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../state/app';

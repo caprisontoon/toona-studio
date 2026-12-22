@@ -27,6 +27,7 @@ import { TransformWindow } from './studio/TransformWindow';
 import { ChannelWindow } from './studio/ChannelWindow';
 import { TransitionWindow } from './studio/TransitionWindow';
 import { CollectionsWindow } from './studio/CollectionsWindow';
+import { SettingsFileWindow } from './studio/SettingsFileWindow';
 import { useShortcuts } from './studio/shortcuts';
 import { stopStream } from './studio/agent';
 import { SBtn } from './studio/parts';
@@ -55,6 +56,7 @@ function Studio() {
   const channelEditor = useStore(studioStore, (s) => s.channelEditor);
   const transitionOpen = useStore(studioStore, (s) => s.transitionOpen);
   const collectionsOpen = useStore(studioStore, (s) => s.collectionsOpen);
+  const settingsFile = useStore(studioStore, (s) => s.settingsFile);
   const goLive = useStore(studioStore, (s) => s.goLiveOpen);
   const statsOpen = useStore(studioStore, (s) => s.statsOpen);
   const optimizeOpen = useStore(studioStore, (s) => s.optimizeOpen);
@@ -100,6 +102,7 @@ function Studio() {
       {channelEditor && <ChannelWindow id={channelEditor} />}
       {transitionOpen && <TransitionWindow />}
       {collectionsOpen && <CollectionsWindow key={collectionsOpen} />}
+      {settingsFile && <SettingsFileWindow key={settingsFile.mode} {...settingsFile} />}
       {filterEditor && <FiltersWindow key={`${filterEditor.target}:${filterEditor.id}`} target={filterEditor} />}
       {widgetEditor && <WidgetEditor key={widgetEditor} kind={widgetEditor} />}
       {goLive && <GoLiveWindow />}

@@ -1,7 +1,7 @@
 // 창 틀 (스트림랩스 데스크톱 1.22 배치):
-// 제목줄(심볼 · 프로그램 이름 · 버전 · 창 버튼) / 위쪽 메뉴(편집기 · 레이아웃 · 위젯 | 가로/세로 · 스튜디오 모드 · 설정 · 계정) /
+// 제목줄(심볼 · 메뉴(MenuBar.tsx) · 프로그램 이름 · 버전 · 창 버튼) / 위쪽 메뉴(편집기 · 레이아웃 · 위젯 | 가로/세로 · 스튜디오 모드 · 설정 · 계정) /
 // 아래 상태 줄(성능 · 알림 문구 | 테스트 위젯 · 가상 카메라 · 리플레이 · 녹화 · 라이브 하기)
-import { Bell, Circle, Copy, Gauge, History, MonitorUp, Save, Webcam, LayoutGrid, MonitorSmartphone, Minus, Puzzle, Settings, Square, Video, X, Columns2, UserRound, FlaskConical, Radio, Check, PanelsTopLeft } from 'lucide-react';
+import { Bell, Circle, Copy, Gauge, History, Save, Webcam, LayoutGrid, MonitorSmartphone, Minus, Puzzle, Settings, Square, Video, X, Columns2, UserRound, FlaskConical, Radio } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import symbol64 from '../../assets/brand/toonation-symbol-64.png';
 import { APP_VERSION } from '../../state/data';
@@ -12,17 +12,15 @@ import { useStore } from '../../state/store';
 import { DROPPED_WARN, stopStream } from '../agent';
 import { accountLinked, hasEngine, saveReplay, toggleRecording, toggleReplay, toggleVirtualCam } from '../engine';
 import { SBtn } from '../parts';
-import { activeScene, openSettings, studioStore, type Page } from '../store';
+import { openSettings, studioStore, type Page } from '../store';
 import { MODE_MESSAGES, outputsBusy, requestDualOutput, requestStudioMode } from '../modes';
 import { fireAlertTest, fireTest, TESTS } from '../testWidgets';
-import { ProjectorItems, useMonitors } from '../Projector';
 import { targetLabel } from '../streamTargets';
-import { PANELS } from '../dock/panels';
-import { PANEL_IDS, isFixedPanel, presetTiles } from '../dock/presets';
-import { closePanel, openPanel } from '../dock/TileCanvas';
+import { MenuBar } from './MenuBar';
 
 export function TitleBar() {
   const [max, setMax] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   useEffect(() => {
     if (!desktop) return;
     void desktop.window.isMaximized().then(setMax);
@@ -30,11 +28,12 @@ export function TitleBar() {
   }, []);
   const btn = 'w-[46px] h-full flex items-center justify-center text-text-secondary hover:text-text hover:bg-surface-raised';
   return (
-    <div className={`h-[30px] shrink-0 flex items-center bg-canvas border-b border-line ${desktop ? 'app-drag' : ''}`} onDoubleClick={() => desktop?.window.toggleMaximize()}>
+    // 창을 끄는 자리(app-drag)를 누른 것은 화면이 모른다 → 메뉴가 열린 동안에는 끄는 자리를 꺼서, 제목줄을 눌러도 메뉴가 닫히게 한다
+    <div className={`h-[30px] shrink-0 flex items-center bg-canvas border-b border-line ${desktop && !menuOpen ? 'app-drag' : ''}`} onDoubleClick={() => desktop?.window.toggleMaximize()}>
       {/* 심볼은 가로로 긴 그림(174×64)이라 높이만 정하고 너비는 비율대로 */}
       <img src={symbol64} alt="" className="h-3 w-auto ml-3 mr-2 select-none" draggable={false} />
-      <span className="text-caption text-text-secondary">투네이션 스튜디오 - {APP_VERSION}</span>
-      <span className="flex-1" />
+      <MenuBar onOpenChange={setMenuOpen} />
+      <span className="flex-1 min-w-0 px-3 truncate text-center text-caption text-text-tertiary">투네이션 스튜디오 - {APP_VERSION}</span>
       {desktop && (
         <div className="app-no-drag h-full flex">
           <button aria-label="최소화" onClick={() => desktop?.window.minimize()} className={btn}>
@@ -81,8 +80,6 @@ export function TopNav() {
       {/* 두 모드는 동시에 켤 수 없다 (modes.ts, 스트림랩스와 같음) */}
       <NavToggle label="가로/세로 모드" icon={<MonitorSmartphone size={16} />} on={dual} dimmed={!!dualLock} title={dualLock ?? undefined} onChange={(v) => { if (requestDualOutput(v)) studioStore.set({ page: 'editor' }); }} />
       <NavToggle label="스튜디오 모드" icon={<Columns2 size={16} />} on={studio} dimmed={dual} title={dual ? '가로/세로 모드에서는 쓸 수 없어요' : undefined} onChange={(v) => { if (requestStudioMode(v)) studioStore.set({ page: 'editor' }); }} />
-      <ProjectorButton />
-      <PanelsMenu />
       <span className="w-px h-5 mx-2 bg-line" />
       <button aria-label="설정" title="설정" onClick={() => openSettings('general')} className="w-8 h-8 rounded-control flex items-center justify-center text-text-secondary hover:text-text hover:bg-surface-raised">
         <Settings size={17} />
@@ -99,74 +96,6 @@ export function TopNav() {
         <span className="text-caption font-semibold max-w-[120px] truncate">{user ? user.nickname : '로그인'}</span>
       </button>
     </nav>
-  );
-}
-
-/** 위쪽 메뉴 [프로젝터]: 방송 화면 / 편집 중인 장면을 창·모니터에 */
-function ProjectorButton() {
-  const [open, setOpen] = useState(false);
-  const btn = useRef<HTMLButtonElement>(null);
-  const monitors = useMonitors(open);
-  const scene = useStore(studioStore, (s) => activeScene(s));
-  const close = () => setOpen(false);
-  return (
-    <>
-      <button ref={btn} aria-label="프로젝터" title="프로젝터: 방송 화면이나 장면을 다른 모니터·창에 크게 보기" onClick={() => setOpen((v) => !v)} className="h-8 px-2 rounded-control flex items-center gap-1.5 text-caption font-semibold text-text-secondary hover:text-text hover:bg-surface-raised">
-        <MonitorUp size={16} /> 프로젝터
-      </button>
-      <Popover anchor={btn.current} open={open} onClose={close} align="right" className="w-72 py-1">
-        <div className="px-3 pt-1 pb-1 text-micro font-bold text-text-tertiary">방송 화면</div>
-        <ProjectorItems label="방송 화면" monitors={monitors} onPick={close} />
-        <div className="my-1 border-t border-line" />
-        <div className="px-3 pt-1 pb-1 text-micro font-bold text-text-tertiary truncate">편집 중인 장면 · {scene.name}</div>
-        <ProjectorItems label={scene.name} sceneId={scene.id} monitors={monitors} onPick={close} />
-        {!desktop && <p className="px-3 pt-1.5 pb-1 text-micro text-text-tertiary">웹 화면에서는 프로젝터를 띄우지 않아요. 설치형 프로그램에서 방송 엔진 화면을 보여 줘요.</p>}
-      </Popover>
-    </>
-  );
-}
-
-/** [기능 창] 메뉴 (OBS '독' 메뉴): 기능 창 켜고 끄기 · 잠그기 · 기본 배치로 */
-function PanelsMenu() {
-  const [open, setOpen] = useState(false);
-  const btn = useRef<HTMLButtonElement>(null);
-  const tiles = useStore(studioStore, (s) => s.panels);
-  const locked = useStore(studioStore, (s) => s.panelsLocked);
-  const pick = (fn: () => void) => {
-    setOpen(false);
-    fn();
-  };
-  const item = 'w-full px-3 py-1.5 flex items-center gap-2 text-left text-body text-text hover:bg-surface-raised disabled:opacity-50 disabled:hover:bg-transparent';
-  return (
-    <>
-      <button ref={btn} aria-label="기능 창" aria-haspopup="menu" aria-expanded={open} title="기능 창: 장면·소스·믹서·제어 같은 창을 켜고 끄고 잠가요" onClick={() => setOpen((v) => !v)} className="h-8 px-2 rounded-control flex items-center gap-1.5 text-caption font-semibold text-text-secondary hover:text-text hover:bg-surface-raised">
-        <PanelsTopLeft size={16} /> 기능 창
-      </button>
-      <Popover anchor={btn.current} open={open} onClose={() => setOpen(false)} align="right" className="w-64 py-1">
-        <div role="menu" aria-label="기능 창">
-          <button role="menuitemcheckbox" aria-checked={locked} onClick={() => pick(() => studioStore.set({ panelsLocked: !locked }))} className={item}>
-            <span className="w-4 shrink-0 text-link">{locked && <Check size={14} />}</span> 기능 창 잠그기
-          </button>
-          <button role="menuitem" disabled={locked} onClick={() => pick(() => studioStore.set({ panels: presetTiles('default'), placingPanel: null, page: 'editor' }))} className={item}>
-            <span className="w-4 shrink-0" /> 기본 배치로
-          </button>
-          <button role="menuitem" onClick={() => pick(() => studioStore.set({ page: 'layout' }))} className={item}>
-            <span className="w-4 shrink-0" /> 배치 모양 고르기…
-          </button>
-          <div className="my-1 border-t border-line" />
-          {PANEL_IDS.map((id) => {
-            const on = !!tiles[id];
-            const fixed = isFixedPanel(id);
-            return (
-              <button key={id} role="menuitemcheckbox" aria-checked={on} disabled={fixed || locked} onClick={() => pick(() => (on ? closePanel(id) : openPanel(id)))} className={item}>
-                <span className="w-4 shrink-0 text-link">{on && <Check size={14} />}</span> {PANELS[id].title}
-              </button>
-            );
-          })}
-          {locked && <p className="px-3 pt-1.5 pb-1 text-micro text-text-tertiary">잠겨 있어요. [기능 창 잠그기]를 다시 누르면 켜고 끌 수 있어요.</p>}
-        </div>
-      </Popover>
-    </>
   );
 }
 

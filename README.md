@@ -3,7 +3,7 @@
 투네이션 방송 프로그램(Windows, Electron). 장면·소스·오디오 믹서·투네이션 위젯·송출 설정을 한 창에서 다룹니다.
 투네이션 크리에이터 리모컨(caprisontoon/remote01) 안에 있던 「방송 스튜디오」를 별도 프로그램으로 옮겼습니다.
 
-- 화면 배치: 제목줄 / 위쪽 메뉴(**편집기 · 레이아웃 · 위젯** | **가로/세로 모드 · 스튜디오 모드 · 설정 · 계정**) / 편집기 / 아래 상태 줄
+- 화면 배치: 제목줄(파일 · 편집 · 보기 · 방송 · 장면 컬렉션 · 기능 창(독) · 도구 · 도움말 메뉴) / 위쪽 메뉴(**편집기 · 레이아웃 · 위젯** | **가로/세로 모드 · 스튜디오 모드 · 설정 · 계정**) / 편집기 / 아래 상태 줄
 - 디자인: 투네이션 디자인 토큰(`docs/design/toona-design-tokens.md`), 다크 기본 + 라이트
 - 방송 엔진: OBS 엔진(obs-studio-node 0.27.41)으로 실제 캡처·송출(RTMP)·녹화(MP4·MKV·MOV·FLV, 화질·폴더·파일 나누기)·리플레이 버퍼·가상 카메라, 오디오 모니터링·싱크·트랙 나누기, 소스 그룹·장면 안에 장면·프로젝터. 웹 화면(개발용)은 흉내만 냅니다 → `docs/studio/방송엔진-OBS.md`
 
@@ -16,13 +16,15 @@
 
 | 화면 | 내용 | 파일 |
 |---|---|---|
-| 편집기 | 기능 창(OBS 독처럼): 미리보기(가로/세로·스튜디오 모드) · 장면 · 소스 · 오디오 믹서 · 장면 전환 · 제어 · 통계 · 다중 송출. 위쪽 메뉴 [기능 창]에서 추가·닫기·잠그기, 머리줄을 끌어 옮기고 경계를 끌어 크기 조절 | `src/studio/editor/*`, `src/studio/dock/*` |
+| 편집기 | 기능 창(OBS 독처럼): 미리보기(가로/세로·스튜디오 모드) · 장면 · 소스 · 오디오 믹서 · 장면 전환 · 제어 · 통계 · 다중 송출. 맨 위 메뉴 [기능 창(독)]에서 추가·닫기·잠그기, 머리줄을 끌어 옮기고 경계를 끌어 크기 조절 | `src/studio/editor/*`, `src/studio/dock/*` |
 | 레이아웃 | 기본 배치 모양 5가지, 기능 창 켜고 끄기, 잠그기 | `src/studio/LayoutPage.tsx` |
 | 위젯 | 투네이션 위젯 18종 갤러리(카드 + 자세히) · 위젯 설정 창. 통합 알림창(후원 13종 + 유튜브·치지직·트위치 알림) · 채팅창 · 후원 QR코드 · 후원 목표 · 후원 누적 금액 · 최근 알림 · 이벤트 · 미니후원 · 후원 랭킹 · 위시리스트 · 투표 · 퀘스트 · 그림 후원 · 럭키박스 · 플레이 · 뽑기 후원 · 벽지 · 크루 후원 (노래방은 없어진 서비스라 뺌, 커스텀 사운드는 화면 위젯이 아니라 [웹에서 관리]) | `src/studio/widgets/catalog.ts`, `src/studio/SourceView.tsx` |
 | 소스 추가 · 소스 속성 · 라이브 하기 | 안쪽 창 | `src/studio/windows.tsx` |
 | 설정 | 일반 · 투네이션 연동(로그인) · 송출 · 출력 · 비디오 · 오디오 · 모양 · 업데이트 · 프로그램 정보 | `src/studio/settings/SettingsWindow.tsx` |
 | 오른쪽 도크 | AI 에이전트(Ctrl+K): 장면 만들기·점검·설정 바꾸기(해상도·FPS·비트레이트·인코더·녹화·가로/세로·전역 단축키)·자동 최적화·끊김 진단·후원 장면 규칙, 늘 계획 카드 → 승인 → 되돌리기 | `src/studio/Dock.tsx`, `src/studio/AgentPanel.tsx`, `src/studio/agent.ts`, `src/studio/agentSettings.ts`(말 → 바꿀 설정) |
 | 창 틀 | 제목줄 · 위쪽 메뉴 · 상태 줄 | `src/studio/shell/Shell.tsx` |
+| 맨 위 메뉴 | 제목줄의 파일 · 편집 · 보기 등 8개 메뉴 (이미 있는 동작을 부름) | `src/studio/shell/MenuBar.tsx` |
+| 설정 내보내기 · 가져오기 | [파일] 메뉴 · 설정 › 일반. 우리 설정 파일, OBS 프로필 폴더, OBS 장면 모음 | `src/studio/SettingsFileWindow.tsx`, `src/studio/settingsFile.ts`, `src/studio/obsProfile.ts` |
 | 시작 안내 | 처음 켤 때: 투네이션 로그인 → 장면 고르기 → 스트림 키 | `src/studio/Onboarding.tsx` |
 | 필터 | 소스(크로마키·색 보정 등) · 믹서 채널(잡음 제거·노이즈 게이트·컴프레서 등) | `src/studio/FiltersWindow.tsx`, `src/studio/filters.ts` |
 | 장면 전환 효과 | 장면 칸 위 전환 버튼 · 스튜디오 모드 [전환] 아래 이름 | `src/studio/TransitionWindow.tsx`, `src/studio/transitions.ts` |

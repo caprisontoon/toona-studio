@@ -277,6 +277,8 @@ export interface StudioState {
   collectionData: Record<string, CollectionData>;
   /** 장면 컬렉션 관리 창 (import = OBS 장면 가져오기 화면으로 열기) */
   collectionsOpen: null | 'manage' | 'import';
+  /** 설정 파일 내보내기·가져오기 창 (collectionId: 그 컬렉션만 내보내기) */
+  settingsFile: null | { mode: 'export' | 'import'; collectionId?: string };
   scenes: Scene[];
   /** 편집 중인 장면 (스튜디오 모드가 꺼져 있으면 방송에도 이 장면이 나간다) */
   activeSceneId: string;
@@ -616,6 +618,7 @@ export const studioStore = createStore<StudioState>({
   page: 'editor',
   ...loadCollections(saved),
   collectionsOpen: null,
+  settingsFile: null,
   scenes: saved.scenes ?? [talk, waiting],
   activeSceneId: firstScene,
   programSceneId: firstScene,

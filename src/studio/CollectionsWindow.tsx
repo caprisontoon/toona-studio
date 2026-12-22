@@ -1,6 +1,6 @@
 // 장면 컬렉션 관리 창 (장면 칸 머리 [컬렉션 이름 ▾] › 컬렉션 관리 / OBS 장면 가져오기).
 // 왼쪽: 컬렉션 목록 / 오른쪽: 고른 컬렉션 열기·이름·복사·삭제, 또는 OBS 장면 가져오기.
-import { AlertTriangle, Check, Copy, FileUp, FolderOpen, Plus, Trash2 } from 'lucide-react';
+import { AlertTriangle, Check, Copy, Download, FileUp, FolderOpen, Plus, Trash2 } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { useStore } from '../state/store';
 import { Toggle } from '../components/ui';
@@ -121,6 +121,9 @@ function CollectionDetail({ id, name, isCurrent, canDelete, onSelect }: { id: st
         >
           <Copy size={14} /> 복사
         </SBtn>
+        <SBtn variant="secondary" onClick={() => studioStore.set({ collectionsOpen: null, settingsFile: { mode: 'export', collectionId: id } })}>
+          <Download size={14} /> 파일로 내보내기
+        </SBtn>
         {canDelete &&
           (confirm ? (
             <SBtn variant="danger" onClick={() => deleteCollection(id)}>
@@ -147,51 +150,38 @@ function CollectionDetail({ id, name, isCurrent, canDelete, onSelect }: { id: st
   );
 }
 
+/** 읽은 OBS 장면 모음 파일 */
+export interface ObsScenesFile {
+  name: string;
+  json: unknown;
+}
+
+/** 파일 내용이 OBS 장면 모음이면 이름과 함께 (아니면 null) */
+export const asObsScenes = (json: unknown, fileName: string): ObsScenesFile | null => {
+  if (!isObsCollection(json)) return null;
+  const name = (json as { name?: unknown }).name;
+  return { name: typeof name === 'string' && name ? name : fileName.replace(/\.json$/i, ''), json };
+};
+
 /** OBS 장면 컬렉션 파일(.json) → 새 컬렉션 */
 function ObsImport({ onDone }: { onDone: (id: string) => void }) {
   const file = useRef<HTMLInputElement>(null);
-  const [raw, setRaw] = useState<{ name: string; json: unknown } | null>(null);
+  const [raw, setRaw] = useState<ObsScenesFile | null>(null);
   const [error, setError] = useState('');
-  const [canvas, setCanvas] = useState('1920x1080');
-  const [withAudio, setWithAudio] = useState(true);
-  const [withTransition, setWithTransition] = useState(true);
-  const [name, setName] = useState('');
   const [done, setDone] = useState('');
-  const result = useMemo(() => {
-    if (!raw) return null;
-    const [w, h] = canvas.split('x').map(Number);
-    return importObsCollection(raw.json, { width: w, height: h } satisfies ObsCanvas);
-  }, [raw, canvas]);
-  const audioCount = result ? (result.audio.desktop ? 1 : 0) + (result.audio.mic ? 1 : 0) + result.audio.extra.length : 0;
 
   const read = async (f: File | undefined) => {
+    if (!f) return;
     setError('');
     setDone('');
-    if (!f) return;
+    setRaw(null);
     try {
-      const json = JSON.parse(await f.text());
-      if (!isObsCollection(json)) {
-        setRaw(null);
-        setError('OBS 장면 컬렉션 파일이 아니에요. obs-studio › basic › scenes 폴더의 .json 파일을 골라 주세요.');
-        return;
-      }
-      const n = typeof json.name === 'string' && json.name ? json.name : f.name.replace(/\.json$/i, '');
-      setRaw({ name: n, json });
-      setName(n);
+      const scenes = asObsScenes(JSON.parse(await f.text()), f.name);
+      if (scenes) setRaw(scenes);
+      else setError('OBS 장면 컬렉션 파일이 아니에요. obs-studio › basic › scenes 폴더의 .json 파일을 골라 주세요.');
     } catch {
-      setRaw(null);
       setError('파일을 읽지 못했어요. 내용이 JSON이 아니에요.');
     }
-  };
-
-  const apply = () => {
-    if (!result) return;
-    const col = createCollection(name || result.name, { scenes: result.scenes, activeSceneId: result.activeSceneId });
-    const added = withAudio ? mergeImportedAudio(result.audio) : 0;
-    if (withTransition && result.transition) setTransition(result.transition);
-    setDone(`'${col.name}' 컬렉션으로 가져왔어요. 장면 ${result.stats.scenes}개${withAudio ? ` · 오디오 채널 ${added}개 추가` : ''}`);
-    setRaw(null);
-    onDone(col.id);
   };
 
   return (
@@ -199,10 +189,6 @@ function ObsImport({ onDone }: { onDone: (id: string) => void }) {
       <div>
         <h3 className="text-title font-bold text-text">OBS 장면 가져오기</h3>
         <p className="mt-1 text-caption text-text-secondary">OBS의 장면·소스·위치·필터·오디오를 새 컬렉션으로 옮겨요. OBS 파일은 바뀌지 않아요.</p>
-      </div>
-      <div>
-        <span className="block text-caption text-text-secondary mb-1">OBS 화면 크기 (OBS 설정 › 비디오 › 기본 해상도)</span>
-        <Seg value={canvas} label="OBS 화면 크기" options={CANVAS} onChange={setCanvas} />
       </div>
       <div>
         <input ref={file} type="file" accept=".json,application/json" aria-label="OBS 장면 파일" className="hidden" onChange={(e) => void read(e.target.files?.[0]).finally(() => (e.target.value = ''))} />
@@ -223,59 +209,100 @@ function ObsImport({ onDone }: { onDone: (id: string) => void }) {
           <Check size={14} /> {done}
         </p>
       )}
-      {result && raw && (
-        <div data-testid="obs-import-preview" className="space-y-4 rounded-[8px] border border-line p-4">
-          <div className="grid grid-cols-4 gap-2 text-center">
-            {[
-              ['장면', result.stats.scenes],
-              ['소스', result.stats.sources],
-              ['필터', result.stats.filters],
-              ['못 옮김', result.stats.skipped],
-            ].map(([l, v]) => (
-              <div key={l} className="rounded-control bg-surface-raised py-2">
-                <div className="font-num text-title font-bold text-text">{v}</div>
-                <div className="text-micro text-text-tertiary">{l}</div>
-              </div>
-            ))}
-          </div>
-          <div className="text-caption text-text-secondary">
-            장면: <span className="text-text">{result.scenes.map((s) => s.name).join(' · ')}</span>
-          </div>
-          <label className="block">
-            <span className="block text-caption text-text-secondary mb-1">새 컬렉션 이름</span>
-            <input aria-label="새 컬렉션 이름" value={name} onChange={(e) => setName(e.target.value)} className={inputCls} />
-          </label>
-          <div className="flex items-center gap-3">
-            <span className="flex-1 text-body text-text">
-              오디오 장치도 가져오기 <span className="text-micro text-text-tertiary">({audioCount}개 · 믹서는 모든 컬렉션이 같이 써요)</span>
-            </span>
-            <Toggle on={withAudio} onChange={setWithAudio} label="오디오 장치도 가져오기" />
-          </div>
-          {result.transition && (
-            <div className="flex items-center gap-3">
-              <span className="flex-1 text-body text-text">
-                전환 효과도 가져오기 <span className="text-micro text-text-tertiary">({transitionLabel(result.transition)})</span>
-              </span>
-              <Toggle on={withTransition} onChange={setWithTransition} label="전환 효과도 가져오기" />
-            </div>
-          )}
-          {result.warnings.length > 0 && (
-            <div className="rounded-control bg-warning-tint p-3">
-              <div className="flex items-center gap-1.5 text-caption font-bold text-warning-text">
-                <AlertTriangle size={14} /> 확인해 주세요 ({result.warnings.length})
-              </div>
-              <ul className="mt-1 list-disc pl-5 space-y-0.5 text-micro text-text-secondary max-h-32 overflow-y-auto">
-                {result.warnings.map((w) => (
-                  <li key={w}>{w}</li>
-                ))}
-              </ul>
-            </div>
-          )}
-          <SBtn variant="primary" onClick={apply}>
-            새 컬렉션으로 가져오기
-          </SBtn>
+      {raw && (
+        <ObsScenesPreview
+          raw={raw}
+          onDone={(text, id) => {
+            setDone(text);
+            setRaw(null);
+            onDone(id);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+/**
+ * OBS 장면 모음 미리보기 + [새 컬렉션으로 가져오기]. 설정 가져오기 창(SettingsFileWindow)에서도 쓴다.
+ * canvas: OBS 프로필을 같이 읽어 화면 크기를 이미 아는 경우 (없으면 사용자가 고른다)
+ */
+export function ObsScenesPreview({ raw, canvas: known, disabled, onDone }: { raw: ObsScenesFile; canvas?: ObsCanvas; disabled?: boolean; onDone: (text: string, collectionId: string) => void }) {
+  const [picked, setPicked] = useState('1920x1080');
+  const [withAudio, setWithAudio] = useState(true);
+  const [withTransition, setWithTransition] = useState(true);
+  const [name, setName] = useState(raw.name);
+  const canvas = known ? `${known.width}x${known.height}` : picked;
+  const result = useMemo(() => {
+    const [width, height] = canvas.split('x').map(Number);
+    return importObsCollection(raw.json, { width, height });
+  }, [raw, canvas]);
+  const audioCount = (result.audio.desktop ? 1 : 0) + (result.audio.mic ? 1 : 0) + result.audio.extra.length;
+
+  const apply = () => {
+    const col = createCollection(name || result.name, { scenes: result.scenes, activeSceneId: result.activeSceneId });
+    const added = withAudio ? mergeImportedAudio(result.audio) : 0;
+    if (withTransition && result.transition) setTransition(result.transition);
+    onDone(`'${col.name}' 컬렉션으로 가져왔어요. 장면 ${result.stats.scenes}개${withAudio ? ` · 오디오 채널 ${added}개 추가` : ''}`, col.id);
+  };
+
+  return (
+    <div data-testid="obs-import-preview" className="space-y-4 rounded-[8px] border border-line p-4">
+      {!known && (
+        <div>
+          <span className="block text-caption text-text-secondary mb-1">OBS 화면 크기 (OBS 설정 › 비디오 › 기본 해상도)</span>
+          <Seg value={picked} label="OBS 화면 크기" options={CANVAS} onChange={setPicked} />
         </div>
       )}
+      <div className="grid grid-cols-4 gap-2 text-center">
+        {[
+          ['장면', result.stats.scenes],
+          ['소스', result.stats.sources],
+          ['필터', result.stats.filters],
+          ['못 옮김', result.stats.skipped],
+        ].map(([l, v]) => (
+          <div key={l} className="rounded-control bg-surface-raised py-2">
+            <div className="font-num text-title font-bold text-text">{v}</div>
+            <div className="text-micro text-text-tertiary">{l}</div>
+          </div>
+        ))}
+      </div>
+      <div className="text-caption text-text-secondary">
+        장면: <span className="text-text">{result.scenes.map((s) => s.name).join(' · ')}</span>
+      </div>
+      <label className="block">
+        <span className="block text-caption text-text-secondary mb-1">새 컬렉션 이름</span>
+        <input aria-label="새 컬렉션 이름" value={name} onChange={(e) => setName(e.target.value)} className={inputCls} />
+      </label>
+      <div className="flex items-center gap-3">
+        <span className="flex-1 text-body text-text">
+          오디오 장치도 가져오기 <span className="text-micro text-text-tertiary">({audioCount}개 · 믹서는 모든 컬렉션이 같이 써요)</span>
+        </span>
+        <Toggle on={withAudio} onChange={setWithAudio} label="오디오 장치도 가져오기" />
+      </div>
+      {result.transition && (
+        <div className="flex items-center gap-3">
+          <span className="flex-1 text-body text-text">
+            전환 효과도 가져오기 <span className="text-micro text-text-tertiary">({transitionLabel(result.transition)})</span>
+          </span>
+          <Toggle on={withTransition} onChange={setWithTransition} label="전환 효과도 가져오기" />
+        </div>
+      )}
+      {result.warnings.length > 0 && (
+        <div className="rounded-control bg-warning-tint p-3">
+          <div className="flex items-center gap-1.5 text-caption font-bold text-warning-text">
+            <AlertTriangle size={14} /> 확인해 주세요 ({result.warnings.length})
+          </div>
+          <ul className="mt-1 list-disc pl-5 space-y-0.5 text-micro text-text-secondary max-h-32 overflow-y-auto">
+            {result.warnings.map((w) => (
+              <li key={w}>{w}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <SBtn variant="primary" disabled={disabled} onClick={apply}>
+        새 컬렉션으로 가져오기
+      </SBtn>
     </div>
   );
 }

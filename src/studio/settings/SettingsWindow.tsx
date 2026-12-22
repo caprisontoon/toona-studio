@@ -12,6 +12,7 @@ import { desktop, openUrl, type AppInfo, type UpdateStatus } from '../../platfor
 import { Confirm, DraftNumber, Toggle } from '../../components/ui';
 import { SBtn, Seg, Tag, inputCls } from '../parts';
 import { ChildWindow } from '../Window';
+import { downloadJson } from '../download';
 import { LANGUAGES, isLang } from '../../i18n';
 import { captureState, currentActions } from '../shortcuts';
 import { FIXED_KEYS, RESERVED, canBeGlobal, comboFromEvent, conflictOf, keyOf, showKey, type HotkeyAction, type HotkeyGroup } from '../hotkeys';
@@ -113,15 +114,25 @@ function General() {
           시작 안내 다시 보기
         </SBtn>
       </Row>
-      <Row label="편집기 배치" desc={`지금 기능 창 ${panelCount}개 · 위쪽 메뉴 [기능 창]·[레이아웃]에서 켜고 끄고, 편집기에서 끌어 옮겨요.`}>
+      <Row label="편집기 배치" desc={`지금 기능 창 ${panelCount}개 · 맨 위 메뉴 [기능 창(독)]이나 [레이아웃]에서 켜고 끄고, 편집기에서 끌어 옮겨요.`}>
         <SBtn size="sm" onClick={() => studioStore.set({ settingsTab: null, page: 'layout' })}>레이아웃 열기</SBtn>
+      </Row>
+      <Row label="설정 파일" desc="장면·송출·오디오·단축키를 파일로 내보내고 다시 가져와요. OBS 설정 파일도 가져올 수 있어요.">
+        <span className="flex gap-1.5">
+          <SBtn size="sm" onClick={() => studioStore.set({ settingsTab: null, settingsFile: { mode: 'export' } })}>
+            내보내기
+          </SBtn>
+          <SBtn size="sm" onClick={() => studioStore.set({ settingsTab: null, settingsFile: { mode: 'import' } })}>
+            가져오기
+          </SBtn>
+        </span>
       </Row>
       <Row label="장면·소스 처음 상태로" desc="장면·소스·오디오·위젯 설정을 처음 상태로 되돌려요. 투네이션 계정 설정은 그대로예요.">
         <SBtn size="sm" variant="secondary" onClick={() => setReset(true)}>
           처음 상태로
         </SBtn>
       </Row>
-      <Note>장면·소스·편집기 배치는 이 PC에 저장돼요. 스트림 키는 저장하지 않아요 (송출 엔진을 붙일 때 Windows 보안 저장소에 넣을 예정이에요).</Note>
+      <Note>장면·소스·편집기 배치는 이 PC에 저장돼요. 스트림 키는 기억하기를 켰을 때만 윈도우 보안 저장소에 암호화해 저장해요.</Note>
       {reset && (
         <Confirm
           danger
@@ -462,12 +473,7 @@ function Targets() {
   const status = useStore(studioStore, (x) => x.targetStatus);
   const [importing, setImporting] = useState(false);
   const exportFile = () => {
-    const blob = new Blob([exportTargets(targets)], { type: 'application/json' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = 'toona-stream-targets.json';
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    downloadJson('toona-stream-targets.json', exportTargets(targets));
     api.toast('함께 송출 설정을 파일로 내보냈어요. 스트림 키는 넣지 않았어요.');
   };
   const importFile = (file: File | undefined) => {
