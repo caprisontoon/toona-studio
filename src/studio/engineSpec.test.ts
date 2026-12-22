@@ -21,6 +21,8 @@ describe('소스 → OBS 입력', () => {
     const p = planInput(s, base); // 칸 960×270 → 높이 600에 맞춰 2.22배
     expect(p).toMatchObject({ type: 'browser_source', fit: 'fit', widget: true, settings: { url: s.page, width: 2133, height: 600, shutdown: true } });
     expect(planTransform(s, p)).toMatchObject({ boundsType: 2, bounds: { x: 960, y: 270 } });
+    // 채팅창은 칸이 충분하면 1:1 (글자 크기가 계정 설정 px 그대로)
+    expect(planInput(src('toonChat', { page: s.page }), base).settings).toMatchObject({ width: 960, height: 270 });
     expect(planInput({ ...s, w: 0.5, h: 0.75 }, base).settings).toMatchObject({ width: 960, height: 810 });
   });
 

@@ -7,7 +7,7 @@ const snap = { scenes: [{ id: 'a', sources: [src('1', 'toonAlert', true), src('2
 const pages = (s: EngineSnapshot) => s.scenes[0].sources.map((x) => x.page);
 
 describe('투네이션 위젯 페이지 주소', () => {
-  it('표시된 통합 알림창에만 로그인한 서버·해시로 주소를 채운다', () => {
+  it('표시된 투네이션 위젯에만 로그인한 서버·해시로 주소를 채운다', () => {
     expect(pages(withWidgetPages(snap, { host: 'https://dev.example', hash: 'h1' }))).toEqual(['https://dev.example/widget/alertbox/h1', undefined, undefined]);
   });
   it('로그인 전이면 그대로 둔다', () => {

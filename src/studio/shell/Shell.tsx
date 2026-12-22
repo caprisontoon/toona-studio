@@ -10,7 +10,7 @@ import { desktop } from '../../platform';
 import { Popover } from '../../components/ui';
 import { useStore } from '../../state/store';
 import { DROPPED_WARN, stopStream } from '../agent';
-import { hasEngine, saveReplay, toggleRecording, toggleReplay, toggleVirtualCam } from '../engine';
+import { accountLinked, hasEngine, saveReplay, toggleRecording, toggleReplay, toggleVirtualCam } from '../engine';
 import { SBtn } from '../parts';
 import { activeScene, openSettings, studioStore, type Page } from '../store';
 import { MODE_MESSAGES, outputsBusy, requestDualOutput, requestStudioMode } from '../modes';
@@ -253,15 +253,15 @@ export function StatusBar() {
         <SBtn size="sm" variant="primary" className="w-full mb-2" onClick={() => void fireAlertTest()}>
           통합 알림창에 테스트 알림
         </SBtn>
-        <div className="px-1 pb-1.5 text-caption font-bold text-text-secondary">다른 위젯에 테스트 후원 넣기</div>
-        <div className="grid grid-cols-2 gap-1.5">
+        {/* 로그인하면 위젯이 모두 실제 페이지라 이 PC에서 만든 가짜 후원에는 반응하지 않는다 → 체험용에서만 보인다 */}
+        {!accountLinked() && <div className="grid grid-cols-2 gap-1.5">
           {TESTS.map((t) => (
             <SBtn key={t.kind} size="sm" variant="secondary" onClick={() => fireTest(t.kind)}>
               {t.label}
             </SBtn>
           ))}
-        </div>
-        <p className="px-1 pt-2 text-micro text-text-tertiary">위 버튼은 로그인한 계정의 실제 알림창에 뜨고 하루 횟수가 정해져 있어요. 아래 버튼은 이 PC에서만 흉내 내요.</p>
+        </div>}
+        <p className="px-1 pt-2 text-micro text-text-tertiary">투네이션에 로그인하면 방송 화면의 실제 알림창에 떠요 (하루 횟수가 정해져 있어요).</p>
       </Popover>
       <button
         aria-label={vcam === 'off' ? '가상 카메라 켜기' : '가상 카메라 끄기'}

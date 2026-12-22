@@ -290,18 +290,34 @@ export interface InputPlan {
 }
 
 /**
- * 투네이션 위젯 페이지를 여는 최소 크기(px). 페이지의 글자·이미지가 px로 정해져 있어(알림 이미지 권장 720×390 + 글자 두 줄)
+ * 투네이션 위젯 페이지를 여는 최소 크기(px) [가로, 세로]. 페이지의 글자·이미지가 px로 정해져 있어
  * 소스 칸이 작으면 페이지는 이 크기로 열고 엔진이 칸에 맞춰 줄인다 (글자가 잘리지 않게).
+ * 여기 없는 위젯(알림·그림·뽑기처럼 가운데에 크게 뜨는 것)은 PAGE_MIN. 알림 이미지 권장 720×390 + 글자 두 줄이 들어가는 크기다.
+ * 목록·막대 위젯의 값은 기본 글자 크기로 잡은 어림값이라, 실제로 보고 잘리거나 작으면 여기만 고친다.
  */
-const PAGE_MIN = { width: 800, height: 600 };
+const PAGE_MIN: [number, number] = [800, 600];
+const PAGE_MIN_BY_KIND: Partial<Record<SourceKind, [number, number]>> = {
+  toonChat: [300, 200],
+  toonQr: [400, 400],
+  toonGoal: [600, 150],
+  toonTotal: [400, 120],
+  toonRecent: [800, 60],
+  toonEvent: [400, 300],
+  toonRank: [400, 300],
+  toonWishlist: [400, 300],
+  toonVote: [400, 300],
+  toonQuest: [600, 200],
+  toonCrew: [400, 300],
+};
 /** OBS 브라우저 소스 기본 CSS와 같음: 배경 투명, 스크롤 막대 없음 */
 const PAGE_CSS = 'body { background-color: rgba(0, 0, 0, 0); margin: 0px auto; overflow: hidden; }';
 
-function planWidgetPage(url: string, w: number, h: number): InputPlan {
-  const k = Math.max(1, PAGE_MIN.width / w, PAGE_MIN.height / h);
+function planWidgetPage(url: string, kind: SourceKind, w: number, h: number): InputPlan {
+  const [minW, minH] = PAGE_MIN_BY_KIND[kind] ?? PAGE_MIN;
+  const k = Math.max(1, minW / w, minH / h);
   return {
     type: 'browser_source',
-    // shutdown: 화면에 안 보이는 장면의 알림창은 꺼 둔다. 켜 두면 장면마다 넣은 알림창이 같은 소리를 겹쳐 낸다
+    // shutdown: 화면에 안 보이는 장면의 위젯은 꺼 둔다. 켜 두면 장면마다 넣은 알림창이 같은 소리를 겹쳐 낸다
     settings: { url, width: Math.round(w * k), height: Math.round(h * k), reroute_audio: true, shutdown: true, css: PAGE_CSS },
     fit: 'fit',
     widget: true,
@@ -356,7 +372,7 @@ export function planInput(src: EngineSource, overlayBase: string): InputPlan {
       return { type: 'browser_source', settings: { url: String(o.url ?? 'about:blank'), width: Number(o.width ?? w), height: Number(o.height ?? h), reroute_audio: true }, fit: 'fit' };
     default:
       // 텍스트·투네이션 위젯
-      if (src.page) return planWidgetPage(src.page, w, h);
+      if (src.page) return planWidgetPage(src.page, src.kind, w, h);
       return { type: 'browser_source', settings: { url: overlayUrl(overlayBase, src.id), width: w, height: h, reroute_audio: true, shutdown: false, css: '' }, fit: 'exact', widget: true };
   }
 }

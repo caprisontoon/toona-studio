@@ -2161,7 +2161,6 @@
 "계정에 저장하지 못했어요": "Couldn't save to account",
 "위젯 설정을 투네이션 계정에 저장하지 못했어요. 이 PC에는 저장돼 있어요.": "Couldn't save widget settings to your Toonation account. They're saved on this PC.",
 "분석 창 다시 보기": "Show analysis window again",
-"이 PC에만 저장돼요 (계정 설정에 없는 값)": "Saved only on this PC (not part of your account settings)",
 "계정 설정에 없는 값을 고른 칸은 이 PC에만 저장돼요.": "Options your account settings don't support are saved only on this PC.",
 "계정에서 받기만": "Read-only from account",
 "운영 서버에는 아직 저장하지 않아요. 바꾼 값은 이 PC에만 있어요.": "Changes aren't saved to the live server yet. They stay on this PC only.",
@@ -2191,7 +2190,6 @@
 "투표 이름·시간·참여 금액·항목은 [웹에서 관리]에서 만들고, 리모컨에서 시작해요.": "Create poll names, times, entry amounts, and options in [Manage on web], then start them from the remote.",
 "벽지 모양은 [웹에서 관리]에서 정해요. 리모컨 후원 목록에서 [벽지 등록]한 후원이 붙어요.": "Set the wallpaper design in [Manage on web]. Donations you add with [Add to wallpaper] in the remote's donation list appear here.",
 "통합 알림창에 테스트 알림": "Send a test alert to the alert box",
-"다른 위젯에 테스트 후원 넣기": "Add a test donation to other widgets",
-"위 버튼은 로그인한 계정의 실제 알림창에 뜨고 하루 횟수가 정해져 있어요. 아래 버튼은 이 PC에서만 흉내 내요.": "The button above shows on your account's real alert box and has a daily limit. The buttons below only simulate on this PC.",
-"위 미리보기는 예시 그림이에요. 방송 화면에는 투네이션 알림창이 그대로 떠서 이미지·소리까지 계정 설정대로 나와요.": "The preview above is a sample. On stream, your actual Toonation alert box is shown, with images and sound from your account settings."
+"투네이션에 로그인하면 방송 화면의 실제 알림창에 떠요 (하루 횟수가 정해져 있어요).": "After you log in to Toonation, it shows on your real alert box on stream (limited per day).",
+"위 미리보기는 예시 그림이에요. 방송 화면에는 투네이션 위젯이 그대로 떠서 이미지·소리까지 계정 설정대로 나와요.": "The preview above is a sample. On stream, your actual Toonation widget is shown, with images and sound from your account settings."
 }

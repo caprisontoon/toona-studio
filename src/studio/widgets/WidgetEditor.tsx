@@ -19,7 +19,13 @@ import { WIDGET_API } from '../../api/widgetApis';
 
 export function WidgetEditor({ kind }: { kind: WidgetKind }) {
   const options = useStore(studioStore, (s) => s.widgetSettings[kind]);
-  const tabs = WIDGET_TABS[kind];
+  // 계정과 연결된 위젯은 방송 화면에 투네이션 위젯 페이지가 그대로 뜬다 → 계정에 짝이 없는 칸은 바꿔도 소용없으니 숨긴다
+  const linked = useStore(syncStore, (s) => statusOf(s, kind).state !== 'local');
+  const tabs = useMemo(() => {
+    if (!linked) return WIDGET_TABS[kind];
+    const works = (f: Field) => f.type === 'note' || !!WIDGET_API[kind]?.keys.includes(f.key);
+    return WIDGET_TABS[kind].map((t) => ({ ...t, fields: t.fields.filter(works) })).filter((t) => t.fields.some((f) => f.type !== 'note'));
+  }, [kind, linked]);
   const [tab, setTab] = useState(tabs[0]?.id ?? 'source');
   // 창을 연 때의 값 (변경 되돌리기)
   const initial = useMemo(() => ({ ...studioStore.get().widgetSettings[kind] }), [kind]);
@@ -28,9 +34,6 @@ export function WidgetEditor({ kind }: { kind: WidgetKind }) {
   const current = tabs.find((t) => t.id === tab) ?? tabs[0];
   // 크리에이터 페이지에서 바꾼 값이 있을 수 있어 창을 열 때 계정 설정을 다시 받는다
   useEffect(() => widgetSync.reload(kind), [kind]);
-  // 계정과 연결된 위젯이면, 계정에 짝이 없는 칸에 [이 PC에만] 표시를 붙인다
-  const linked = useStore(syncStore, (s) => statusOf(s, kind).state !== 'local');
-  const pcOnly = (f: Field) => linked && f.type !== 'note' && !WIDGET_API[kind]?.keys.includes(f.key);
   return (
     <ChildWindow
       testId="widget-editor"
@@ -87,12 +90,9 @@ export function WidgetEditor({ kind }: { kind: WidgetKind }) {
               <div className="max-w-[560px] space-y-4">
                 {kind === 'toonAlert' && tab === tabs[0].id && <PresetGroupField />}
                 {current.fields.map((f) => (
-                  <div key={f.key} data-pc-only={pcOnly(f) || undefined}>
-                    <FieldRow f={f} value={options[f.key]} onChange={(v) => setWidgetOption(kind, f.key, v)} />
-                    {pcOnly(f) && <p className="mt-1 text-micro text-text-tertiary">이 PC에만 저장돼요 (계정 설정에 없는 값)</p>}
-                  </div>
+                  <FieldRow key={f.key} f={f} value={options[f.key]} onChange={(v) => setWidgetOption(kind, f.key, v)} />
                 ))}
-                {kind === 'toonAlert' && linked && <p className="text-caption text-text-tertiary">위 미리보기는 예시 그림이에요. 방송 화면에는 투네이션 알림창이 그대로 떠서 이미지·소리까지 계정 설정대로 나와요.</p>}
+                {linked && <p className="text-caption text-text-tertiary">위 미리보기는 예시 그림이에요. 방송 화면에는 투네이션 위젯이 그대로 떠서 이미지·소리까지 계정 설정대로 나와요.</p>}
                 {tab === tabs[0].id && <WebOnlyNote kind={kind} />}
               </div>
             )}

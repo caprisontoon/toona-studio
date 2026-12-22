@@ -5,12 +5,30 @@
 import type { EngineSnapshot } from '../src/studio/engineSpec';
 import type { WidgetKind } from '../src/studio/store';
 
-/** 위젯 종류 → 투네이션 위젯 페이지 경로. 다른 위젯도 실제 페이지로 띄우려면 여기와 engine.ts ACCOUNT_PAGES에 더한다 */
-const PAGE_PATH: Partial<Record<WidgetKind, string>> = {
+/** 위젯 종류 → 투네이션 위젯 페이지 경로 (크리에이터 페이지의 위젯 주소와 같음) */
+const PAGE_PATH: Record<WidgetKind, string> = {
   toonAlert: '/widget/alertbox/',
+  toonChat: '/widget/chatbox/',
+  toonQr: '/widget/qrcode/',
+  toonGoal: '/widget/donation_goal/',
+  toonTotal: '/widget/accum/',
+  toonRecent: '/widget/donation_ticker/',
+  toonEvent: '/widget/eventbox/',
+  toonMini: '/widget/mini_donation/',
+  toonRank: '/widget/ranking/',
+  toonWishlist: '/widget/wishlist/',
+  toonVote: '/widget/voting/',
+  toonQuest: '/widget/quest/',
+  toonDrawing: '/widget/painting/',
+  toonLuckybox: '/widget/luckybox/',
+  toonPlay: '/widget/playbox/',
+  toonGacha: '/widget/randomPicker/',
+  toonWallpaper: '/widget/wallpaper/',
+  // 크루는 주소가 둘이다: 리더보드(여기) · 123위(/new_widget/crewrank/)
+  toonCrew: '/new_widget/crewleaderboard/',
 };
 
-/** 표시된 소스에 주소를 채운다. 로그인 정보가 없으면 그대로 둔다 (스튜디오가 그린 위젯이 나간다) */
+/** 표시된 소스에 주소를 채운다. 로그인 정보가 없으면 그대로 둔다 */
 export function withWidgetPages(snap: EngineSnapshot, account: { host: string; hash: string } | null): EngineSnapshot {
   if (!account) return snap;
   return {
