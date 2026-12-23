@@ -9,6 +9,8 @@ import { SourceView, WidgetView, ZoomFrame } from '../SourceView';
 import { KIND_META, isWidget, makeSource, studioStore, type MediaKind, type SourceKind, type WidgetKind } from '../store';
 import { MEDIA_GROUPS, MEDIA_INFO, WIDGET_GROUPS, WIDGET_INFO } from './catalog';
 import { widgetWebUrl } from './widgetSync';
+import { ChearNotice } from './WidgetEditor';
+import { isChearKind } from '../../api/chear';
 
 /** 위젯이 들어 있는 장면 이름들 */
 export function useWidgetUsage() {
@@ -105,7 +107,7 @@ function Detail({ kind, usage, onAdd }: { kind: SourceKind; usage?: string[]; on
         <div className="flex items-center gap-2">
           <SrcIcon kind={kind} size={26} />
           <h3 className="text-[1rem] font-bold text-text">{KIND_META[kind].label}</h3>
-          {widget && <Tag tone="brand">투네이션 위젯</Tag>}
+          {widget && <Tag tone="brand">{isChearKind(kind) ? '치어 위젯' : '투네이션 위젯'}</Tag>}
         </div>
         <p className="mt-2 text-body text-text-secondary leading-relaxed">{widget ? WIDGET_INFO[kind].description : MEDIA_INFO[kind as MediaKind]}</p>
       </div>
@@ -114,6 +116,7 @@ function Detail({ kind, usage, onAdd }: { kind: SourceKind; usage?: string[]; on
           로그인한 계정의 위젯이 자동으로 연결돼요. 위젯 주소를 붙여 넣지 않아도 돼요.
         </p>
       )}
+      {isChearKind(kind) && <ChearNotice kind={kind} />}
       {usage && <p className="text-caption text-text-tertiary">사용 중인 장면: {usage.join(', ')}</p>}
       <div className="flex flex-col gap-2">
         <SBtn variant="primary" size="lg" onClick={() => onAdd(kind)} data-testid="add-to-scene">

@@ -505,7 +505,7 @@ export function runTrouble(topic: HelpTopic) {
 // ------------------------------------------------------------------ 마이크 · 알림 · 장면 · 방송
 
 function planStartStream() {
-  if (!streamReady()) return say('송출 설정(스트림 키)이 아직 없어요. [설정 › 송출]에서 먼저 넣어 주세요.');
+  if (!streamReady()) return say(studioStore.get().stream.platform === 'chear' ? '치어 계정이 연결되지 않았어요. [설정 › 치어 연동]에서 먼저 로그인해 주세요.' : '송출 설정(스트림 키)이 아직 없어요. [설정 › 송출]에서 먼저 넣어 주세요.');
   if (studioStore.get().live.state !== 'off') return say('이미 방송 중이에요.');
   const bad = checkList().filter((c) => !c.ok);
   proposePlan(
@@ -719,7 +719,7 @@ export function checkList(s = studioStore.get(), d: { paused: { alert: boolean }
   const loggedIn = !d.session || d.session.phase === 'ready';
   const checks: CheckItem[] = [
     { id: 'login', label: '투네이션 연결', ok: loggedIn, detail: loggedIn ? '로그인돼 있어요 · 후원·채팅을 받아요' : '로그인하지 않아 후원·채팅을 받을 수 없어요 (오른쪽 위 [로그인])' },
-    { id: 'stream', label: '송출 설정', ok: streamReady(s.stream), detail: streamReady(s.stream) ? (s.stream.key.trim() ? '스트림 키 입력됨' : '저장된 스트림 키 사용') : '스트림 키가 없어요', fix: 'openStream' },
+    { id: 'stream', label: '송출 설정', ok: streamReady(s.stream), detail: streamReady(s.stream) ? (s.stream.platform === 'chear' ? '치어 계정에서 자동으로 받아요' : s.stream.key.trim() ? '스트림 키 입력됨' : '저장된 스트림 키 사용') : s.stream.platform === 'chear' ? '치어 계정이 연결되지 않았어요' : '스트림 키가 없어요', fix: 'openStream' },
     // 웹(개발용)에는 엔진이 없어 빼고 본다
     ...(problem === undefined ? [] : [{ id: 'engine', label: '방송 엔진', ok: !problem, detail: problem ?? '준비됐어요' }]),
     { id: 'scene', label: '방송 장면', ok: visible > 0, detail: visible > 0 ? `「${scene.name}」 · 보이는 소스 ${visible}개` : `「${scene.name}」에 보이는 소스가 없어 화면이 비어 보여요`, fix: 'scene' },
@@ -874,7 +874,7 @@ export function startOutputs(o: { main: boolean; targets: 'sync' | 'all' | strin
   if (!fresh && st.live.state === 'stopping') return false;
   const main = o.main && !outputActive('main', st);
   if (main && !streamReady()) {
-    api.toast('기본 송출의 스트림 키가 없어요. 설정 › 송출에서 넣어 주세요.', 'error', 6000);
+    api.toast(st.stream.platform === 'chear' ? '치어 계정으로 방송할 수 없어요. 설정 › 송출에서 치어 연결을 확인해 주세요.' : '기본 송출의 스트림 키가 없어요. 설정 › 송출에서 넣어 주세요.', 'error', 6000);
     return false;
   }
   if (main && st.stream.method !== 'key') {
@@ -882,7 +882,8 @@ export function startOutputs(o: { main: boolean; targets: 'sync' | 'all' | strin
     return false;
   }
   const plan = planTargets(st.stream.targets, targetKeys.get(), st.dualOutput, o.targets);
-  const targets = plan.start.filter((t) => !outputActive(t.id, st));
+  // 치어 스트림 키는 하나라, 기본 송출이 치어면 함께 송출의 치어는 보내지 않는다 (같은 키로 두 번 보내면 서로 끊는다)
+  const targets = plan.start.filter((t) => !outputActive(t.id, st) && !(t.chear && st.stream.platform === 'chear'));
   if (!main && !targets.length) {
     if (plan.skipped.length) api.toast(`보낼 수 없어요 — ${plan.skipped.map((x) => `${x.name}: ${x.reason}`).join(' · ')}`, 'error', 8000);
     return false;
@@ -920,7 +921,7 @@ export function startOutputs(o: { main: boolean; targets: 'sync' | 'all' | strin
     };
     const enc = { encoder: st.stream.encoder, bitrate: st.stream.bitrate };
     if (main)
-      void desktop.engine.startStream({ server: st.stream.server, key: st.stream.key.trim(), ...enc, targets }).then((r) => {
+      void desktop.engine.startStream({ ...(st.stream.platform === 'chear' ? { chear: true, server: '', key: '' } : { server: st.stream.server, key: st.stream.key.trim() }), ...enc, targets }).then((r) => {
         if (!r.ok) fail(starting, r.error);
       });
     else

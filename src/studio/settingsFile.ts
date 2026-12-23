@@ -33,7 +33,7 @@ export const PARTS: { id: PartId; label: string; desc: string; replace: boolean 
   { id: 'look', label: '화면 배치 · 모양', desc: '기능 창 배치 · 장면 전환 효과 · 테마 · 언어', replace: true },
 ];
 
-type SavedStream = Omit<StreamSettings, 'key' | 'keySaved' | 'rememberKey' | 'method' | 'channel'>;
+type SavedStream = Omit<StreamSettings, 'key' | 'keySaved' | 'chear' | 'rememberKey' | 'method' | 'channel'>;
 type FileCollection = CollectionData & { name: string; current?: boolean };
 
 export interface SettingsParts {
@@ -199,7 +199,7 @@ function readStream(v: unknown): SettingsParts['stream'] | undefined {
   if (!p || !s) return undefined;
   return {
     stream: {
-      platform: oneOf(s.platform, ['youtube', 'custom'] as const, 'custom'),
+      platform: oneOf(s.platform, ['youtube', 'chear', 'custom'] as const, 'custom'),
       server: text(s.server).trim().slice(0, 500),
       resolution: oneOf(s.resolution, ['1920x1080', '1280x720'] as const, '1280x720'),
       verticalResolution: oneOf(s.verticalResolution, ['1080x1920', '720x1280'] as const, '720x1280'),
@@ -283,7 +283,7 @@ export function mergeTargets(now: StreamTarget[], file: StreamTarget[], newId: (
   const out = [...now];
   for (const t of file) {
     const i = out.findIndex((x) => x.id === t.id);
-    if (i >= 0 && withoutSecret(out[i].server) === withoutSecret(t.server) && out[i].protocol === t.protocol) out[i] = { ...t, server: out[i].server, keySaved: out[i].keySaved };
+    if (i >= 0 && withoutSecret(out[i].server) === withoutSecret(t.server) && !out[i].chear === !t.chear && out[i].protocol === t.protocol) out[i] = { ...t, server: out[i].server, keySaved: out[i].keySaved };
     else if (out.length < MAX_TARGETS) out.push({ ...t, id: newId(), keySaved: false });
   }
   return out;
@@ -302,7 +302,7 @@ export function applySettingsFile(file: SettingsFile, ids: PartId[]): string[] {
     if (dualOutput) setStudioMode(false);
     const { stream: now, record: { folder: before } } = studioStore.get();
     const sameServer = withoutSecret(now.server) === stream.server;
-    studioStore.set({ dualOutput, record, stream: { ...now, ...stream, server: sameServer ? now.server : stream.server, targets: mergeTargets(now.targets, stream.targets, () => sid('t')) } });
+    studioStore.set({ dualOutput, record, stream: { ...now, ...stream, server: sameServer ? now.server : stream.server, targets: mergeTargets(now.targets, stream.targets, () => sid('t')).map((t) => (t.chear ? { ...t, keySaved: !!now.chear } : t)) } });
     if (!sameServer) notes.push('송출 서버가 바뀌었어요. 설정 › 송출에서 이 서버의 스트림 키인지 확인해 주세요.');
     if (record.folder && record.folder !== before) notes.push('녹화 폴더가 바뀌었어요. 이 컴퓨터에 있는 폴더인지 설정 › 출력에서 확인해 주세요.');
   }

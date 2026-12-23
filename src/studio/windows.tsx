@@ -54,7 +54,7 @@ export function AddSourceWindow({ tab, pick }: { tab: 'media' | 'widgets'; pick:
       <div className="h-full flex flex-col">
         <div role="tablist" className="shrink-0 flex items-center gap-6 px-4 border-b border-line">
           {tabBtn('media', '일반 소스')}
-          {tabBtn('widgets', '투네이션 위젯')}
+          {tabBtn('widgets', '위젯')}
           <span className="flex-1" />
           <SearchBox value={q} onChange={setQ} />
         </div>
@@ -211,7 +211,7 @@ export function SourceEditor({ id }: { id: string }) {
                   </label>
                 ))}
               </div>
-              <p className="text-micro text-text-tertiary">투네이션 위젯은 브라우저 소스 대신 [투네이션 위젯]에서 추가하면 주소 없이 자동으로 연결돼요.</p>
+              <p className="text-micro text-text-tertiary">투네이션 위젯은 브라우저 소스 대신 [위젯]에서 추가하면 주소 없이 자동으로 연결돼요.</p>
             </>
           )}
         </div>
@@ -285,10 +285,10 @@ function GoLive({ onClose }: { onClose: () => void }) {
           <h3 className="text-body font-bold text-text">송출</h3>
           <dl className="grid grid-cols-[auto_1fr_auto] items-center gap-x-4 gap-y-2 text-body">
             <dt className="text-text-secondary">방송 플랫폼</dt>
-            <dd className="text-text">{s.platform === 'youtube' ? '유튜브' : '직접 입력 (RTMP)'}</dd>
+            <dd className="text-text">{s.platform === 'youtube' ? '유튜브' : s.platform === 'chear' ? '치어' : '직접 입력 (RTMP)'}</dd>
             <dd />
             <dt className="text-text-secondary">스트림 키</dt>
-            <dd>{ready ? <Tag tone="success">{s.key.trim() ? '입력됨' : '저장된 키'}</Tag> : <Tag tone="danger">없음</Tag>}</dd>
+            <dd>{streamReady(s) ? <Tag tone="success">{s.platform === 'chear' ? '치어 계정에서 자동' : s.key.trim() ? '입력됨' : '저장된 키'}</Tag> : <Tag tone="danger">없음</Tag>}</dd>
             <dd>
               <SBtn size="sm" onClick={() => openSettings('stream')}>
                 {ready ? '바꾸기' : '입력하기'}
@@ -330,7 +330,7 @@ function GoLive({ onClose }: { onClose: () => void }) {
             </div>
           </div>
         )}
-        {!streamReady(s) && <p className="text-caption text-danger">방송 플랫폼의 스트림 키를 넣어야 방송을 시작할 수 있어요.</p>}
+        {!streamReady(s) && <p className="text-caption text-danger">{s.platform === 'chear' ? '설정 › 송출에서 치어 계정을 연결해야 방송을 시작할 수 있어요.' : '방송 플랫폼의 스트림 키를 넣어야 방송을 시작할 수 있어요.'}</p>}
       </div>
     </ChildWindow>
   );

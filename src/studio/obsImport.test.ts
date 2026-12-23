@@ -71,6 +71,9 @@ describe('OBS 장면 가져오기', () => {
     expect(alert.kind).toBe('toonAlert');
     expect(alert.visible).toBe(false);
     expect(JSON.stringify(r)).not.toContain('SECRETHASH123');
+    expect(widgetFromUrl('https://player.chear.live/embed/ck/overlay?fade=5')).toBe('chearChat');
+    expect(widgetFromUrl('https://dev.chear.live/alert/ak')).toBe('chearAlert');
+    expect(widgetFromUrl('https://chear.live/studio')).toBeNull();
     expect(widgetFromUrl('https://toon.at/widget/chatbox/abc')).toBe('toonChat');
     expect(widgetFromUrl('https://example.com/alert')).toBeNull();
     // 없어진·합쳐진 위젯 주소

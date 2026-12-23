@@ -20,7 +20,7 @@ export function WidgetsPage() {
       <header className="shrink-0 h-16 px-5 flex items-center gap-4 border-b border-line">
         <div className="min-w-0">
           <h1 className="text-[1.125rem] font-bold text-text">위젯</h1>
-          <p className="text-caption text-text-tertiary">투네이션 위젯을 골라 「{scene}」 장면에 넣고 설정해요</p>
+          <p className="text-caption text-text-tertiary">투네이션·치어 위젯을 골라 「{scene}」 장면에 넣고 설정해요</p>
         </div>
         <span className="flex-1" />
         {!ready && (

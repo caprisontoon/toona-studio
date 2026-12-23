@@ -3,6 +3,7 @@
 //   키가 들어 있으므로 streamKey.ts와 같은 규칙: 암호화를 쓸 수 없으면 저장하지 않고, 키는 화면으로 돌려주지 않으며 기록에 남기지 않는다.
 // - 방송이 정상으로 끝나면(종료·연결 실패·프로그램 정상 종료·윈도우 종료) 지운다.
 //   엔진이 멈춰 끊긴 경우와 프로그램이 갑자기 꺼진 경우에만 남아, 다음에 엔진이 준비되면 "방송을 이어갈까요?"를 묻는다.
+// - 치어로 보낸 곳은 키 없이 저장하고, 이어갈 때 치어 계정에서 다시 받는다 (main.ts withoutChearKeys).
 // - 너무 오래된 것(12시간)은 묻지 않고 지운다.
 import { safeStorage } from 'electron';
 import fs from 'node:fs';
@@ -59,7 +60,7 @@ export class LiveResumeStore {
       if (!this.available()) return null;
       const v = JSON.parse(safeStorage.decryptString(fs.readFileSync(this.file()))) as Partial<ResumeState>;
       const o = v.opts as Partial<StreamStart> | undefined;
-      const ok = typeof v.startedAt === 'number' && o && typeof o.server === 'string' && typeof o.key === 'string' && o.key.length >= 8 && typeof o.bitrate === 'number';
+      const ok = typeof v.startedAt === 'number' && o && typeof o.server === 'string' && typeof o.key === 'string' && (o.chear || o.key.length >= 8) && typeof o.bitrate === 'number';
       if (!ok || now - v.startedAt! > RESUME_MAX_AGE_MS || v.startedAt! > now + 60_000) {
         this.clear();
         return null;

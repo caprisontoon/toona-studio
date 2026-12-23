@@ -17,6 +17,7 @@ import { statusOf, syncStore, widgetWebUrl } from './widgetSync';
 import { widgetSync } from './widgetSyncInit';
 import { WEB_VALUE, WIDGET_API } from '../../api/widgetApis';
 import { api } from '../../state/app';
+import { isChearKind } from '../../api/chear';
 
 /** 설정 창이 열려 있는 동안 계정 설정을 다시 받는 간격 */
 const REFRESH_MS = 3000;
@@ -83,6 +84,7 @@ export function WidgetEditor({ kind }: { kind: WidgetKind }) {
     >
       <div className="h-full flex flex-col">
         <Preview kind={kind} options={options} />
+        {isChearKind(kind) && <ChearNotice kind={kind} />}
         <div className="flex-1 min-h-0 flex border-t border-line">
           <nav aria-label="위젯 설정 메뉴" className="w-[220px] shrink-0 border-r border-line bg-surface py-2">
             {tabs.map((t) => (
@@ -124,6 +126,21 @@ export function WidgetEditor({ kind }: { kind: WidgetKind }) {
         </div>
       </div>
     </ChildWindow>
+  );
+}
+
+/** 치어 위젯: 계정을 연결해야 방송 화면에 나온다 */
+export function ChearNotice({ kind }: { kind: WidgetKind }) {
+  const chear = useStore(studioStore, (s) => s.chear);
+  const text = chear.state !== 'ready' ? '치어 계정을 연결하면 방송 화면에 나와요.' : kind === 'chearChat' && chear.chatOff ? '치어 스튜디오에서 외부 위젯이 꺼져 있어 채팅창이 비어 보여요.' : null;
+  if (!text) return null;
+  return (
+    <div data-testid="chear-notice" className="shrink-0 flex items-center gap-3 border-t border-warning-line bg-warning-tint px-4 py-2 text-caption text-text-secondary">
+      <span className="flex-1">{text}</span>
+      <SBtn size="sm" onClick={() => studioStore.set({ widgetEditor: null, addSource: null, settingsTab: 'chear' })}>
+        치어 연동
+      </SBtn>
+    </div>
   );
 }
 
@@ -312,7 +329,7 @@ function SyncNote({ kind }: { kind: WidgetKind }) {
     local: (
       <>
         <Tag tone="muted" className="mr-1.5">이 PC에 저장</Tag>
-        투네이션에 로그인하면 계정 설정과 맞춰져요.
+        {isChearKind(kind) ? '방송 화면의 치어 채팅창에 바로 반영돼요.' : '투네이션에 로그인하면 계정 설정과 맞춰져요.'}
       </>
     ),
     loading: (

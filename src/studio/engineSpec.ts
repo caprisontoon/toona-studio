@@ -100,7 +100,7 @@ export interface EngineSource {
   display?: 'both' | 'horizontal' | 'vertical';
   /** 가로/세로 모드: 세로 화면 위치 (있을 때만 세로 화면에 넣는다) */
   v?: { x: number; y: number; w: number; h: number };
-  /** 로그인한 계정의 투네이션 위젯 페이지를 그대로 띄울 소스 (화면이 표시 → 메인 프로세스가 주소를 채운다) */
+  /** 로그인한 계정의 투네이션·치어 위젯 페이지를 그대로 띄울 소스 (화면이 표시 → 메인 프로세스가 주소를 채운다) */
   account?: boolean;
   /** 투네이션 위젯 페이지 주소. 계정 비밀값(해시)이 들어 있어 화면(렌더러)·기록에는 남기지 않는다 (electron/widgetPage.ts) */
   page?: string;
@@ -152,6 +152,8 @@ export interface StreamTargetStart {
   /** 보내는 방식 (예전 이어가기 정보에는 없을 수 있음 → rtmp) */
   protocol?: 'rtmp' | 'srt' | 'whip';
   server: string;
+  /** 치어 계정으로 보냄: 메인 프로세스가 server·key를 치어에서 받아 채운다 */
+  chear?: boolean;
   /** RTMP 스트림 키 · SRT 스트림 ID · WHIP Bearer 토큰 (메인 프로세스에만, 기록하지 않음) */
   key: string;
   canvas: 'horizontal' | 'vertical';
@@ -172,6 +174,8 @@ export interface TargetsStart {
 }
 
 export interface StreamStart {
+  /** 치어 계정으로 보냄: 메인 프로세스가 server·key를 치어에서 받아 채운다 */
+  chear?: boolean;
   server: string;
   /** 스트림 키: 메인 프로세스에만 둔다. 기록하지 않고, 튕긴 뒤 이어가기용으로만 safeStorage로 암호화해 둔다 (liveResume.ts) */
   key: string;
@@ -308,6 +312,7 @@ const PAGE_MIN_BY_KIND: Partial<Record<SourceKind, [number, number]>> = {
   toonVote: [400, 300],
   toonQuest: [600, 200],
   toonCrew: [400, 300],
+  chearChat: [300, 200],
 };
 /** OBS 브라우저 소스 기본 CSS와 같음: 배경 투명, 스크롤 막대 없음 */
 const PAGE_CSS = 'body { background-color: rgba(0, 0, 0, 0); margin: 0px auto; overflow: hidden; }';

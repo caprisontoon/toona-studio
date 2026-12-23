@@ -62,6 +62,13 @@ contextBridge.exposeInMainWorld('toona', {
     chatStop: () => ipcRenderer.invoke('server:chatStop'),
     onEvent: (cb: (ev: unknown) => void) => on('server:event', cb),
   },
+  chear: {
+    info: () => ipcRenderer.invoke('chear:info'),
+    login: () => ipcRenderer.invoke('chear:login'),
+    reload: () => ipcRenderer.invoke('chear:reload'),
+    logout: (everything?: boolean) => ipcRenderer.invoke('chear:logout', everything),
+    onInfo: (cb: (info: unknown) => void) => on('chear:info', cb),
+  },
   updates: {
     status: () => ipcRenderer.invoke('update:status'),
     check: () => ipcRenderer.invoke('update:check'),

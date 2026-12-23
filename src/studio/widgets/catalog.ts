@@ -2,6 +2,7 @@
 // - 위젯 메뉴 / 소스 추가 [위젯] 탭: 묶음별 카드 → 고르면 오른쪽에 설명·미리보기·[장면에 추가]
 // - 위젯 설정 창: 위쪽 미리보기, 왼쪽 메뉴(탭), 오른쪽 설정 항목, 아래 [웹에서 관리] [변경 되돌리기] [닫기]
 // 위젯 설정은 계정 단위다 (같은 위젯을 여러 장면에 넣어도 설정은 하나). 로그인하면 투네이션 계정과 동기화한다 (widgetSync.ts, 짝이 없는 칸은 이 PC에만).
+import { CHEAR_HOST } from '../../api/chear';
 import type { MediaKind, WidgetKind } from '../store';
 
 export interface WidgetInfo {
@@ -19,6 +20,7 @@ export const WIDGET_GROUPS: { id: string; title: string; kinds: WidgetKind[] }[]
   { id: 'interactive', title: '참여 후원', kinds: ['toonVote', 'toonQuest', 'toonWishlist', 'toonMini', 'toonDrawing'] },
   { id: 'games', title: '게임 후원', kinds: ['toonLuckybox', 'toonPlay', 'toonGacha'] },
   { id: 'extra', title: '꾸미기·크루', kinds: ['toonWallpaper', 'toonCrew'] },
+  { id: 'chear', title: '치어', kinds: ['chearAlert', 'chearChat'] },
 ];
 
 const DASH = 'https://toon.at/streamer';
@@ -42,6 +44,8 @@ export const WIDGET_INFO: Record<WidgetKind, WidgetInfo> = {
   toonGacha: { kind: 'toonGacha', short: '뽑기 당첨', description: '시청자가 후원으로 뽑기를 하면 당첨 상품을 화면에 보여 줘요. 상품 소진형 뽑기는 남은 수량도 보여요.', web: `${DASH}/widget_randompicker` },
   toonWallpaper: { kind: 'toonWallpaper', short: '고른 후원 모아 붙이기', description: '리모컨에서 [벽지 등록]한 후원 메시지를 방송 화면에 메모처럼 모아 붙여요.', web: `${DASH}/widget_wallpaper` },
   toonCrew: { kind: 'toonCrew', short: '크루 멤버 순위', description: '크루 후원 중 멤버별 점수와 순위를 방송 화면에 보여 줘요.', web: `${DASH}/widget_crew` },
+  chearAlert: { kind: 'chearAlert', short: '치어 후원·구독 알림', description: '치어에서 받은 후원·시그니처·구독 알림을 이미지·소리와 함께 띄워요. 모양은 치어 스튜디오의 알림 설정을 그대로 따라요.', web: `${CHEAR_HOST}/studio/alert` },
+  chearChat: { kind: 'chearChat', short: '치어 방송 채팅', description: '치어 채팅을 방송 화면에 띄워요. 치어에서 방송 중일 때 채팅이 보여요.', web: `${CHEAR_HOST}/studio/widget` },
 };
 
 export const MEDIA_GROUPS: { id: string; title: string; kinds: MediaKind[] }[] = [
@@ -127,6 +131,7 @@ export const WEB_ONLY: Partial<Record<WidgetKind, string>> = {
   toonGacha: '뽑기판(상품·확률·수량)과 당첨 리스트 모양은 [웹에서 관리]에서 정해요.',
   toonWallpaper: '벽지 모양은 [웹에서 관리]에서 정해요. 리모컨 후원 목록에서 [벽지 등록]한 후원이 붙어요.',
   toonCrew: '크루원, 점수 규칙, 리더보드 모양은 [웹에서 관리]에서 정해요.',
+  chearAlert: '알림 이미지·효과음·문구·보이스는 [웹에서 관리]를 눌러 치어 스튜디오에서 정해요.',
 };
 
 /** 통합 알림창에서 고른 프리셋마다 다른 탭 (위에 프리셋 고르기가 붙는다) */
@@ -482,4 +487,19 @@ export const WIDGET_TABS: Record<WidgetKind, WidgetTab[]> = {
   toonGacha: [],
   toonWallpaper: [],
   toonCrew: [],
+  chearAlert: [],
+  // 치어 위젯 페이지 주소에 붙이는 값 (src/api/chear.ts chearWidgetUrl)
+  chearChat: [
+    {
+      id: 'look',
+      label: '모양',
+      fields: [
+        { type: 'seg', key: 'theme', label: '배경', options: [['transparent', '투명'], ['dark', '어둡게'], ['light', '밝게']] },
+        { type: 'range', key: 'fontSize', label: '글자 크기', min: 12, max: 24, unit: 'px' },
+        { type: 'range', key: 'fade', label: '채팅이 사라지는 시간 (0 = 계속 보이기)', min: 0, max: 60, unit: '초' },
+        { type: 'toggle', key: 'badges', label: '배지 보이기' },
+        { type: 'toggle', key: 'donation', label: '후원·구독 메시지 보이기' },
+      ],
+    },
+  ],
 };

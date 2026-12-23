@@ -19,6 +19,8 @@ export interface StreamTarget {
   /** 보내는 방식: RTMP(S) / SRT·RIST / WebRTC(WHIP) */
   protocol: TargetProtocol;
   server: string;
+  /** 연결한 치어 계정으로 보냄: 서버 주소·키는 시작할 때 메인 프로세스가 받는다. keySaved는 '연결됨'을 뜻한다 (chearLink.ts) */
+  chear?: boolean;
   /** 보낼 화면 */
   canvas: 'horizontal' | 'vertical';
   /** 끄면 [모두 시작]·같이 시작에서 빠진다 (설정은 그대로) */
@@ -61,6 +63,7 @@ export function normalizeTargets(v: unknown): StreamTarget[] {
       ...d,
       name: typeof t.name === 'string' ? t.name.slice(0, 40) : '',
       protocol: t.protocol === 'srt' || t.protocol === 'whip' ? t.protocol : 'rtmp',
+      ...(t.chear === true ? { chear: true } : {}),
       server: typeof t.server === 'string' ? t.server.trim().slice(0, 500) : '',
       enabled: t.enabled !== false,
       syncStart: t.syncStart !== false,
@@ -102,12 +105,13 @@ export const serverHasSecret = (url: string) => /[?&](passphrase|password|secret
 export function planTarget(t: StreamTarget, i: number, keys: Record<string, string>, dual: boolean): { start: StreamTargetStart } | { reason: string; name: string } {
   const name = targetLabel(t, i);
   const key = (keys[t.id] ?? '').trim();
-  const bad = serverProblem(t.protocol, t.server);
+  if (t.chear && !t.keySaved) return { name, reason: '치어 계정이 연결되지 않았어요' };
+  const bad = t.chear ? null : serverProblem(t.protocol, t.server);
   if (bad) return { name, reason: bad };
   if (keyRequired(t.protocol) && key.length < minKeyLength(t.protocol) && !t.keySaved) return { name, reason: '스트림 키가 없어요' };
   if (t.canvas === 'vertical' && !dual) return { name, reason: '세로 화면은 가로/세로 모드에서만 보내요' };
   return {
-    start: { id: t.id, name, protocol: t.protocol, server: t.server.trim(), key, canvas: t.canvas, syncStop: t.syncStop, video: t.video.mode === 'custom' ? { encoder: t.video.encoder, bitrate: t.video.bitrate } : null, audioBitrate: t.audioBitrate },
+    start: { id: t.id, name, ...(t.chear ? { chear: true } : {}), protocol: t.protocol, server: t.server.trim(), key, canvas: t.canvas, syncStop: t.syncStop, video: t.video.mode === 'custom' ? { encoder: t.video.encoder, bitrate: t.video.bitrate } : null, audioBitrate: t.audioBitrate },
   };
 }
 

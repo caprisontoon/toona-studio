@@ -38,6 +38,13 @@ describe('튕긴 뒤 방송 이어가기 저장', () => {
     expect(store().load(2000)?.opts.key).toBe(KEY);
   });
 
+  it('치어로 보낸 방송은 키 없이 저장해도 이어갈 수 있다 (키는 이어갈 때 다시 받는다)', () => {
+    store().save({ startedAt: 1000, opts: { ...opts, chear: true, server: '', key: '' } });
+    expect(store().load(2000)?.opts.chear).toBe(true);
+    store().save({ startedAt: 1000, opts: { ...opts, key: '' } });
+    expect(store().load(2000)).toBeNull();
+  });
+
   it('화면에 보내는 요약에는 키·서버 주소가 없다', () => {
     store().save({ startedAt: 1000, opts });
     const info = store().info(2000)!;

@@ -1,6 +1,7 @@
 // 투네이션 스튜디오 상태: 장면·소스·믹서·송출 설정·편집기 배치·위젯 설정·AI 에이전트 대화.
 // 화면 배치는 스트림랩스 데스크톱(1.22)을 따르고, 내용은 리모컨 안 방송 스튜디오(2.3~2.8)에서 옮겼다.
 // 실제 캡처·인코딩·송출은 방송 엔진(OBS)이 이 상태를 받아 한다 (src/studio/engine.ts, electron/obsEngine.ts).
+import { CHEAR_OFF, type ChearInfo, type ChearQuality, type ChearWidgetKind } from '../api/chear';
 import { DROPPED_OPTIONS } from './widgets/catalog';
 import { createStore } from '../state/store';
 import { makeFilter, type FilterType, type SourceFilter } from './filters';
@@ -22,6 +23,7 @@ export { nestedSceneId, sceneReaches };
  *   플랫폼 알림(유튜브·치지직·트위치)을 모두 띄운다 → 룰렛·영상 후원은 따로 위젯이 없다.
  * - 커스텀 사운드는 화면에 보이는 위젯이 아니라 TTS 단어를 소리로 바꾸는 설정이라 소스로 넣지 않는다.
  * - 노래방은 없어진 서비스라 넣지 않는다.
+ * - 치어(chear…)는 치어 계정을 연결하면 치어 위젯 페이지를 그대로 띄운다 (electron/chear.ts).
  */
 export type WidgetKind =
   | 'toonAlert'
@@ -41,7 +43,8 @@ export type WidgetKind =
   | 'toonPlay'
   | 'toonGacha'
   | 'toonWallpaper'
-  | 'toonCrew';
+  | 'toonCrew'
+  | ChearWidgetKind;
 /** 일반 소스 (화면·장치·파일) */
 export type MediaKind = 'game' | 'display' | 'window' | 'webcam' | 'image' | 'media' | 'color' | 'text' | 'browser' | 'scene';
 export type SourceKind = MediaKind | WidgetKind;
@@ -120,7 +123,8 @@ export function setRecord(patch: Partial<RecordSettings>) {
 }
 
 export interface StreamSettings {
-  platform: 'youtube' | 'custom';
+  /** chear: 연결한 치어 계정의 서버 주소·스트림 키를 방송 시작할 때 메인 프로세스가 받아 쓴다 */
+  platform: 'youtube' | 'chear' | 'custom';
   method: 'account' | 'key';
   /** 계정 연결(목업): 연결된 채널 이름 */
   channel: string;
@@ -128,6 +132,8 @@ export interface StreamSettings {
   key: string;
   /** 이 PC에 기억해 둔 스트림 키가 있음 (키 자체는 메인 프로세스에 암호화 저장, 화면에는 오지 않음) */
   keySaved: boolean;
+  /** 치어 계정으로 방송할 수 있음 (연결 상태에서 온 값, 저장하지 않음). recommend: 치어 권장 화질 */
+  chear: { recommend: ChearQuality | null } | null;
   /** 스트림 키 기억하기 (설치형) */
   rememberKey: boolean;
   server: string;
@@ -264,7 +270,7 @@ interface LegacyLayout {
 }
 
 export type Page = 'editor' | 'layout' | 'widgets';
-export type SettingsTab = 'general' | 'toonation' | 'stream' | 'output' | 'video' | 'audio' | 'hotkeys' | 'donationScenes' | 'appearance' | 'update' | 'about';
+export type SettingsTab = 'general' | 'toonation' | 'chear' | 'stream' | 'output' | 'video' | 'audio' | 'hotkeys' | 'donationScenes' | 'appearance' | 'update' | 'about';
 export type DockTab = 'agent';
 
 export type WidgetOptions = Record<string, string | number | boolean>;
@@ -340,6 +346,8 @@ export interface StudioState {
   // 창·모달
   settingsTab: SettingsTab | null;
   /** 위젯 설정 창: 위젯 종류 */
+  /** 치어 계정 연결 상태 (chearLink.ts) */
+  chear: ChearInfo;
   widgetEditor: WidgetKind | null;
   /** 소스 추가 창 (스트림랩스 Source Showcase) */
   addSource: { tab: 'media' | 'widgets'; pick: SourceKind | null } | null;
@@ -422,9 +430,11 @@ export const KIND_META: Record<SourceKind, KindMeta> = {
   toonGacha: { label: '뽑기 후원', desc: '뽑기 당첨', widget: true, defaultRect: [0.38, 0.2, 0.24, 0.42] },
   toonWallpaper: { label: '벽지', desc: '고른 후원 모아 붙이기', widget: true, defaultRect: [0.1, 0.1, 0.8, 0.8] },
   toonCrew: { label: '크루 후원', desc: '크루 멤버 순위', widget: true, defaultRect: [0.76, 0.03, 0.22, 0.35] },
+  chearAlert: { label: '치어 후원 알림창', desc: '치어 후원·구독 알림', widget: true, defaultRect: [0.3, 0.05, 0.4, 0.4] },
+  chearChat: { label: '치어 채팅창', desc: '치어 실시간 채팅', widget: true, defaultRect: [0.02, 0.3, 0.24, 0.55] },
 };
 
-export const WIDGET_KINDS: WidgetKind[] = ['toonAlert', 'toonChat', 'toonQr', 'toonGoal', 'toonTotal', 'toonRecent', 'toonEvent', 'toonMini', 'toonRank', 'toonWishlist', 'toonVote', 'toonQuest', 'toonDrawing', 'toonLuckybox', 'toonPlay', 'toonGacha', 'toonWallpaper', 'toonCrew'];
+export const WIDGET_KINDS: WidgetKind[] = ['toonAlert', 'toonChat', 'toonQr', 'toonGoal', 'toonTotal', 'toonRecent', 'toonEvent', 'toonMini', 'toonRank', 'toonWishlist', 'toonVote', 'toonQuest', 'toonDrawing', 'toonLuckybox', 'toonPlay', 'toonGacha', 'toonWallpaper', 'toonCrew', 'chearAlert', 'chearChat'];
 export const MEDIA_KINDS: MediaKind[] = ['game', 'display', 'window', 'webcam', 'image', 'media', 'color', 'text', 'browser', 'scene'];
 export const isWidget = (k: SourceKind): k is WidgetKind => !!KIND_META[k].widget;
 
@@ -490,6 +500,9 @@ export const DEFAULT_WIDGET_SETTINGS: Record<WidgetKind, WidgetOptions> = {
   toonGacha: { showRemain: true, fontSize: 22, highlight: '#ffd84d' },
   toonWallpaper: { columns: 4, cardColor: '#fff6b3', cardOpacity: 90, showNick: true },
   toonCrew: { rows: 5, showScore: true, period: 'today' },
+  chearAlert: {},
+  // 치어 스튜디오의 방송 화면용 채팅 기본값과 같다
+  chearChat: { theme: 'transparent', fontSize: 14, badges: true, donation: true, fade: 0 },
 };
 
 /** 소스 행 설명줄 */
@@ -674,7 +687,9 @@ export const studioStore = createStore<StudioState>({
     key: '',
     // 저장 여부는 켤 때 메인 프로세스에 물어본다 (src/studio/streamKey.ts)
     keySaved: false,
+    chear: null,
   },
+  chear: CHEAR_OFF,
   settingsTab: null,
   widgetEditor: null,
   addSource: null,
@@ -1187,11 +1202,12 @@ function migrateMixer(list: AudioChannel[] | undefined): AudioChannel[] | undefi
 
 export const micChannel = (s = studioStore.get()) => s.mixer.find((c) => c.kind === 'mic') ?? s.mixer[0];
 
-export const streamReady = (s = studioStore.get().stream) => (s.method === 'account' ? !!s.channel : s.key.trim().length >= 8 || s.keySaved);
+export const streamReady = (s = studioStore.get().stream) => (s.platform === 'chear' ? !!s.chear : s.method === 'account' ? !!s.channel : s.key.trim().length >= 8 || s.keySaved);
 
-/** 유튜브 권장 비트레이트 범위 (kbps) */
-export function bitrateRange(s: Pick<StreamSettings, 'resolution' | 'fps'>): [number, number] {
-  return bitrateRangeFor(s.resolution, s.fps);
+/** 권장 비트레이트 범위 (kbps). 유튜브 기준이고, 치어로 보낼 때는 치어 권장값까지 늘린다 */
+export function bitrateRange(s: Pick<StreamSettings, 'resolution' | 'fps'> & Partial<Pick<StreamSettings, 'platform' | 'chear'>>): [number, number] {
+  const [lo, hi] = bitrateRangeFor(s.resolution, s.fps);
+  return [lo, s.platform === 'chear' ? Math.max(hi, s.chear?.recommend?.kbps ?? 0) : hi];
 }
 export const resLabel = (s: Pick<StreamSettings, 'resolution'>) => (s.resolution === '1920x1080' ? '1080p' : '720p');
 
@@ -1207,12 +1223,14 @@ const VERTICAL_SLOT: Partial<Record<SourceKind, Rect>> = {
   toonGoal: { x: 0.06, y: 0.02, w: 0.88, h: 0.045 },
   webcam: { x: 0.04, y: 0.075, w: 0.92, h: 0.28 },
   toonAlert: { x: 0.06, y: 0.37, w: 0.88, h: 0.15 },
+  chearAlert: { x: 0.06, y: 0.37, w: 0.88, h: 0.15 },
   toonQuest: { x: 0.06, y: 0.37, w: 0.88, h: 0.08 },
   toonLuckybox: { x: 0.15, y: 0.37, w: 0.7, h: 0.18 },
   toonPlay: { x: 0.1, y: 0.37, w: 0.8, h: 0.2 },
   toonGacha: { x: 0.2, y: 0.37, w: 0.6, h: 0.2 },
   toonDrawing: { x: 0.1, y: 0.37, w: 0.8, h: 0.24 },
   toonChat: { x: 0.06, y: 0.54, w: 0.88, h: 0.32 },
+  chearChat: { x: 0.06, y: 0.54, w: 0.88, h: 0.32 },
   toonRank: { x: 0.06, y: 0.58, w: 0.6, h: 0.22 },
   toonCrew: { x: 0.34, y: 0.58, w: 0.6, h: 0.22 },
   toonVote: { x: 0.1, y: 0.6, w: 0.8, h: 0.16 },

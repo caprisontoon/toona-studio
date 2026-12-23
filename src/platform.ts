@@ -1,4 +1,5 @@
 // 설치형(Electron) 투네이션 스튜디오에서만 있는 기능의 브리지. 웹(개발용 vite)에서는 window.toona가 없다.
+import type { ChearInfo, ChearResult } from './api/chear';
 import type { Donation } from './types';
 import type { LiveStatus } from './api/toonation';
 import type { HttpResult, LoginResult, ServerCall, ServerCommand, ServerEvent, ServerFetch, ServerInfo } from './api/toonaServer';
@@ -95,6 +96,17 @@ export interface DesktopBridge {
     chatStart(channels: { twitch?: string; chzzk?: string }): Promise<void>;
     chatStop(): Promise<void>;
     onEvent(cb: (ev: ServerEvent) => void): () => void;
+  };
+  /** 치어 연동 (electron/chear.ts). 상태만 받고 토큰·키는 오지 않는다 */
+  chear: {
+    info(): Promise<ChearInfo>;
+    /** 앱 안 로그인 창을 띄우고, 연결이 끝나면 돌아온다 */
+    login(): Promise<ChearResult>;
+    /** 송출·위젯 정보를 다시 받는다 */
+    reload(): Promise<ChearResult>;
+    /** everything: 로그인 창에 남은 구글 계정 기록까지 지운다 */
+    logout(everything?: boolean): Promise<void>;
+    onInfo(cb: (info: ChearInfo) => void): () => void;
   };
   /** 자동 업데이트 (electron/updater.ts). 설치된 앱에서만 새 버전을 확인한다 */
   updates: {

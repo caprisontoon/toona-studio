@@ -230,7 +230,8 @@ export class ToonaServer {
     // 위젯 설정은 길고 개인 문구가 들어 있어 기록에는 칸 이름만 남긴다
     const sent = o.multipart ? `폼 칸: ${Object.keys(o.multipart).join(', ')} · ${body?.length}자` : body?.slice(0, 2000);
     return new Promise((resolve, reject) => {
-      const req = net.request({ url, method, session: this.ses, useSessionCookies: true });
+      // no-store: 계정 정보가 든 답이 디스크 캐시에 남지 않게 한다
+      const req = net.request({ url, method, session: this.ses, useSessionCookies: true, cache: 'no-store' });
       req.setHeader('Content-Type', o.json !== undefined ? 'application/json; charset=UTF-8' : o.multipart ? `multipart/form-data; boundary=${boundary}` : 'application/x-www-form-urlencoded; charset=UTF-8');
       req.setHeader('Accept', o.binary ? '*/*' : 'application/json, text/plain, */*');
       if (this.sess?.jwt && !o.noAuth) req.setHeader('Authorization', `Bearer ${this.sess.jwt}`);

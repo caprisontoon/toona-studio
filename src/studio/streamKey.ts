@@ -23,7 +23,7 @@ export function initStreamKey() {
     setKeySaved(st.saved);
   });
   // 함께 송출 대상마다 기억해 둔 키가 있는지
-  for (const t of studioStore.get().stream.targets) void sk.status(t.id).then((st) => st.saved && patchTarget(t.id, { keySaved: true }));
+  for (const t of studioStore.get().stream.targets.filter((x) => !x.chear)) void sk.status(t.id).then((st) => st.saved && patchTarget(t.id, { keySaved: true }));
 
   let timer: ReturnType<typeof setTimeout> | undefined;
   let lastKey = '';
@@ -59,7 +59,7 @@ export function setRememberKey(on: boolean) {
   if (!sk) return;
   if (!on) {
     void sk.clear().then(() => setKeySaved(false));
-    for (const t of s.stream.targets) if (t.keySaved) forgetTargetKey(t.id);
+    for (const t of s.stream.targets) if (t.keySaved && !t.chear) forgetTargetKey(t.id);
     return;
   }
   const key = s.stream.key.trim();

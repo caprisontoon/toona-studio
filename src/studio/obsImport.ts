@@ -70,8 +70,9 @@ export function mulToVolume(mul: number): number {
   return Math.round(def * 100);
 }
 
-/** 투네이션 위젯 주소 → 위젯 종류 (알림창 주소의 비밀 값은 옮기지 않고 계정 위젯으로 자동 연결) */
+/** 투네이션·치어 위젯 주소 → 위젯 종류 (알림창 주소의 비밀 값은 옮기지 않고 계정 위젯으로 자동 연결) */
 export function widgetFromUrl(url: string): WidgetKind | null {
+  if (/^https?:\/\/([a-z0-9-]+\.)*chear\.live\//i.test(url)) return /\/embed\/[^/]+\/overlay/i.test(url) ? 'chearChat' : /\.live\/alert\//i.test(url) ? 'chearAlert' : null;
   if (!/(^|\/\/|\.)toon\.at\//i.test(url) && !/toonation/i.test(url)) return null;
   const u = url.toLowerCase();
   const rules: [RegExp, WidgetKind][] = [

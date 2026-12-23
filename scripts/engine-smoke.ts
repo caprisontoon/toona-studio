@@ -292,7 +292,7 @@ app.whenReady().then(async () => {
     await new Promise<void>((ok) => page.listen(0, '127.0.0.1', () => ok()));
     const account = { host: `http://127.0.0.1:${(page.address() as { port: number }).port}`, hash: 'smoke' };
     const marked = { ...snap, scenes: snap.scenes.map((sc) => ({ ...sc, sources: sc.sources.map((x) => (x.id === 'ac' ? { ...x, account: true } : x)) })) };
-    engine.sync(withWidgetPages(marked, account));
+    engine.sync(withWidgetPages(marked, { toona: account, chear: null }));
     for (let i = 0; i < 40 && !size; i++) await sleep(250);
     await sleep(1000);
     // 칸 288×162 → 최소 800×600에 맞춰 1067×600으로 열고 줄여서 넣는다

@@ -34,6 +34,7 @@ import { SBtn } from './studio/parts';
 import { setStudioMode, studioStore } from './studio/store';
 import { acceptResume, dismissResume, initEngine } from './studio/engine';
 import { initStreamKey } from './studio/streamKey';
+import { initChear } from './studio/chearLink';
 
 /** 서버 모드에서는 편집 화면에 예시 위젯(가짜 후원)을 그리지 않는다 */
 export default function App() {
@@ -72,6 +73,7 @@ function Studio() {
   // 방송 엔진 연결 (설치형): 장면·소스를 엔진에 맞추고, 송출·녹화 상태를 받는다
   useEffect(() => initEngine(), []);
   useEffect(() => initStreamKey(), []);
+  useEffect(() => initChear(), []);
   useEffect(() => initDonationScenes(), []);
   useEffect(() => initAgentWatch(), []);
   useEffect(() => initWidgetSync(), []);

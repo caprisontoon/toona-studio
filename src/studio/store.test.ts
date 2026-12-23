@@ -21,15 +21,19 @@ describe('스튜디오 상태', () => {
     for (let i = 0; i < rects.length; i++) for (let j = i + 1; j < rects.length; j++) expect(overlap(rects[i], rects[j]), `${kinds[i]} / ${kinds[j]}`).toBe(false);
   });
   it('스트림 키는 8자 이상이어야 방송할 수 있다', () => {
-    const base = { platform: 'youtube', method: 'key', channel: '', server: '', resolution: '1280x720', verticalResolution: '720x1280', fps: 30, bitrate: 4000, encoder: 'auto', title: '', privacy: 'public', keySaved: false, rememberKey: true, targets: [] as never[] } as const;
+    const base = { platform: 'youtube', method: 'key', channel: '', server: '', resolution: '1280x720', verticalResolution: '720x1280', fps: 30, bitrate: 4000, encoder: 'auto', title: '', privacy: 'public', keySaved: false, chear: null, rememberKey: true, targets: [] as never[] } as const;
     expect(streamReady({ ...base, key: '' })).toBe(false);
     expect(streamReady({ ...base, key: 'abcd-efgh' })).toBe(true);
     // 기억해 둔 키가 있으면 입력하지 않아도 방송할 수 있다
     expect(streamReady({ ...base, key: '', keySaved: true })).toBe(true);
+    // 치어는 스트림 키 칸 대신 계정 연결로 정한다
+    expect(streamReady({ ...base, platform: 'chear', key: 'abcd-efgh', keySaved: true })).toBe(false);
+    expect(streamReady({ ...base, platform: 'chear', key: '', chear: { recommend: null } })).toBe(true);
   });
   it('유튜브 권장 비트레이트', () => {
     expect(bitrateRange({ resolution: '1280x720', fps: 30 })).toEqual([1500, 4000]);
     expect(bitrateRange({ resolution: '1920x1080', fps: 60 })).toEqual([4500, 9000]);
+    expect(bitrateRange({ resolution: '1920x1080', fps: 30, platform: 'chear', chear: { recommend: { width: 1920, height: 1080, fps: 30, kbps: 8000 } } })).toEqual([3000, 8000]);
   });
   it('오디오 소스 추가: 장치 채널은 6개까지, 위젯 소리는 하나, 마이크·데스크톱은 못 지움', () => {
     const before = studioStore.get().mixer;
@@ -97,8 +101,8 @@ describe('장면 컬렉션', () => {
     const mic = studioStore.get().mixer.find((c) => c.kind === 'mic')!;
     expect([mic.volume, mic.muted, mic.device]).toEqual([33, true, '기본 장치']);
   });
-  it('투네이션 위젯 18종: 모든 종류에 이름·설명·설정·기본값이 있고 묶음에 한 번씩 들어간다 (노래방 없음)', () => {
-    expect(WIDGET_KINDS).toHaveLength(18);
+  it('위젯 20종(투네이션 18 + 치어 2): 모든 종류에 이름·설명·설정·기본값이 있고 묶음에 한 번씩 들어간다 (노래방 없음)', () => {
+    expect(WIDGET_KINDS).toHaveLength(20);
     expect(WIDGET_KINDS.map((k) => KIND_META[k].label)).not.toContain('노래방');
     const grouped = WIDGET_GROUPS.flatMap((g) => g.kinds);
     expect([...grouped].sort()).toEqual([...WIDGET_KINDS].sort());

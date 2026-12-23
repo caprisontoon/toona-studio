@@ -12,6 +12,8 @@ import { desktop, openUrl, type AppInfo, type UpdateStatus } from '../../platfor
 import { Confirm, DraftNumber, Toggle } from '../../components/ui';
 import { SBtn, Seg, Tag, inputCls } from '../parts';
 import { ChildWindow } from '../Window';
+import { ChearStream, ChearTab } from './ChearSettings';
+import { addChearTarget, pickChearPlatform } from '../chearLink';
 import { downloadJson } from '../download';
 import { LANGUAGES, isLang } from '../../i18n';
 import { captureState, currentActions } from '../shortcuts';
@@ -29,6 +31,7 @@ import type { Scene } from '../store';
 const TABS: { id: SettingsTab; label: string }[] = [
   { id: 'general', label: '일반' },
   { id: 'toonation', label: '투네이션 연동' },
+  { id: 'chear', label: '치어 연동' },
   { id: 'stream', label: '송출' },
   { id: 'output', label: '출력' },
   { id: 'video', label: '비디오' },
@@ -61,7 +64,7 @@ export function SettingsWindow({ tab }: { tab: SettingsTab }) {
         <div className="flex-1 min-w-0 overflow-y-auto px-6 py-5">
           <h2 className="mb-4 text-[1.125rem] font-bold text-text">{title}</h2>
           <div className="max-w-[600px]">
-            {tab === 'general' ? <General /> : tab === 'toonation' ? <Toonation /> : tab === 'stream' ? <Stream /> : tab === 'output' ? <Output /> : tab === 'video' ? <Video /> : tab === 'audio' ? <Audio /> : tab === 'hotkeys' ? <Hotkeys /> : tab === 'donationScenes' ? <DonationScenes /> : tab === 'appearance' ? <Appearance /> : tab === 'update' ? <Update /> : <About />}
+            {tab === 'general' ? <General /> : tab === 'toonation' ? <Toonation /> : tab === 'chear' ? <ChearTab /> : tab === 'stream' ? <Stream /> : tab === 'output' ? <Output /> : tab === 'video' ? <Video /> : tab === 'audio' ? <Audio /> : tab === 'hotkeys' ? <Hotkeys /> : tab === 'donationScenes' ? <DonationScenes /> : tab === 'appearance' ? <Appearance /> : tab === 'update' ? <Update /> : <About />}
           </div>
         </div>
       </div>
@@ -401,9 +404,9 @@ function Stream() {
   return (
     <div>
       <Row label="방송 플랫폼">
-        <Seg label="방송 플랫폼" value={s.platform} options={[['youtube', '유튜브'], ['custom', '직접 입력 (RTMP)']]} onChange={(platform) => setStream({ platform, server: platform === 'youtube' ? 'rtmp://a.rtmp.youtube.com/live2' : s.server })} />
+        <Seg label="방송 플랫폼" value={s.platform} options={[['youtube', '유튜브'], ['chear', '치어'], ['custom', '직접 입력']]} disabled={live ? ['youtube', 'chear', 'custom'] : []} onChange={(platform) => platform === 'chear' ? pickChearPlatform() : setStream({ platform, server: platform === 'youtube' ? 'rtmp://a.rtmp.youtube.com/live2' : s.server })} />
       </Row>
-      <div className="py-3 border-b border-line-subtle space-y-3">
+      {s.platform === 'chear' ? <div className="py-3 border-b border-line-subtle"><ChearStream /></div> : <div className="py-3 border-b border-line-subtle space-y-3">
         <label className="block">
           <span className="block text-body font-semibold text-text mb-1">서버 주소</span>
           <input aria-label="서버 주소" disabled={live || s.platform === 'youtube'} className={inputCls} value={s.server} onChange={(e) => setStream({ server: e.target.value })} placeholder="rtmp://…" />
@@ -459,7 +462,7 @@ function Stream() {
             유튜브 스튜디오에서 스트림 키 복사 <ExternalLink size={12} />
           </button>
         )}
-      </div>
+      </div>}
       <Targets />
       {engineNotice && <Note>{engineNotice}</Note>}
     </div>
@@ -471,6 +474,8 @@ function Targets() {
   const targets = useStore(studioStore, (x) => x.stream.targets);
   const dual = useStore(studioStore, (x) => x.dualOutput);
   const status = useStore(studioStore, (x) => x.targetStatus);
+  // 치어 스트림 키는 하나라 기본 송출과 함께 송출 중 한 곳에서만 쓴다
+  const mainChear = useStore(studioStore, (x) => x.stream.platform === 'chear');
   const [importing, setImporting] = useState(false);
   const exportFile = () => {
     downloadJson('toona-stream-targets.json', exportTargets(targets));
@@ -503,6 +508,11 @@ function Targets() {
         <SBtn size="sm" variant="ghost" disabled={!targets.length} onClick={exportFile} title="스트림 키를 뺀 설정을 파일로 저장해요">
           <Download size={13} /> 내보내기
         </SBtn>
+        {!mainChear && !targets.some((t) => t.chear) && (
+          <SBtn size="sm" variant="secondary" disabled={targets.length >= MAX_TARGETS} onClick={addChearTarget}>
+            <Plus size={14} /> 치어
+          </SBtn>
+        )}
         <SBtn size="sm" variant="secondary" disabled={targets.length >= MAX_TARGETS} onClick={addTarget}>
           <Plus size={14} /> 추가
         </SBtn>
@@ -546,6 +556,9 @@ function TargetCard({ t, i, n, dual, on }: { t: StreamTarget; i: number; n: numb
           <Trash2 size={14} />
         </button>
       </div>
+      {t.chear ? (
+        <ChearTargetNote ready={t.keySaved} />
+      ) : (
       <div className="grid grid-cols-[9rem_1fr_1fr] gap-2">
         <select aria-label={`${label} 보내는 방식`} disabled={on} value={t.protocol} onChange={(e) => up({ protocol: e.target.value as TargetProtocol })} className={`${inputCls} h-8`}>
           {(Object.keys(PROTOCOL_LABEL) as TargetProtocol[]).map((p) => (
@@ -566,6 +579,7 @@ function TargetCard({ t, i, n, dual, on }: { t: StreamTarget; i: number; n: numb
           <input aria-label={`${label} ${KEY_LABEL[t.protocol]}`} type="password" autoComplete="off" disabled={on} className={`${inputCls} h-8`} value={key} placeholder={KEY_LABEL[t.protocol]} onChange={(e) => setTargetKey(t.id, e.target.value)} />
         )}
       </div>
+      )}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-caption text-text-secondary">
         <label className="inline-flex items-center gap-1.5">
           <Toggle size="sm" label={`${label} 라이브 하기와 같이 시작`} on={t.syncStart} onChange={(syncStart) => up({ syncStart })} /> [라이브 하기]와 같이 시작
@@ -618,6 +632,23 @@ function TargetCard({ t, i, n, dual, on }: { t: StreamTarget; i: number; n: numb
   );
 }
 
+/** 치어 대상: 주소·키 칸 대신 연결 상태 */
+function ChearTargetNote({ ready }: { ready: boolean }) {
+  const mainChear = useStore(studioStore, (x) => x.stream.platform === 'chear');
+  if (mainChear) return <p className="text-caption text-warning-text">기본 송출이 이미 치어라 여기서는 보내지 않아요.</p>;
+  return (
+    <div className="flex items-center gap-2 text-caption text-text-secondary">
+      {ready ? <Tag tone="success">연결됨</Tag> : <Tag tone="danger">연결 필요</Tag>}
+      <span className="flex-1">{ready ? '서버 주소와 스트림 키는 연결한 치어 계정에서 자동으로 받아요.' : '치어 계정을 연결해야 보낼 수 있어요.'}</span>
+      {!ready && (
+        <SBtn size="sm" onClick={() => studioStore.set({ settingsTab: 'chear' })}>
+          치어 연동
+        </SBtn>
+      )}
+    </div>
+  );
+}
+
 const SERVER_HINT: Record<TargetProtocol, string> = { rtmp: 'rtmp://… (플랫폼 방송 설정에서 복사)', srt: 'srt://주소:포트 또는 rist://…', whip: 'https://… (WHIP 주소)' };
 
 // ------------------------------------------------------------------ 출력
@@ -644,7 +675,7 @@ function Output() {
           <option value="x264">소프트웨어 (x264)</option>
         </select>
       </Row>
-      <Row label="비트레이트" desc={`유튜브 권장: ${lo.toLocaleString()}~${hi.toLocaleString()} kbps`}>
+      <Row label="비트레이트" desc={s.platform === 'chear' ? `권장: ${lo.toLocaleString()}~${hi.toLocaleString()} kbps` : `유튜브 권장: ${lo.toLocaleString()}~${hi.toLocaleString()} kbps`}>
         <span className="relative block w-56">
           <BitrateBox value={s.bitrate} onChange={(bitrate) => setStream({ bitrate })} />
           <span className="absolute right-3 top-1/2 -translate-y-1/2 text-caption text-text-tertiary">kbps</span>

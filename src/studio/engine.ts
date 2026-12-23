@@ -11,6 +11,7 @@ import { desktop } from '../platform';
 import { useEffect, useState } from 'react';
 import { useStore } from '../state/store';
 import { BLACK_SCENE_ID, PROGRAM_COPY_PREFIX, parseResolution, type DeviceKind, type DeviceList, type EngineEvent, type EngineSnapshot, type EngineStats, type EngineStatus, type OptimizeResult, type OverlayState, estimateSettings } from './engineSpec';
+import { isChearKind } from '../api/chear';
 import { isWidget, sid, studioStore, verticalRect, type Scene, type StudioState } from './store';
 import { targetLabel } from './streamTargets';
 import { DropWatch, dropAlertText } from './dropWatch';
@@ -95,12 +96,14 @@ export function buildSnapshot(s: StudioState, linked = accountLinked()): EngineS
         y: x.y,
         w: x.w,
         h: x.h,
-        options: x.options,
+        // 치어 위젯 설정은 위젯 주소에 붙는다 (계정이 아니라 이 PC에 저장)
+        options: isChearKind(x.kind) ? s.widgetSettings[x.kind] : x.options,
         filters: x.filters,
         xf: x.xf,
-        ...(linked && isWidget(x.kind) ? { account: true } : {}),
+        ...(isWidget(x.kind) && (isChearKind(x.kind) ? chearReady : linked) ? { account: true } : {}),
         ...(s.dualOutput ? { display: x.display ?? 'both', v: verticalRect(x) } : {}),
       }));
+  const chearReady = s.chear.state === 'ready';
   const scenes: EngineSnapshot['scenes'] = s.scenes.map((sc) => ({ id: sc.id, sources: sources(sc) }));
   let programSceneId = s.activeSceneId;
   if (s.studioMode) {

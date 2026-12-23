@@ -9,7 +9,7 @@ import { useData } from '../lib/hooks';
 import { KIND_LABEL } from '../lib/donation';
 import type { DonationKind } from '../types';
 import { useStore } from '../state/store';
-import { KIND_META, studioStore, type StudioSource, type WidgetKind, type WidgetOptions } from './store';
+import { DEFAULT_WIDGET_SETTINGS, KIND_META, studioStore, type StudioSource, type WidgetKind, type WidgetOptions } from './store';
 import { XfSourceView } from './XfSourceView';
 
 /** 크기에 맞춰 커지는 글자: 화면 높이 기준 (container query 단위). 화면 = containerType: size 인 상자 */
@@ -207,8 +207,24 @@ function WidgetBody({ kind, options }: { kind: WidgetKind; options?: WidgetOptio
       return <WallpaperWidget o={o} />;
     case 'toonCrew':
       return <CrewWidget o={o} />;
+    case 'chearAlert':
+      return <AlertWidget o={CHEAR_ALERT_SAMPLE} />;
+    case 'chearChat':
+      return <ChatWidget o={chearChatSample(o)} />;
   }
 }
+
+/** 치어 위젯의 예시 그림: 비슷한 투네이션 위젯 모양을 빌려 쓴다 (방송 화면에는 치어 페이지가 그대로 뜬다) */
+const CHEAR_ALERT_SAMPLE: WidgetOptions = { ...DEFAULT_WIDGET_SETTINGS.toonAlert, highlight: '#ff5b84', layout: 'text', template: '{닉네임}님이 {금액}젤리 후원!' };
+const chearChatSample = (o: WidgetOptions): WidgetOptions => ({
+  ...DEFAULT_WIDGET_SETTINGS.toonChat,
+  source: 'chear',
+  style: 'line-none',
+  fontSize: Number(o.fontSize ?? 14) * 1.4,
+  showBadges: o.badges !== false,
+  background: o.theme === 'light' ? '#ffffff' : '#14141c',
+  bgOpacity: o.theme === 'transparent' ? 0 : 100,
+});
 
 const n = (o: WidgetOptions, k: string, d: number) => Number(o[k] ?? d);
 const str = (o: WidgetOptions, k: string, d: string) => String(o[k] ?? d);

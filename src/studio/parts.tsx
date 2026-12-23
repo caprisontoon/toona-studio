@@ -66,6 +66,8 @@ export const ICONS: Record<PlanItem['icon'], LucideIcon> = {
   toonGacha: Dices,
   toonWallpaper: StickyNote,
   toonCrew: Users,
+  chearAlert: Bell,
+  chearChat: MessageSquare,
   scene: Clapperboard,
   stream: Radio,
   mic: Mic,

@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { ToonationFeed } from './toonation';
-import { openChearProbe } from './chear';
+import { Chear, openChearProbe } from './chear';
 import { ToonaServer } from './toonaServer';
 import { ChatHub } from './chat';
 import { setupUpdater } from './updater';
@@ -340,6 +340,14 @@ ipcMain.handle('server:exportLog', () => srv().exportLog(main));
 ipcMain.handle('server:widgetProbe', () => srv().openWidgetProbe(main));
 ipcMain.handle('server:chearProbe', () => openChearProbe(main, (t) => appLog('info', '[chear]', t)));
 
+// 치어 연동 (electron/chear.ts): 화면에는 연결 상태만 보내고, 토큰·스트림 키·알림창 키는 메인 프로세스에만 둔다
+let chearLink: Chear | null = null;
+const chear = () => (chearLink ??= new Chear((info) => main?.webContents.send('chear:info', info), (t) => appLog('info', '[chear]', t)));
+ipcMain.handle('chear:info', () => chear().info());
+ipcMain.handle('chear:login', () => chear().login(main));
+ipcMain.handle('chear:reload', () => chear().load());
+ipcMain.handle('chear:logout', (_e, everything?: boolean) => chear().logout(everything === true));
+
 const chat = new ChatHub(
   (msg) => main?.webContents.send('server:event', { type: 'chat', msg }),
   (status) => main?.webContents.send('server:event', { type: 'chatStatus', status }),
@@ -396,7 +404,7 @@ ipcMain.handle('engine:status', () => {
   setTimeout(() => engine.replayState(), 0);
   return engine.getStatus();
 });
-ipcMain.on('engine:sync', (_e, snap: EngineSnapshot) => engine.sync(withWidgetPages(snap, srv().widgetAccount())));
+ipcMain.on('engine:sync', (_e, snap: EngineSnapshot) => engine.sync(withWidgetPages(snap, { toona: srv().widgetAccount(), chear: chear().widgetAccount() })));
 ipcMain.on('engine:video', (_e, v: VideoConfig) => {
   videoConfig = v;
   engine.setVideo(v);
@@ -411,13 +419,42 @@ ipcMain.handle('streamKey:clear', (_e, id?: string) => streamKey.clear(keyId(id)
 /** 함께 송출: 입력한 키가 없으면 그 대상에 기억해 둔 키 (키는 화면으로 돌려주지 않는다) */
 const fillTargetKeys = (list: unknown): StreamTargetStart[] =>
   (Array.isArray(list) ? (list as StreamTargetStart[]) : []).filter((t) => t && typeof t.id === 'string').map((t) => ({ ...t, key: (typeof t.key === 'string' ? t.key.trim() : '') || streamKey.load(keyId(t.id)) }));
+/** 치어로 보내는 곳이면 치어 계정에서 서버 주소와 스트림 키를 받아 채운다 */
+async function fillChear<T extends { chear?: boolean; server: string; key: string }>(o: T): Promise<T | { error: string }> {
+  if (!o.chear) return o;
+  const r = await chear().streamKey();
+  return r.ok ? { ...o, server: r.server, key: r.key } : { error: r.error };
+}
+async function fillTargets(list: unknown): Promise<{ list: StreamTargetStart[] } | { error: string }> {
+  const out: StreamTargetStart[] = [];
+  for (const t of fillTargetKeys(list)) {
+    const r = await fillChear(t);
+    if ('error' in r) return { error: `${t.name}: ${r.error}` };
+    out.push(r);
+  }
+  return { list: out };
+}
+/** 화면에서 받은 송출 정보에 비밀값(기억해 둔 키, 치어 계정의 주소·키)을 채운다 */
+async function fillStart(opts: StreamStart): Promise<{ ok: true; full: StreamStart } | { ok: false; error: string }> {
+  const main = await fillChear({ ...opts, key: (typeof opts.key === 'string' ? opts.key.trim() : '') || (opts.chear ? '' : streamKey.load()) });
+  if ('error' in main) return { ok: false, error: main.error };
+  if (main.key.length < 8) return { ok: false, error: '스트림 키가 없어요. 설정 › 송출에서 스트림 키를 넣어 주세요.' };
+  const targets = await fillTargets(opts.targets);
+  if ('error' in targets) return { ok: false, error: targets.error };
+  return { ok: true, full: { ...main, targets: targets.list } };
+}
+/** 치어 키는 디스크에 남기지 않는다. 이어갈 때 다시 받는다 (그 사이 키가 바뀌었어도 이어진다) */
+const withoutChearKeys = (o: StreamStart): StreamStart => ({
+  ...o,
+  ...(o.chear ? { server: '', key: '' } : {}),
+  targets: o.targets?.map((t) => (t.chear ? { ...t, server: '', key: '' } : t)),
+});
 ipcMain.handle('engine:startStream', async (_e, opts: StreamStart) => {
-  const key = (typeof opts.key === 'string' ? opts.key.trim() : '') || streamKey.load();
-  if (key.length < 8) return { ok: false, error: '스트림 키가 없어요. 설정 › 방송에서 스트림 키를 넣어 주세요.' };
-  const full = { ...opts, key, targets: fillTargetKeys(opts.targets) };
-  const r = await engine.startStream(full);
+  const f = await fillStart(opts);
+  if (!f.ok) return f;
+  const r = await engine.startStream(f.full);
   // 튕긴 뒤 이어가기: 송출 정보를 암호화해 둔다 (정상으로 끝나면 지움)
-  if (r.ok) liveResume.save({ startedAt: Date.now(), opts: full });
+  if (r.ok) liveResume.save({ startedAt: Date.now(), opts: withoutChearKeys(f.full) });
   // 답보다 '끝남' 신호가 먼저 온 경우 (바로 실패) 남기지 않는다
   if (r.ok && !engine.isStreaming()) liveResume.clear();
   return r;
@@ -430,7 +467,10 @@ ipcMain.handle('live:resume', async () => {
   if (!s) return { ok: false, error: '이어갈 방송 정보가 없어요. [라이브 하기]로 새로 시작해 주세요.' };
   if (engine.isStreaming()) return { ok: false, error: '이미 방송 중이에요.' };
   appLog('info', `[이어가기] 지난 방송을 이어서 보냅니다 (함께 송출 ${s.opts.targets?.length ?? 0}곳)`);
-  const r = await engine.startStream(s.opts);
+  const f = await fillStart(s.opts);
+  // 치어 서버에 잠깐 닿지 못한 것일 수 있어 정보를 지우지 않는다
+  if (!f.ok) return f;
+  const r = await engine.startStream(f.full);
   if (r.ok && engine.isStreaming()) liveResume.save(s);
   else liveResume.clear();
   return r.ok ? { ok: true, startedAt: s.startedAt } : r;
@@ -441,7 +481,10 @@ ipcMain.handle('live:resumeDismiss', () => {
 });
 ipcMain.on('engine:stopStream', () => engine.stopStream());
 // 다중 송출: 대상만 시작·멈추기, 기본 송출만 멈추기
-ipcMain.handle('engine:startTargets', (_e, opts: TargetsStart) => engine.startTargets({ ...opts, targets: fillTargetKeys(opts?.targets) }));
+ipcMain.handle('engine:startTargets', async (_e, opts: TargetsStart) => {
+  const targets = await fillTargets(opts?.targets);
+  return 'error' in targets ? { ok: false, error: targets.error } : engine.startTargets({ ...opts, targets: targets.list });
+});
 ipcMain.on('engine:stopTargets', (_e, ids?: unknown) => engine.stopTargets(Array.isArray(ids) ? ids.filter((x): x is string => typeof x === 'string') : undefined));
 ipcMain.on('engine:stopMain', () => engine.stopMain());
 ipcMain.handle('engine:startRecording', (_e, opts: RecordOptions) => engine.startRecording(opts));
