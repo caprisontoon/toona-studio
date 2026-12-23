@@ -117,7 +117,7 @@ export function ChearTab() {
         <SBtn size="sm" onClick={() => openSettings('stream')}>
           송출 설정 열기
         </SBtn>
-        <SBtn size="sm" onClick={() => studioStore.set({ settingsTab: null, page: 'widgets' })}>
+        <SBtn size="sm" onClick={() => studioStore.set({ settingsTab: null, page: 'widgets', widgetTab: 'chear' })}>
           치어 위젯 추가하기
         </SBtn>
         <SBtn size="sm" variant="ghost" onClick={() => openUrl(`${CHEAR_HOST}/studio`)}>

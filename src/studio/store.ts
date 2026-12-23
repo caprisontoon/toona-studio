@@ -18,7 +18,7 @@ import type { Recap } from './streamRecap';
 export { nestedSceneId, sceneReaches };
 
 /**
- * 투네이션 위젯 (위젯 메뉴·소스 추가의 [위젯] 탭). 투네이션 크리에이터 페이지의 위젯 구성과 같다.
+ * 투네이션 위젯 (위젯 메뉴·소스 추가의 [투네이션 위젯] 탭). 투네이션 크리에이터 페이지의 위젯 구성과 같다.
  * - 통합 알림창 하나가 후원 알림(텍스트·음성·영상·룰렛·위시리스트·투표·퀘스트·그림·기프트·럭키박스·플레이 등)과
  *   플랫폼 알림(유튜브·치지직·트위치)을 모두 띄운다 → 룰렛·영상 후원은 따로 위젯이 없다.
  * - 커스텀 사운드는 화면에 보이는 위젯이 아니라 TTS 단어를 소리로 바꾸는 설정이라 소스로 넣지 않는다.
@@ -270,6 +270,10 @@ interface LegacyLayout {
 }
 
 export type Page = 'editor' | 'layout' | 'widgets';
+/** 위젯을 서비스별로 나눈 탭 */
+export type WidgetTab = 'toona' | 'chear';
+/** 소스 추가 창의 탭 */
+export type SourceTab = 'media' | WidgetTab;
 export type SettingsTab = 'general' | 'toonation' | 'chear' | 'stream' | 'output' | 'video' | 'audio' | 'hotkeys' | 'donationScenes' | 'appearance' | 'update' | 'about';
 export type DockTab = 'agent';
 
@@ -350,7 +354,9 @@ export interface StudioState {
   chear: ChearInfo;
   widgetEditor: WidgetKind | null;
   /** 소스 추가 창 (스트림랩스 Source Showcase) */
-  addSource: { tab: 'media' | 'widgets'; pick: SourceKind | null } | null;
+  /** 위젯 페이지에서 보고 있는 탭 (저장하지 않음) */
+  widgetTab: WidgetTab;
+  addSource: { tab: SourceTab; pick: SourceKind | null } | null;
   /** 소스 속성 창 (일반 소스) */
   sourceEditor: string | null;
   /** 필터 창: 소스(지금 장면) 또는 믹서 채널 */
@@ -692,6 +698,7 @@ export const studioStore = createStore<StudioState>({
   chear: CHEAR_OFF,
   settingsTab: null,
   widgetEditor: null,
+  widgetTab: 'toona',
   addSource: null,
   sourceEditor: null,
   filterEditor: null,

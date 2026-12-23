@@ -1,5 +1,5 @@
 // 투네이션 위젯 목록과 설정 항목 (스트림랩스 위젯 관리 방식).
-// - 위젯 메뉴 / 소스 추가 [위젯] 탭: 묶음별 카드 → 고르면 오른쪽에 설명·미리보기·[장면에 추가]
+// - 위젯 메뉴 / 소스 추가의 [투네이션 위젯]·[치어 위젯] 탭: 묶음별 카드 → 고르면 오른쪽에 설명·미리보기·[장면에 추가]
 // - 위젯 설정 창: 위쪽 미리보기, 왼쪽 메뉴(탭), 오른쪽 설정 항목, 아래 [웹에서 관리] [변경 되돌리기] [닫기]
 // 위젯 설정은 계정 단위다 (같은 위젯을 여러 장면에 넣어도 설정은 하나). 로그인하면 투네이션 계정과 동기화한다 (widgetSync.ts, 짝이 없는 칸은 이 PC에만).
 import { CHEAR_HOST } from '../../api/chear';
@@ -20,8 +20,10 @@ export const WIDGET_GROUPS: { id: string; title: string; kinds: WidgetKind[] }[]
   { id: 'interactive', title: '참여 후원', kinds: ['toonVote', 'toonQuest', 'toonWishlist', 'toonMini', 'toonDrawing'] },
   { id: 'games', title: '게임 후원', kinds: ['toonLuckybox', 'toonPlay', 'toonGacha'] },
   { id: 'extra', title: '꾸미기·크루', kinds: ['toonWallpaper', 'toonCrew'] },
-  { id: 'chear', title: '치어', kinds: ['chearAlert', 'chearChat'] },
 ];
+
+/** 치어 위젯. 투네이션 위젯과 탭을 나눠 보인다 */
+export const CHEAR_GROUPS: { id: string; title: string; kinds: WidgetKind[] }[] = [{ id: 'chear', title: '치어', kinds: ['chearAlert', 'chearChat'] }];
 
 const DASH = 'https://toon.at/streamer';
 

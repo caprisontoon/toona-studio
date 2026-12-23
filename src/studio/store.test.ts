@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_WIDGET_SETTINGS, KIND_META, MAX_DEVICE_CHANNELS, WIDGET_KINDS, addChannel, bitrateRange, canAddChannel, makeSource, removeChannel, migrateWidgetSources, streamReady, studioStore, verticalRect, withoutDropped, type Scene } from './store';
-import { DROPPED_OPTIONS, WEB_ONLY, WIDGET_GROUPS, WIDGET_INFO, WIDGET_TABS } from './widgets/catalog';
+import { CHEAR_GROUPS, DROPPED_OPTIONS, WEB_ONLY, WIDGET_GROUPS, WIDGET_INFO, WIDGET_TABS } from './widgets/catalog';
 
 describe('스튜디오 상태', () => {
   it('세로 화면 위치: 화면 전체 소스는 세로도 꽉 채운다', () => {
@@ -104,7 +104,7 @@ describe('장면 컬렉션', () => {
   it('위젯 20종(투네이션 18 + 치어 2): 모든 종류에 이름·설명·설정·기본값이 있고 묶음에 한 번씩 들어간다 (노래방 없음)', () => {
     expect(WIDGET_KINDS).toHaveLength(20);
     expect(WIDGET_KINDS.map((k) => KIND_META[k].label)).not.toContain('노래방');
-    const grouped = WIDGET_GROUPS.flatMap((g) => g.kinds);
+    const grouped = [...WIDGET_GROUPS, ...CHEAR_GROUPS].flatMap((g) => g.kinds);
     expect([...grouped].sort()).toEqual([...WIDGET_KINDS].sort());
     for (const k of WIDGET_KINDS) {
       expect(KIND_META[k].widget, k).toBe(true);

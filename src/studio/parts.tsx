@@ -200,3 +200,16 @@ export function RangeField({ label, value, min, max, step = 1, unit = '', onChan
 
 /** 입력칸 공통 클래스 (높이 36, 포커스 live 테두리) */
 export const inputCls = 'h-9 w-full px-3 rounded-control bg-surface-raised border border-line text-body text-text placeholder:text-text-tertiary outline-none focus:border-live disabled:opacity-50';
+
+/** 밑줄 탭 (소스 추가 창, 위젯 페이지) */
+export function TabBar<T extends string>({ value, tabs, onChange }: { value: T; tabs: [T, string][]; onChange: (id: T) => void }) {
+  return (
+    <div role="tablist" className="flex items-center gap-6">
+      {tabs.map(([id, label]) => (
+        <button key={id} role="tab" aria-selected={value === id} onClick={() => onChange(id)} className={`h-11 px-1 text-body font-semibold border-b-2 -mb-px ${value === id ? 'border-brand text-text' : 'border-transparent text-text-secondary hover:text-text'}`}>
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}

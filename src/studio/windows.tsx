@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useStore } from '../state/store';
 import { api } from '../state/app';
 import { DraftNumber, Toggle } from '../components/ui';
-import { SBtn, Seg, Tag, inputCls, RangeField } from './parts';
+import { SBtn, Seg, TabBar, Tag, inputCls, RangeField } from './parts';
 import { SourceView } from './SourceView';
 import { ChildWindow } from './Window';
 import { SearchBox, Showcase } from './widgets/Showcase';
@@ -14,24 +14,19 @@ import { targetKeys, updateTarget } from './streamKey';
 import { goLiveCheck, planTarget, planTargets, targetLabel } from './streamTargets';
 import { requestDualOutput } from './modes';
 import { desktop } from '../platform';
-import { KIND_META, activeScene, makeSource, addSource, bitrateRange, canNestScene, findSource, isWidget, openFilters, openSettings, resLabel, streamReady, studioStore, updateSource, type SourceKind, type StreamSettings } from './store';
+import { KIND_META, activeScene, makeSource, addSource, bitrateRange, canNestScene, findSource, isWidget, openFilters, openSettings, resLabel, streamReady, studioStore, updateSource, type SourceKind, type SourceTab, type StreamSettings } from './store';
 
 // ------------------------------------------------------------------ 소스 추가
 
-export function AddSourceWindow({ tab, pick }: { tab: 'media' | 'widgets'; pick: SourceKind | null }) {
+export function AddSourceWindow({ tab, pick }: { tab: SourceTab; pick: SourceKind | null }) {
   const [q, setQ] = useState('');
   const scene = useStore(studioStore, (s) => activeScene(s).name);
   const close = () => studioStore.set({ addSource: null });
-  const set = (patch: Partial<{ tab: 'media' | 'widgets'; pick: SourceKind | null }>) => studioStore.set((s) => ({ addSource: { tab, pick, ...s.addSource, ...patch } }));
+  const set = (patch: Partial<{ tab: SourceTab; pick: SourceKind | null }>) => studioStore.set((s) => ({ addSource: { tab, pick, ...s.addSource, ...patch } }));
   const add = (k: SourceKind) => {
     const src = addSource(k);
     studioStore.set({ addSource: null, selectedSourceId: src.id, ...(isWidget(k) ? { widgetEditor: k } : { sourceEditor: src.id }) });
   };
-  const tabBtn = (id: 'media' | 'widgets', label: string) => (
-    <button key={id} role="tab" aria-selected={tab === id} onClick={() => set({ tab: id, pick: null })} className={`h-11 px-1 text-body font-semibold border-b-2 -mb-px ${tab === id ? 'border-brand text-text' : 'border-transparent text-text-secondary hover:text-text'}`}>
-      {label}
-    </button>
-  );
   return (
     <ChildWindow
       testId="add-source"
@@ -52,14 +47,13 @@ export function AddSourceWindow({ tab, pick }: { tab: 'media' | 'widgets'; pick:
       }
     >
       <div className="h-full flex flex-col">
-        <div role="tablist" className="shrink-0 flex items-center gap-6 px-4 border-b border-line">
-          {tabBtn('media', '일반 소스')}
-          {tabBtn('widgets', '위젯')}
+        <div className="shrink-0 flex items-center px-4 border-b border-line">
+          <TabBar value={tab} tabs={[['media', '일반 소스'], ['toona', '투네이션 위젯'], ['chear', '치어 위젯']]} onChange={(id) => set({ tab: id, pick: null })} />
           <span className="flex-1" />
           <SearchBox value={q} onChange={setQ} />
         </div>
         <div className="flex-1 min-h-0">
-          <Showcase tab={tab} pick={pick} onPick={(k) => set({ pick: k })} onAdd={add} query={q} />
+          <Showcase key={tab} tab={tab} pick={pick} onPick={(k) => set({ pick: k })} onAdd={add} query={q} />
         </div>
       </div>
     </ChildWindow>
@@ -211,7 +205,7 @@ export function SourceEditor({ id }: { id: string }) {
                   </label>
                 ))}
               </div>
-              <p className="text-micro text-text-tertiary">투네이션 위젯은 브라우저 소스 대신 [위젯]에서 추가하면 주소 없이 자동으로 연결돼요.</p>
+              <p className="text-micro text-text-tertiary">투네이션 위젯은 브라우저 소스 대신 [투네이션 위젯]에서 추가하면 주소 없이 자동으로 연결돼요.</p>
             </>
           )}
         </div>

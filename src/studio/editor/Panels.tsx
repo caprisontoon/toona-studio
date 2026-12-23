@@ -291,7 +291,7 @@ export function SourcesPanel() {
             <SBtn size="sm" variant="primary" onClick={() => studioStore.set({ addSource: { tab: 'media', pick: null } })}>
               <Plus size={13} /> 소스 추가
             </SBtn>
-            <SBtn size="sm" onClick={() => studioStore.set({ addSource: { tab: 'widgets', pick: 'toonAlert' } })}>
+            <SBtn size="sm" onClick={() => studioStore.set({ addSource: { tab: 'toona', pick: 'toonAlert' } })}>
               위젯 추가
             </SBtn>
           </div>

@@ -6,11 +6,13 @@ import { openUrl } from '../../platform';
 import { useStore } from '../../state/store';
 import { SBtn, SrcIcon, Tag } from '../parts';
 import { SourceView, WidgetView, ZoomFrame } from '../SourceView';
-import { KIND_META, isWidget, makeSource, studioStore, type MediaKind, type SourceKind, type WidgetKind } from '../store';
-import { MEDIA_GROUPS, MEDIA_INFO, WIDGET_GROUPS, WIDGET_INFO } from './catalog';
+import { KIND_META, isWidget, makeSource, studioStore, type MediaKind, type SourceKind, type SourceTab, type WidgetKind } from '../store';
+import { CHEAR_GROUPS, MEDIA_GROUPS, MEDIA_INFO, WIDGET_GROUPS, WIDGET_INFO } from './catalog';
 import { widgetWebUrl } from './widgetSync';
 import { ChearNotice } from './WidgetEditor';
 import { isChearKind } from '../../api/chear';
+
+const GROUPS = { media: MEDIA_GROUPS, toona: WIDGET_GROUPS, chear: CHEAR_GROUPS };
 
 /** 위젯이 들어 있는 장면 이름들 */
 export function useWidgetUsage() {
@@ -22,9 +24,10 @@ export function useWidgetUsage() {
   }, [scenes]);
 }
 
-export function Showcase({ tab, pick, onPick, onAdd, query = '' }: { tab: 'media' | 'widgets'; pick: SourceKind | null; onPick: (k: SourceKind) => void; onAdd: (k: SourceKind) => void; query?: string }) {
+/** 탭을 바꾸면 고른 묶음도 처음으로 돌아가게, 쓰는 쪽에서 key={tab}을 준다 */
+export function Showcase({ tab, pick, onPick, onAdd, query = '' }: { tab: SourceTab; pick: SourceKind | null; onPick: (k: SourceKind) => void; onAdd: (k: SourceKind) => void; query?: string }) {
   const usage = useWidgetUsage();
-  const groups = (tab === 'widgets' ? WIDGET_GROUPS : MEDIA_GROUPS) as { id: string; title: string; kinds: SourceKind[] }[];
+  const groups: { id: string; title: string; kinds: SourceKind[] }[] = GROUPS[tab];
   const [group, setGroup] = useState<string>('all');
   const q = query.trim();
   const match = (k: SourceKind) => !q || KIND_META[k].label.includes(q) || (isWidget(k) ? WIDGET_INFO[k].short.includes(q) : MEDIA_INFO[k as MediaKind].includes(q));
@@ -39,17 +42,20 @@ export function Showcase({ tab, pick, onPick, onAdd, query = '' }: { tab: 'media
   return (
     <div className="h-full min-h-0 flex">
       <div className="flex-1 min-w-0 flex flex-col">
-        <div className="shrink-0 flex flex-wrap gap-1.5 px-4 pt-3 pb-2">
-          {chip('all', '전체', groups.reduce((a, g) => a + g.kinds.length, 0))}
-          {groups.map((g) => chip(g.id, g.title, g.kinds.length))}
-        </div>
-        <div className="flex-1 min-h-0 overflow-y-auto px-4 pb-4">
+        {/* 묶음이 하나면 고를 것이 없어 칩을 숨긴다 */}
+        {groups.length > 1 && (
+          <div className="shrink-0 flex flex-wrap gap-1.5 px-4 pt-3 pb-2">
+            {chip('all', '전체', groups.reduce((a, g) => a + g.kinds.length, 0))}
+            {groups.map((g) => chip(g.id, g.title, g.kinds.length))}
+          </div>
+        )}
+        <div className={`flex-1 min-h-0 overflow-y-auto px-4 pb-4 ${groups.length > 1 ? '' : 'pt-4'}`}>
           {kinds.length === 0 ? (
             <div className="h-40 flex items-center justify-center text-caption text-text-tertiary">「{q}」에 맞는 항목이 없어요.</div>
           ) : (
             <div className="grid grid-cols-[repeat(auto-fill,minmax(210px,1fr))] gap-3">
               {kinds.map(({ k, group: g }) => (
-                <Card key={k} kind={k} group={group === 'all' ? g : undefined} selected={pick === k} used={!!usage.get(k)} onPick={onPick} onAdd={onAdd} />
+                <Card key={k} kind={k} group={groups.length > 1 && group === 'all' ? g : undefined} selected={pick === k} used={!!usage.get(k)} onPick={onPick} onAdd={onAdd} />
               ))}
             </div>
           )}
