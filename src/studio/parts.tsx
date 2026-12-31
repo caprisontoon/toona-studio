@@ -8,7 +8,7 @@ import {
   Coins,
   Dices,
   Gift,
-  History,
+  CoinFlow,
   Joystick,
   QrCode,
   Rows3,
@@ -34,7 +34,7 @@ import {
   Type,
   Video,
   type LucideIcon,
-} from 'lucide-react';
+} from '../icons';
 import { useState, type ReactNode } from 'react';
 import { KIND_META, type PlanItem, type SourceKind } from './store';
 
@@ -55,7 +55,7 @@ export const ICONS: Record<PlanItem['icon'], LucideIcon> = {
   toonTotal: Coins,
   toonRecent: TextQuote,
   toonEvent: Rows3,
-  toonMini: History,
+  toonMini: CoinFlow,
   toonRank: ListOrdered,
   toonWishlist: Gift,
   toonVote: SquareCheck,
@@ -79,32 +79,36 @@ export const ICONS: Record<PlanItem['icon'], LucideIcon> = {
 
 const isToon = (k: PlanItem['icon']) => k in KIND_META && !!KIND_META[k as SourceKind].widget;
 
-/**
- * 소스 아이콘 칸. 투네이션 위젯 = brand 채움 (variant 'T'면 흰 "T" 800, 아니면 위젯 아이콘), 다른 소스 = raised 칸 + sec 아이콘.
- */
-export function SrcIcon({ kind, size = 26, variant = 'icon' }: { kind: PlanItem['icon']; size?: number; variant?: 'T' | 'icon' }) {
+/** 위젯 묶음마다 아이콘 칸 색이 다르다 (controls.css .tile-*). 적지 않은 위젯은 파랑 */
+const TILE_TONE: Partial<Record<PlanItem['icon'], string>> = {
+  toonTotal: 'status', toonRecent: 'status', toonEvent: 'status', toonQr: 'status',
+  toonVote: 'join', toonQuest: 'join', toonWishlist: 'join', toonMini: 'join', toonDrawing: 'join',
+  toonLuckybox: 'game', toonPlay: 'game', toonGacha: 'game',
+  toonWallpaper: 'extra', toonCrew: 'extra',
+};
+
+/** 소스 아이콘 칸. 위젯 = 색 칸 + 흰 아이콘, 다른 소스 = 회색 칸. off = 숨긴 소스 (색을 빼고 선으로) */
+export function SrcIcon({ kind, size = 26, variant = 'icon', off = false }: { kind: PlanItem['icon']; size?: number; variant?: 'T' | 'icon'; off?: boolean }) {
   const Icon = ICONS[kind];
   const toon = isToon(kind);
+  const tone = off ? 'tile-off' : toon ? `tile-${TILE_TONE[kind] ?? 'brand'}` : 'tile-plain';
   return (
-    <span
-      style={{ width: size, height: size }}
-      className={`shrink-0 rounded-control flex items-center justify-center ${toon ? 'bg-brand text-white' : 'bg-surface-raised border border-line text-text-secondary'}`}
-    >
-      {toon && variant === 'T' ? <b className="text-[12px] font-extrabold leading-none">T</b> : <Icon size={Math.round(size * 0.55)} />}
+    <span style={{ width: size, height: size }} className={`tile ${tone} shrink-0 flex items-center justify-center`}>
+      {toon && variant === 'T' ? <b className="text-[12px] font-extrabold leading-none">T</b> : <Icon size={Math.round(size * 0.68)} active={!off} />}
     </span>
   );
 }
 
 type BtnVariant = 'primary' | 'secondary' | 'outline' | 'ghost' | 'live' | 'stop' | 'warning' | 'danger';
 const BTN: Record<BtnVariant, string> = {
-  primary: 'bg-brand text-text-on-brand hover:bg-brand-hover',
-  secondary: 'bg-surface-raised border border-line-strong text-text hover:bg-surface-sunken',
-  outline: 'border border-line-control text-text hover:bg-surface-raised',
-  ghost: 'text-text-secondary hover:text-text hover:bg-surface-raised',
-  live: 'bg-danger-strong text-white hover:brightness-110',
-  stop: 'bg-danger-tint border border-danger-line text-danger-text hover:brightness-110',
-  warning: 'bg-warning text-text-on-warning hover:brightness-105',
-  danger: 'bg-danger-strong text-white hover:brightness-110',
+  primary: 'ctl-primary',
+  secondary: '',
+  outline: 'ctl-outline',
+  ghost: 'ctl-ghost',
+  live: 'ctl-live',
+  stop: 'ctl-stop',
+  warning: 'ctl-warning',
+  danger: 'ctl-live',
 };
 
 /** 스튜디오 버튼: 높이 32(sm 28), 모서리 6, 아이콘 + 글자 한 줄 */
@@ -113,7 +117,7 @@ export function SBtn({ variant = 'secondary', size = 'md', className = '', ...pr
   return (
     <button
       type="button"
-      className={`${dim} inline-flex items-center justify-center gap-1.5 rounded-control font-semibold whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${BTN[variant]} ${className}`}
+      className={`${dim} inline-flex items-center justify-center gap-1.5 rounded-[7px] font-semibold whitespace-nowrap ctl ${BTN[variant]} ${className}`}
       {...props}
     />
   );

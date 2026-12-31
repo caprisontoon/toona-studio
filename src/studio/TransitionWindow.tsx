@@ -1,6 +1,6 @@
 // 장면 전환 효과 창 (장면 칸 위 [전환 효과] 버튼, 스튜디오 모드 [전환] 아래 이름).
 // 왼쪽: 종류 / 오른쪽: 미리 보기(장면 A → B 흉내) + 시간·방향·색·스팅어 영상.
-import { Play } from 'lucide-react';
+import { Play } from '../icons';
 import { useEffect, useRef } from 'react';
 import { useStore } from '../state/store';
 import { desktop } from '../platform';

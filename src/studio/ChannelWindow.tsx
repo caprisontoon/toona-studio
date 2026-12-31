@@ -1,6 +1,6 @@
 // 오디오 채널 설정 창 (믹서 채널 이름·⚙): 이름 · 장치(또는 프로그램) · 볼륨 · 음소거 · 고급(모니터링·싱크·녹화 트랙) · 필터 · 삭제.
 // 장치 고르기(ChannelDeviceSelect)는 설정 › 오디오에서도 같이 쓴다.
-import { SlidersHorizontal, Trash2 } from 'lucide-react';
+import { SlidersHorizontal, Trash2 } from '../icons';
 import { useEffect, useState } from 'react';
 import { useStore } from '../state/store';
 import { Toggle } from '../components/ui';

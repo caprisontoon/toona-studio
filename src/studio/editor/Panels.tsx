@@ -1,6 +1,6 @@
 // 편집기 기능 창: 장면 · 소스 · 믹서 (스트림랩스 SceneSelector / SourceSelector / Mixer 배치). 그 밖의 기능 창은 dock/panels.tsx.
 // 칸마다 머리줄(굵은 제목 + 오른쪽 아이콘 버튼)과 목록 상자로 되어 있다.
-import { Blend, Check, ChevronDown, ChevronRight, Copy, Folder, FolderOpen, FileUp, FolderCog, Eye, EyeOff, GripVertical, Lock, LockOpen, Monitor, MonitorUp, MoreHorizontal, Pencil, Plus, Settings, Settings2, SlidersHorizontal, Smartphone, Trash2, Volume2, VolumeX, X } from 'lucide-react';
+import { Blend, Check, ChevronDown, ChevronRight, Copy, Folder, FolderOpen, FileUp, FolderCog, Eye, EyeOff, GripVertical, Lock, LockOpen, Monitor, MonitorUp, MoreHorizontal, Pencil, Plus, Settings, Settings2, SlidersHorizontal, Smartphone, Trash2, Volume2, VolumeX, X } from '../../icons';
 import { Fragment, createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useStore } from '../../state/store';
 import { engineStore } from '../engine';
@@ -66,7 +66,7 @@ export function Panel({ title, actions, children, collapsible, testId }: { title
       >
         {collapsible && (
           <button aria-label={open ? '접기' : '펼치기'} onClick={() => setOpen((v) => !v)} className="text-text-tertiary hover:text-text">
-            <ChevronDown size={14} className={open ? '' : '-rotate-90'} />
+            <ChevronDown size={16} className={open ? '' : '-rotate-90'} />
           </button>
         )}
         <h2 className="text-[0.9375rem] font-bold text-text whitespace-nowrap">{title}</h2>
@@ -74,7 +74,7 @@ export function Panel({ title, actions, children, collapsible, testId }: { title
           {actions}
           {tile?.onClose && (
             <HeadBtn label={`${tile.title ?? ''} 기능 창 닫기`} onClick={tile.onClose}>
-              <X size={15} />
+              <X size={17} />
             </HeadBtn>
           )}
         </div>
@@ -92,7 +92,7 @@ export function HeadBtn({ label, onClick, children, disabled, active }: { label:
       onClick={onClick}
       disabled={disabled}
       aria-pressed={active}
-      className={`w-7 h-7 rounded-control flex items-center justify-center transition-colors disabled:opacity-40 ${active ? 'text-link bg-brand-tint' : 'text-text-secondary hover:text-text hover:bg-surface-raised'}`}
+      className="ibtn w-7 h-7"
     >
       {children}
     </button>
@@ -117,23 +117,23 @@ function CollectionPicker() {
       <button ref={anchor} aria-label={`장면 컬렉션: ${current?.name ?? ''}`} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="flex items-center gap-1 min-w-0 rounded-control hover:bg-surface-raised px-1 -mx-1">
         <span>장면</span>
         <span className="max-w-[140px] truncate text-caption font-semibold text-text-tertiary">· {current?.name}</span>
-        <ChevronDown size={13} className="shrink-0 text-text-tertiary" />
+        <ChevronDown size={15} className="shrink-0 text-text-tertiary" />
       </button>
       <Popover anchor={anchor.current} open={open} onClose={() => setOpen(false)} className="w-64 py-1">
         <div role="menu" aria-label="장면 컬렉션">
           <div className="px-3 pt-1 pb-1.5 text-micro font-bold text-text-tertiary">장면 컬렉션</div>
           {collections.map((c) => (
             <button key={c.id} role="menuitemradio" aria-checked={c.id === currentId} onClick={() => pick(() => switchCollection(c.id))} className="w-full px-3 py-1.5 flex items-center gap-2 text-left text-body text-text hover:bg-surface-raised">
-              <span className="w-4 shrink-0 text-link">{c.id === currentId && <Check size={14} />}</span>
+              <span className="w-4 shrink-0 text-link">{c.id === currentId && <Check size={16} />}</span>
               <span className="truncate">{c.name}</span>
             </button>
           ))}
           <div className="my-1 border-t border-line" />
           <button role="menuitem" onClick={() => pick(() => studioStore.set({ collectionsOpen: 'manage' }))} className="w-full px-3 py-1.5 flex items-center gap-2 text-left text-body text-text hover:bg-surface-raised">
-            <FolderCog size={14} className="text-text-secondary" /> 컬렉션 관리…
+            <FolderCog size={16} className="text-text-secondary" /> 컬렉션 관리…
           </button>
           <button role="menuitem" onClick={() => pick(() => studioStore.set({ collectionsOpen: 'import' }))} className="w-full px-3 py-1.5 flex items-center gap-2 text-left text-body text-text hover:bg-surface-raised">
-            <FileUp size={14} className="text-text-secondary" /> OBS 장면 가져오기…
+            <FileUp size={16} className="text-text-secondary" /> OBS 장면 가져오기…
           </button>
         </div>
       </Popover>
@@ -158,10 +158,10 @@ export function ScenesPanel() {
       actions={
         <>
           <HeadBtn label={`장면 전환 효과 (${transitionLabel(transitionNow)})`} onClick={() => studioStore.set({ transitionOpen: true })}>
-            <Blend size={15} />
+            <Blend size={17} />
           </HeadBtn>
           <HeadBtn label="장면 추가" onClick={() => setEditing(addScene().id)}>
-            <Plus size={16} />
+            <Plus size={18} />
           </HeadBtn>
         </>
       }
@@ -239,18 +239,18 @@ function SceneMenu({ id, name, onRename, canDelete }: { id: string; name: string
     // 메뉴는 화면 맨 위(포털)에 그려져도 React 이벤트는 장면 줄까지 올라온다: 두 번 누르기(이름 바꾸기·방송 장면 바꾸기)도 막는다
     <span onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()} onContextMenu={(e) => e.stopPropagation()}>
       <button ref={btn} aria-label="장면 메뉴" onClick={() => setOpen((v) => !v)} className="w-6 h-6 rounded-tag flex items-center justify-center text-text-tertiary opacity-0 group-hover:opacity-100 focus:opacity-100 hover:text-text">
-        <MoreHorizontal size={15} />
+        <MoreHorizontal size={17} />
       </button>
       <Popover anchor={btn.current} open={open} onClose={() => setOpen(false)} align="right" className="w-60 py-1">
-        <button className={item} onClick={run(onRename)}><Pencil size={14} /> 이름 바꾸기</button>
-        <button className={item} onClick={run(() => duplicateScene(id))}><Copy size={14} /> 복제</button>
-        <button className={item} onClick={() => setProj((v) => !v)}><MonitorUp size={14} /> 프로젝터로 보기 <ChevronRight size={13} className={`ml-auto transition-transform ${proj ? 'rotate-90' : ''}`} /></button>
+        <button className={item} onClick={run(onRename)}><Pencil size={16} /> 이름 바꾸기</button>
+        <button className={item} onClick={run(() => duplicateScene(id))}><Copy size={16} /> 복제</button>
+        <button className={item} onClick={() => setProj((v) => !v)}><MonitorUp size={16} /> 프로젝터로 보기 <ChevronRight size={15} className={`ml-auto transition-transform ${proj ? 'rotate-90' : ''}`} /></button>
         {proj && (
           <div className="pl-3 border-l-2 border-line ml-3">
             <ProjectorItems label={name} sceneId={id} monitors={monitors} onPick={() => setOpen(false)} />
           </div>
         )}
-        <button className={`${item} text-danger-text`} disabled={!canDelete} onClick={run(() => deleteScene(id))}><Trash2 size={14} /> 삭제</button>
+        <button className={`${item} text-danger-text`} disabled={!canDelete} onClick={run(() => deleteScene(id))}><Trash2 size={16} /> 삭제</button>
       </Popover>
     </span>
   );
@@ -273,13 +273,13 @@ export function SourcesPanel() {
       actions={
         <>
           <HeadBtn label="소스 추가" onClick={() => studioStore.set({ addSource: { tab: 'media', pick: null } })}>
-            <Plus size={16} />
+            <Plus size={18} />
           </HeadBtn>
           <HeadBtn label="선택한 소스 설정" disabled={!sel} onClick={() => sel && openSourceSettings(sel)}>
-            <Settings2 size={15} />
+            <Settings2 size={17} />
           </HeadBtn>
           <HeadBtn label="선택한 소스 삭제" disabled={!sel} onClick={() => sel && askDeleteSource(sel.id)}>
-            <Trash2 size={15} />
+            <Trash2 size={17} />
           </HeadBtn>
         </>
       }
@@ -289,7 +289,7 @@ export function SourcesPanel() {
           <p className="text-caption text-text-tertiary">이 장면에 아직 소스가 없어요.</p>
           <div className="mt-2 flex justify-center gap-1.5">
             <SBtn size="sm" variant="primary" onClick={() => studioStore.set({ addSource: { tab: 'media', pick: null } })}>
-              <Plus size={13} /> 소스 추가
+              <Plus size={15} /> 소스 추가
             </SBtn>
             <SBtn size="sm" onClick={() => studioStore.set({ addSource: { tab: 'toona', pick: 'toonAlert' } })}>
               위젯 추가
@@ -322,8 +322,8 @@ export function SourcesPanel() {
               onContextMenu={(e) => openSourceMenu(e, src)}
               className={`group h-8 ${g ? 'ml-5 mr-1' : 'mx-1'} pl-1 pr-1.5 rounded-[4px] flex items-center gap-2 cursor-pointer ${src.id === selected ? 'bg-brand-tint' : 'hover:bg-surface-raised/60'} ${drag && drag.over === i && drag.from !== i ? 'shadow-[inset_0_2px_0_rgb(var(--brand-bi))]' : ''}`}
             >
-              <GripVertical size={13} className="shrink-0 text-text-tertiary opacity-0 group-hover:opacity-100" />
-              <SrcIcon kind={src.kind} size={20} />
+              <GripVertical size={15} className="shrink-0 text-text-tertiary opacity-0 group-hover:opacity-100" />
+              <SrcIcon kind={src.kind} size={22} off={!src.visible} />
               {renaming === src.id ? (
                 <RenameInput
                   value={src.name}
@@ -340,10 +340,10 @@ export function SourcesPanel() {
               {highlight?.sourceIds.includes(src.id) && <Tag tone="outline">새로</Tag>}
               {dual && <DisplayToggle src={src} />}
               <RowIcon label={src.locked ? '잠금 해제' : '잠그기'} on={src.locked} onClick={() => updateSource(src.id, { locked: !src.locked })}>
-                {src.locked ? <Lock size={13} /> : <LockOpen size={13} />}
+                {src.locked ? <Lock size={15} /> : <LockOpen size={15} />}
               </RowIcon>
-              <RowIcon label={src.visible ? '숨기기' : '보이기'} on={!src.visible} onClick={() => updateSource(src.id, { visible: !src.visible })}>
-                {src.visible ? <Eye size={14} /> : <EyeOff size={14} />}
+              <RowIcon label={src.visible ? '숨기기' : '보이기'} on onClick={() => updateSource(src.id, { visible: !src.visible })}>
+                {src.visible ? <Eye size={16} active /> : <EyeOff size={16} active={false} className="text-text-tertiary" />}
               </RowIcon>
             </li>
             )}
@@ -389,9 +389,9 @@ function GroupRow({ g, members }: { g: SourceGroup; members: StudioSource[] }) {
         }}
         className="w-5 h-5 rounded-tag flex items-center justify-center text-text-tertiary hover:text-text"
       >
-        <ChevronRight size={14} className={`transition-transform ${g.collapsed ? '' : 'rotate-90'}`} />
+        <ChevronRight size={16} className={`transition-transform ${g.collapsed ? '' : 'rotate-90'}`} />
       </button>
-      <span className="w-5 h-5 shrink-0 flex items-center justify-center text-text-secondary">{g.collapsed ? <Folder size={15} /> : <FolderOpen size={15} />}</span>
+      <span className="w-5 h-5 shrink-0 flex items-center justify-center text-text-secondary">{g.collapsed ? <Folder size={17} /> : <FolderOpen size={17} />}</span>
       {renaming ? (
         <RenameInput
           value={g.name}
@@ -405,20 +405,20 @@ function GroupRow({ g, members }: { g: SourceGroup; members: StudioSource[] }) {
       )}
       <span className="text-micro text-text-tertiary font-num">{members.length}</span>
       <RowIcon label={allLocked ? '그룹 잠금 해제' : '그룹 잠그기'} on={allLocked} onClick={() => updateGroupSources(g.id, { locked: !allLocked })}>
-        {allLocked ? <Lock size={13} /> : <LockOpen size={13} />}
+        {allLocked ? <Lock size={15} /> : <LockOpen size={15} />}
       </RowIcon>
       <RowIcon label={allHidden ? '그룹 보이기' : '그룹 숨기기'} on={allHidden} onClick={() => updateGroupSources(g.id, { visible: allHidden })}>
-        {allHidden ? <EyeOff size={14} /> : <Eye size={14} />}
+        {allHidden ? <EyeOff size={16} /> : <Eye size={16} />}
       </RowIcon>
       <span onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()} onContextMenu={(e) => e.stopPropagation()}>
         <button ref={btn} aria-label="그룹 메뉴" onClick={() => setOpen((v) => !v)} className="w-6 h-6 rounded-tag flex items-center justify-center text-text-tertiary opacity-0 group-hover:opacity-100 focus:opacity-100 hover:text-text">
-          <MoreHorizontal size={15} />
+          <MoreHorizontal size={17} />
         </button>
         <Popover anchor={btn.current} open={open} onClose={() => setOpen(false)} align="right" className="w-48 py-1">
-          <button className={item} onClick={run(() => setRenaming(true))}><Pencil size={14} /> 이름 바꾸기</button>
-          <button className={item} onClick={run(() => moveGroupTo(g.id, 'top'))}><ChevronDown size={14} className="rotate-180" /> 그룹째 맨 위로</button>
-          <button className={item} onClick={run(() => moveGroupTo(g.id, 'bottom'))}><ChevronDown size={14} /> 그룹째 맨 아래로</button>
-          <button className={item} onClick={run(() => removeGroup(g.id))}><Trash2 size={14} /> 그룹 풀기 (소스는 그대로)</button>
+          <button className={item} onClick={run(() => setRenaming(true))}><Pencil size={16} /> 이름 바꾸기</button>
+          <button className={item} onClick={run(() => moveGroupTo(g.id, 'top'))}><ChevronDown size={16} className="rotate-180" /> 그룹째 맨 위로</button>
+          <button className={item} onClick={run(() => moveGroupTo(g.id, 'bottom'))}><ChevronDown size={16} /> 그룹째 맨 아래로</button>
+          <button className={item} onClick={run(() => removeGroup(g.id))}><Trash2 size={16} /> 그룹 풀기 (소스는 그대로)</button>
         </Popover>
       </span>
     </li>
@@ -439,7 +439,7 @@ function RowIcon({ label, on, onClick, children }: { label: string; on?: boolean
         e.stopPropagation();
         onClick();
       }}
-      className={`w-6 h-6 shrink-0 rounded-tag flex items-center justify-center hover:bg-surface-sunken ${on ? 'text-text' : 'text-text-tertiary opacity-0 group-hover:opacity-100 focus:opacity-100'}`}
+      className={`w-6 h-6 shrink-0 rounded-tag flex items-center justify-center hover:bg-text/10 ${on ? 'text-text' : 'text-text-tertiary opacity-0 group-hover:opacity-100 focus:opacity-100'}`}
     >
       {children}
     </button>
@@ -460,10 +460,10 @@ function DisplayToggle({ src }: { src: StudioSource }) {
   return (
     <span className="flex" onClick={(e) => e.stopPropagation()}>
       <button aria-label="가로 화면에 보이기" title="가로 화면" aria-pressed={d !== 'vertical'} onClick={() => flip('horizontal')} className={cls(d !== 'vertical')}>
-        <Monitor size={13} />
+        <Monitor size={15} />
       </button>
       <button aria-label="세로 화면에 보이기" title="세로 화면" aria-pressed={d !== 'horizontal'} onClick={() => flip('vertical')} className={cls(d !== 'horizontal')}>
-        <Smartphone size={13} />
+        <Smartphone size={15} />
       </button>
     </span>
   );
@@ -491,7 +491,7 @@ export function MixerPanel() {
       actions={
         <span ref={anchor}>
           <HeadBtn label="오디오 소스 추가" disabled={!can.some(Boolean)} onClick={() => setOpen((v) => !v)}>
-            <Plus size={16} />
+            <Plus size={18} />
           </HeadBtn>
           <Popover anchor={anchor.current} open={open} onClose={() => setOpen(false)} align="right" className="w-72 py-1">
             <div role="menu" aria-label="오디오 소스 종류">
@@ -543,21 +543,21 @@ function Channel({ c }: { c: AudioChannel }) {
           className="slider flex-1"
           style={{ '--fill': `${c.volume}%` } as React.CSSProperties}
         />
-        <button aria-label={c.muted ? `${c.name} 음소거 해제` : `${c.name} 음소거`} aria-pressed={c.muted} onClick={() => updateChannel(c.id, { muted: !c.muted })} className={`w-6 h-6 rounded-tag flex items-center justify-center hover:bg-surface-raised ${c.muted ? 'text-danger' : 'text-text-secondary'}`}>
-          {c.muted ? <VolumeX size={15} /> : <Volume2 size={15} />}
+        <button aria-label={c.muted ? `${c.name} 음소거 해제` : `${c.name} 음소거`} aria-pressed={c.muted} onClick={() => updateChannel(c.id, { muted: !c.muted })} className={`ibtn w-7 h-7 ${c.muted ? 'mute-on' : ''}`}>
+          {c.muted ? <VolumeX size={17} active /> : <Volume2 size={17} active />}
         </button>
         {c.kind !== 'alert' && (
           <button
             aria-label={`${c.name} 필터`}
             title={c.filters?.length ? `필터 ${c.filters.length}개` : '필터 (잡음 제거 등)'}
             onClick={() => openFilters({ target: 'audio', id: c.id })}
-            className={`relative w-6 h-6 rounded-tag flex items-center justify-center hover:bg-surface-raised ${c.filters?.some((f) => f.enabled) ? 'text-brand' : 'text-text-secondary'}`}
+            className="ibtn relative w-7 h-7"
           >
-            <SlidersHorizontal size={14} />
+            <SlidersHorizontal size={16} active={c.filters?.some((f) => f.enabled) || undefined} />
           </button>
         )}
-        <button aria-label={`${c.name} 설정`} title="설정 (장치·이름)" onClick={() => openChannel(c.id)} className="w-6 h-6 rounded-tag flex items-center justify-center text-text-secondary hover:bg-surface-raised">
-          <Settings size={14} />
+        <button aria-label={`${c.name} 설정`} title="설정 (장치·이름)" onClick={() => openChannel(c.id)} className="ibtn w-7 h-7">
+          <Settings size={16} />
         </button>
       </div>
     </li>

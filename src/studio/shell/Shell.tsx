@@ -1,7 +1,7 @@
 // 창 틀 (스트림랩스 데스크톱 1.22 배치):
 // 제목줄(심볼 · 메뉴(MenuBar.tsx) · 프로그램 이름 · 버전 · 창 버튼) / 위쪽 메뉴(편집기 · 레이아웃 · 위젯 | 가로/세로 · 스튜디오 모드 · 설정 · 계정) /
 // 아래 상태 줄(성능 · 알림 문구 | 테스트 위젯 · 가상 카메라 · 리플레이 · 녹화 · 라이브 하기)
-import { Bell, Circle, Copy, Gauge, History, Save, Webcam, LayoutGrid, MonitorSmartphone, Minus, Puzzle, Settings, Square, Video, X, Columns2, UserRound, FlaskConical, Radio } from 'lucide-react';
+import { Bell, Circle, Copy, Gauge, History, Save, Webcam, LayoutGrid, MonitorSmartphone, Minus, Puzzle, Settings, Square, Video, X, Columns2, UserRound, FlaskConical, Radio } from '../../icons';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import symbol64 from '../../assets/brand/toonation-symbol-64.png';
 import { APP_VERSION } from '../../state/data';
@@ -71,18 +71,18 @@ export function TopNav() {
           key={id}
           aria-current={page === id ? 'page' : undefined}
           onClick={() => studioStore.set({ page: id })}
-          className={`h-8 px-3 rounded-control flex items-center gap-2 text-body font-semibold transition-colors ${page === id ? 'text-link' : 'text-text-secondary hover:text-text hover:bg-surface-raised'}`}
+          className={`h-8 px-3 rounded-control flex items-center gap-2 text-body font-semibold transition-colors ${page === id ? 'bg-brand-tint text-link' : 'text-text-secondary hover:text-text hover:bg-surface-raised'}`}
         >
-          <Icon size={16} /> {label}
+          <Icon size={18} /> {label}
         </button>
       ))}
       <span className="flex-1" />
       {/* 두 모드는 동시에 켤 수 없다 (modes.ts, 스트림랩스와 같음) */}
-      <NavToggle label="가로/세로 모드" icon={<MonitorSmartphone size={16} />} on={dual} dimmed={!!dualLock} title={dualLock ?? undefined} onChange={(v) => { if (requestDualOutput(v)) studioStore.set({ page: 'editor' }); }} />
-      <NavToggle label="스튜디오 모드" icon={<Columns2 size={16} />} on={studio} dimmed={dual} title={dual ? '가로/세로 모드에서는 쓸 수 없어요' : undefined} onChange={(v) => { if (requestStudioMode(v)) studioStore.set({ page: 'editor' }); }} />
+      <NavToggle label="가로/세로 모드" icon={<MonitorSmartphone size={18} />} on={dual} dimmed={!!dualLock} title={dualLock ?? undefined} onChange={(v) => { if (requestDualOutput(v)) studioStore.set({ page: 'editor' }); }} />
+      <NavToggle label="스튜디오 모드" icon={<Columns2 size={18} />} on={studio} dimmed={dual} title={dual ? '가로/세로 모드에서는 쓸 수 없어요' : undefined} onChange={(v) => { if (requestStudioMode(v)) studioStore.set({ page: 'editor' }); }} />
       <span className="w-px h-5 mx-2 bg-line" />
-      <button aria-label="설정" title="설정" onClick={() => openSettings('general')} className="w-8 h-8 rounded-control flex items-center justify-center text-text-secondary hover:text-text hover:bg-surface-raised">
-        <Settings size={17} />
+      <button aria-label="설정" title="설정" onClick={() => openSettings('general')} className="ibtn w-8 h-8">
+        <Settings size={20} />
       </button>
       <button
         aria-label={user ? `계정: ${user.nickname}` : '투네이션 로그인'}
@@ -91,7 +91,7 @@ export function TopNav() {
         className={`ml-1 h-8 rounded-pill flex items-center gap-1.5 transition-colors ${user ? 'pl-1 pr-2.5 bg-surface-raised hover:bg-surface-sunken' : 'px-2.5 border border-line-control text-text-secondary hover:text-text'}`}
       >
         <span className={`w-6 h-6 rounded-pill flex items-center justify-center ${user ? 'bg-brand text-white' : ''}`}>
-          <UserRound size={14} />
+          <UserRound size={16} />
         </span>
         <span className="text-caption font-semibold max-w-[120px] truncate">{user ? user.nickname : '로그인'}</span>
       </button>
@@ -103,10 +103,10 @@ export function TopNav() {
 function NavToggle({ label, icon, on, onChange, dimmed = false, title }: { label: string; icon: ReactNode; on: boolean; onChange: (v: boolean) => void; dimmed?: boolean; title?: string }) {
   return (
     <button role="switch" aria-checked={on} aria-label={label} aria-disabled={dimmed || undefined} title={title ?? label} onClick={() => onChange(!on)} className={`h-8 px-2 rounded-control flex items-center gap-2 text-text-secondary hover:text-text hover:bg-surface-raised ${dimmed ? 'opacity-45' : ''}`}>
-      <span className={on ? 'text-link' : ''}>{icon}</span>
+      {icon}
       <span className="text-caption font-semibold">{label}</span>
-      <span className={`relative w-8 h-[18px] rounded-pill transition-colors ${on ? 'bg-brand' : 'bg-line-control'}`}>
-        <span className={`absolute top-[2px] w-[14px] h-[14px] rounded-pill bg-white transition-all ${on ? 'left-[16px]' : 'left-[2px]'}`} />
+      <span className={`relative w-8 h-[18px] rounded-pill transition-colors ${on ? 'sw-on' : 'sw'}`}>
+        <span className={`absolute top-[2px] w-[14px] h-[14px] rounded-pill sw-knob transition-all ${on ? 'left-[16px]' : 'left-[2px]'}`} />
       </span>
     </button>
   );
@@ -138,7 +138,7 @@ export function StatusBar() {
   return (
     <footer className="h-12 shrink-0 flex items-center gap-2 px-3 bg-canvas border-t border-line">
       <button ref={perfBtn} aria-label="성능" title="성능" onClick={() => setPerfOpen((v) => !v)} className={`w-8 h-8 rounded-control flex items-center justify-center hover:bg-surface-raised ${stats.dropped >= DROPPED_WARN ? 'text-warning' : 'text-text-secondary'}`}>
-        <Gauge size={17} />
+        <Gauge size={20} />
       </button>
       <Popover anchor={perfBtn.current} open={perfOpen} onClose={() => setPerfOpen(false)} side="top" className="w-60 p-3 space-y-1.5 text-body">
         <div className="text-caption font-bold text-text-secondary">성능 {on ? '' : '(방송 전)'}</div>
@@ -165,7 +165,7 @@ export function StatusBar() {
       )}
       {on && <TargetPill />}
       <span className="w-px h-5 bg-line" />
-      <Bell size={15} className="shrink-0 text-text-tertiary" />
+      <Bell size={17} className="shrink-0 text-text-tertiary" />
       <span className="min-w-0 flex-1 truncate text-caption">
         {latest && ready ? (
           <span className="px-2 py-1 rounded-control bg-brand-tint text-link font-semibold">
@@ -176,7 +176,7 @@ export function StatusBar() {
         )}
       </span>
       <button ref={testBtn} onClick={() => setTestOpen((v) => !v)} className="h-8 px-3 rounded-control flex items-center gap-1.5 text-body font-semibold text-text hover:bg-surface-raised">
-        <FlaskConical size={15} /> 테스트 위젯
+        <FlaskConical size={17} /> 테스트 위젯
       </button>
       <Popover anchor={testBtn.current} open={testOpen} onClose={() => setTestOpen(false)} side="top" align="right" className="w-64 p-2">
         <SBtn size="sm" variant="primary" className="w-full mb-2" onClick={() => void fireAlertTest()}>
@@ -196,22 +196,24 @@ export function StatusBar() {
         aria-label={vcam === 'off' ? '가상 카메라 켜기' : '가상 카메라 끄기'}
         title={vcam === 'live' ? '가상 카메라 켜짐 (누르면 꺼요)' : vcam === 'starting' ? '가상 카메라 켜는 중…' : '가상 카메라: 방송 화면을 줌·디스코드 등의 카메라로 써요'}
         onClick={toggleVirtualCam}
-        className={`w-8 h-8 rounded-pill flex items-center justify-center border ${vcam === 'live' ? 'bg-brand border-brand text-white' : vcam === 'starting' ? 'border-brand text-link animate-pulse' : 'border-line-control text-text-secondary hover:bg-surface-raised'}`}
+        aria-pressed={vcam === 'live'}
+        className={`ctl dev ${vcam === 'starting' ? 'animate-pulse' : ''}`}
       >
-        <Webcam size={15} />
+        <Webcam size={19} />
       </button>
-      <span className={`h-8 rounded-pill flex items-center border ${replay === 'live' ? 'border-brand bg-brand-tint' : 'border-line-control'}`}>
+      <span className="flex items-center gap-1">
         <button
           aria-label={replay === 'off' ? '리플레이 버퍼 켜기' : '리플레이 버퍼 끄기'}
           title={replay === 'live' ? `리플레이 버퍼 켜짐: 방금 ${replaySec}초를 기억하고 있어요 (누르면 꺼요)` : replay === 'off' ? `리플레이 버퍼 켜기: 방금 ${replaySec}초를 늘 기억했다가 [저장]하면 파일로 남겨요` : '리플레이 버퍼 준비 중…'}
           onClick={toggleReplay}
-          className={`h-full w-8 rounded-pill flex items-center justify-center ${replay === 'live' ? 'text-link' : replay === 'off' ? 'text-text-secondary hover:bg-surface-raised' : 'text-link animate-pulse'}`}
+          aria-pressed={replay === 'live'}
+          className={`ctl dev ${replay === 'live' || replay === 'off' ? '' : 'animate-pulse'}`}
         >
-          <History size={15} />
+          <History size={19} />
         </button>
         {replay === 'live' && (
-          <button aria-label="리플레이 저장" title={`방금 ${replaySec}초 저장`} onClick={saveReplay} className="h-full pl-1 pr-3 rounded-r-pill flex items-center gap-1 text-caption font-bold text-link hover:bg-brand-tint-line">
-            <Save size={13} /> 저장
+          <button aria-label="리플레이 저장" title={`방금 ${replaySec}초 저장`} onClick={saveReplay} className="ctl h-9 px-2.5 rounded-[9px] flex items-center gap-1.5 text-caption font-bold">
+            <Save size={15} /> 저장
           </button>
         )}
       </span>
@@ -219,18 +221,20 @@ export function StatusBar() {
         aria-label={rec ? '녹화 중지' : '녹화 시작'}
         title={rec ? `녹화 중 ${hms(now - rec.since)}` : '녹화 (저장 위치·형식은 설정 › 출력)'}
         onClick={toggleRecording}
-        className={`h-8 rounded-pill flex items-center justify-center gap-1 text-[10px] font-extrabold border ${rec ? 'px-2.5 bg-danger-strong border-danger-strong text-white' : 'w-8 border-line-control text-danger hover:bg-surface-raised'}`}
+        aria-pressed={!!rec}
+        className="ctl dev dev-rec"
       >
-        <Circle size={rec ? 8 : 10} fill="currentColor" />
+        <Circle size={18} />
         {rec && <span className="font-num">{hms(now - rec.since)}</span>}
       </button>
       <SBtn
         variant={on ? 'stop' : live.state === 'off' ? 'primary' : 'secondary'}
-        className="min-w-[128px] h-9"
+        className="min-w-[132px] h-9 !rounded-[9px]"
         disabled={live.state === 'starting' || live.state === 'stopping'}
         onClick={on ? () => studioStore.set({ goLiveOpen: true }) : golive}
         data-testid="golive"
       >
+        {on ? <Square size={16} active /> : live.state === 'off' && <Radio size={18} />}
         {live.state === 'starting' ? '연결 중…' : live.state === 'stopping' ? '종료 중…' : on ? '방송 종료' : '라이브 하기'}
       </SBtn>
     </footer>
@@ -273,7 +277,7 @@ function TargetPill() {
   return (
     <>
       <button ref={ref} data-testid="target-pill" onClick={() => setOpen((v) => !v)} className={`h-7 px-2 rounded-control border flex items-center gap-1.5 text-caption font-semibold ${bad ? 'border-warning-line bg-warning-tint text-warning-text' : 'border-line-control text-text-secondary hover:bg-surface-raised'}`}>
-        <Radio size={13} /> 다중 송출 <span className="font-num">{liveN}/{ids.length}</span>
+        <Radio size={15} /> 다중 송출 <span className="font-num">{liveN}/{ids.length}</span>
       </button>
       <Popover anchor={ref.current} open={open} onClose={() => setOpen(false)} side="top" align="left" className="w-72 p-3 space-y-1.5">
         <div className="text-caption font-bold text-text-secondary">다중 송출</div>

@@ -2,7 +2,7 @@
 // [화면 전환] [⋮]  → ⋮: 장면 복제 · 전환 후 장면 바꾸기
 // 빠른 화면 전환 [+] → 버튼마다 효과·시간 (▾: 효과 고르기 · 시간 · 삭제)
 // T바 → 끌어서 손으로 전환 (끝 10% 안에서 놓으면 마치고, 처음 10% 안이면 취소, 가운데면 멈춤)
-import { Check, ChevronDown, MoreVertical, Plus, Trash2 } from 'lucide-react';
+import { Check, ChevronDown, MoreVertical, Plus, Trash2 } from '../../icons';
 import { useRef, useState } from 'react';
 import { DraftNumber, Popover } from '../../components/ui';
 import { useStore } from '../../state/store';

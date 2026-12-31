@@ -6,7 +6,7 @@
 // - [기능 창] 메뉴에서 켜면 가운데에 떠 있고, 머리줄을 끌어 놓을 곳에 놓는다 (ESC = 취소). 닫기는 머리줄 [X].
 // - 잠그면(기능 창 잠그기) 옮기기·크기 조절·닫기를 막는다.
 // - 방송 엔진 미리보기는 웹 화면 위에 그려지는 창이라, 끄는 동안 표시들은 data-floating으로 미리보기를 잠깐 숨긴다 (Display.tsx overlapsFloating).
-import { ArrowLeftRight, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, PanelBottom, PanelLeft, PanelRight, PanelTop } from 'lucide-react';
+import { ArrowLeftRight, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, PanelBottom, PanelLeft, PanelRight, PanelTop } from '../../icons';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../state/app';
 import { useStore } from '../../state/store';

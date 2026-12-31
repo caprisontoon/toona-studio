@@ -1,6 +1,6 @@
 // 기능 창 목록 (OBS '독'과 같은 것). 편집기에서 리모컨 위젯처럼 추가·닫기·옮기기·크기 조절을 한다 (TileCanvas.tsx).
 // 장면·소스·믹서는 원래 있던 칸(editor/Panels.tsx), 미리보기는 editor/Display.tsx, 나머지 넷은 이 파일에서 만든다.
-import { ArrowRight, Circle, Play, Gauge, ListVideo, Monitor, MonitorUp, Radio, Save, SlidersHorizontal, Square, Clapperboard, Volume2, Webcam, Columns2, Settings, Layers, type LucideIcon } from 'lucide-react';
+import { ArrowRight, Circle, Play, Gauge, ListVideo, Monitor, MonitorUp, Radio, Save, SlidersHorizontal, Square, Clapperboard, Volume2, Webcam, Columns2, Settings, Layers, type LucideIcon } from '../../icons';
 import { useMemo, useRef, type ReactNode } from 'react';
 import { useStore } from '../../state/store';
 import { useNow } from '../../lib/hooks';
@@ -62,7 +62,7 @@ function TransitionsPanel() {
       testId="panel-transitions"
       actions={
         <HeadBtn label="전환 효과 자세히" onClick={() => studioStore.set({ transitionOpen: true })}>
-          <Settings size={14} />
+          <Settings size={16} />
         </HeadBtn>
       }
     >
@@ -88,7 +88,7 @@ function TransitionsPanel() {
         )}
         {studio && (
           <SBtn variant="primary" className="w-full" disabled={busy} onClick={() => transition()}>
-            화면 전환 <ArrowRight size={15} />
+            화면 전환 <ArrowRight size={17} />
           </SBtn>
         )}
       </div>
@@ -110,27 +110,27 @@ function ControlsPanel() {
     <Panel title="제어" testId="panel-controls">
       <div className="flex-1 min-h-0 overflow-y-auto p-2 space-y-1.5">
         <SBtn variant={live === 'off' ? 'primary' : 'stop'} className={row} onClick={() => studioStore.set({ goLiveOpen: true })}>
-          <Radio size={15} /> {live === 'off' ? '라이브 하기' : live === 'live' ? '방송 관리 · 끝내기' : '연결 중…'}
+          <Radio size={17} /> {live === 'off' ? '라이브 하기' : live === 'live' ? '방송 관리 · 끝내기' : '연결 중…'}
         </SBtn>
         <SBtn variant={rec ? 'stop' : 'outline'} className={row} onClick={toggleRecording}>
-          {rec ? <Square size={14} /> : <Circle size={14} />} {rec ? '녹화 멈추기' : '녹화 시작'}
+          {rec ? <Square size={16} /> : <Circle size={16} />} {rec ? '녹화 멈추기' : '녹화 시작'}
         </SBtn>
         <div className="flex gap-1.5">
           <SBtn variant={replay === 'live' ? 'secondary' : 'outline'} className="flex-1 justify-start" onClick={toggleReplay} disabled={!hasEngine}>
-            <MonitorUp size={14} /> {replay === 'live' ? '리플레이 끄기' : replay === 'off' ? '리플레이 켜기' : '준비 중…'}
+            <MonitorUp size={16} /> {replay === 'live' ? '리플레이 끄기' : replay === 'off' ? '리플레이 켜기' : '준비 중…'}
           </SBtn>
           <SBtn variant="outline" aria-label="방금 장면 저장" title="방금 장면 저장" onClick={saveReplay} disabled={replay !== 'live'}>
-            <Save size={14} />
+            <Save size={16} />
           </SBtn>
         </div>
         <SBtn variant={vcam === 'live' ? 'secondary' : 'outline'} className={row} onClick={toggleVirtualCam}>
-          <Webcam size={14} /> {vcam === 'live' ? '가상 카메라 끄기' : vcam === 'starting' ? '켜는 중…' : '가상 카메라 켜기'}
+          <Webcam size={16} /> {vcam === 'live' ? '가상 카메라 끄기' : vcam === 'starting' ? '켜는 중…' : '가상 카메라 켜기'}
         </SBtn>
         <SBtn variant={studio ? 'secondary' : 'outline'} className={`${row} ${dual ? 'opacity-45' : ''}`} aria-pressed={studio} aria-disabled={dual || undefined} title={dual ? '가로/세로 모드에서는 쓸 수 없어요' : undefined} onClick={() => requestStudioMode(!studio)}>
-          <Columns2 size={14} /> 스튜디오 모드 {studio ? '끄기' : '켜기'}
+          <Columns2 size={16} /> 스튜디오 모드 {studio ? '끄기' : '켜기'}
         </SBtn>
         <SBtn variant="ghost" className={row} onClick={() => openSettings('general')}>
-          <Settings size={14} /> 설정
+          <Settings size={16} /> 설정
         </SBtn>
       </div>
     </Panel>
@@ -157,7 +157,7 @@ function StatsPanel() {
       testId="panel-stats"
       actions={
         <HeadBtn label="통계 창 열기" onClick={() => studioStore.set({ statsOpen: true })}>
-          <Gauge size={14} />
+          <Gauge size={16} />
         </HeadBtn>
       }
     >
@@ -238,7 +238,7 @@ function TargetsPanel() {
               onClick={() => startOutputs(id === 'main' ? { main: true, targets: [] } : { main: false, targets: [id] })}
               className="w-6 h-6 shrink-0 rounded-control flex items-center justify-center text-text-secondary hover:text-success-text hover:bg-surface disabled:opacity-40"
             >
-              <Play size={13} />
+              <Play size={15} />
             </button>
           ) : (
             <button
@@ -249,7 +249,7 @@ function TargetsPanel() {
               onClick={() => stopOutputs([id])}
               className="w-6 h-6 shrink-0 rounded-control flex items-center justify-center text-text-secondary hover:text-danger-text hover:bg-surface disabled:opacity-40"
             >
-              <Square size={12} />
+              <Square size={14} />
             </button>
           )}
         </div>
@@ -272,13 +272,13 @@ function TargetsPanel() {
       actions={
         <>
           <HeadBtn label="모두 시작" onClick={startAll} disabled={!startable || liveState === 'stopping'}>
-            <Play size={14} />
+            <Play size={16} />
           </HeadBtn>
           <HeadBtn label="함께 송출 모두 멈춤" onClick={stopAllTargets} disabled={!anyTargetOn}>
-            <Square size={13} />
+            <Square size={15} />
           </HeadBtn>
           <HeadBtn label="함께 송출 설정" onClick={() => openSettings('stream')}>
-            <Settings size={14} />
+            <Settings size={16} />
           </HeadBtn>
         </>
       }

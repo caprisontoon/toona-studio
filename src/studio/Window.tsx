@@ -1,6 +1,6 @@
 // 안쪽 창 (스트림랩스의 자식 창 자리: 설정·위젯 설정·소스 추가·라이브 하기).
 // 프로그램 창 위에 가림막과 함께 띄운다. Esc 또는 X로 닫는다.
-import { X } from 'lucide-react';
+import { X } from '../icons';
 import { useEffect, useRef, type ReactNode } from 'react';
 
 /** 열린 안쪽 창 순서: Esc는 맨 위 창만 닫는다 (라이브 하기 위에 설정을 연 경우 등) */

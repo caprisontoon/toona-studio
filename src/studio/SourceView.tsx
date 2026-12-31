@@ -1,7 +1,7 @@
 // 소스 모양 그리기 (미리보기·위젯 설정 창·위젯 갤러리가 같이 쓴다).
 // 캡처 소스는 아직 실제 화면이 아니라 모양만 그린다 (OBS 엔진 단계에서 실제 화면으로 바뀐다).
 // 투네이션 위젯은 로그인한 계정의 데이터(후원·채팅·크루·투표)로 움직이고, 모양은 위젯 설정(계정 단위)을 따른다.
-import { AppWindow, Box, Brush, Clapperboard, Film, Gamepad2, Globe, Image as ImageIcon, Video } from 'lucide-react';
+import { AppWindow, Box, Brush, Clapperboard, Film, Gamepad2, Globe, Image as ImageIcon, Video } from '../icons';
 import { Component, createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { logError } from '../components/AppErrorBoundary';
 import symbol64 from '../assets/brand/toonation-symbol-64.png';

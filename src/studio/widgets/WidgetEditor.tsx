@@ -1,7 +1,7 @@
 // 위젯 설정 창 (스트림랩스 WidgetLayout과 같은 배치):
 // 위쪽 미리보기(250px) / 왼쪽 메뉴(탭) / 오른쪽 설정 항목 / 아래 [웹에서 관리] [변경 되돌리기] … [닫기]
 // 바꾼 값은 바로 적용된다(스트림랩스처럼 저장 버튼 없음). 서버 규칙(widgetApis.ts)이 있는 위젯은 로그인한 투네이션 계정에 자동 저장되고(widgetSync.ts), 없는 위젯은 이 PC에 저장한다.
-import { ExternalLink, Plus, RefreshCw, RotateCcw } from 'lucide-react';
+import { ExternalLink, Plus, RefreshCw, RotateCcw } from '../../icons';
 import { useEffect, useMemo, useState } from 'react';
 import { openUrl } from '../../platform';
 import { useStore } from '../../state/store';

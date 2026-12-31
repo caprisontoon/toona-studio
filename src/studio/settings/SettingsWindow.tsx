@@ -1,6 +1,7 @@
 // 설정 창 (스트림랩스 설정 창 배치: 왼쪽 메뉴 + 오른쪽 내용).
 // 투네이션 로그인은 리모컨처럼 여기 [투네이션 연동]에 있다.
-import { ChevronDown, ChevronUp, Download, ExternalLink, Lock, LogIn, LogOut, Plus, RefreshCw, Trash2, Upload } from 'lucide-react';
+import { ChevronDown, ChevronUp, Download, ExternalLink, Lock, LogIn, LogOut, Plus, RefreshCw, Trash2, Upload } from '../../icons';
+import * as icons from '../../icons';
 import { useEffect, useState, type ReactNode } from 'react';
 import { api, settingsStore } from '../../state/app';
 import { APP_VERSION } from '../../state/data';
@@ -28,19 +29,19 @@ import { addRule, removeRule, setSceneRules, testRule, updateRule } from '../don
 import { MAX_RULES, RULE_KINDS, RULE_SECONDS, secondsLabel, type RuleKind, type SceneRule } from '../sceneRules';
 import type { Scene } from '../store';
 
-const TABS: { id: SettingsTab; label: string }[] = [
-  { id: 'general', label: '일반' },
-  { id: 'toonation', label: '투네이션 연동' },
-  { id: 'chear', label: '치어 연동' },
-  { id: 'stream', label: '송출' },
-  { id: 'output', label: '출력' },
-  { id: 'video', label: '비디오' },
-  { id: 'audio', label: '오디오' },
-  { id: 'hotkeys', label: '단축키' },
-  { id: 'donationScenes', label: '후원 장면 전환' },
-  { id: 'appearance', label: '모양' },
-  { id: 'update', label: '업데이트' },
-  { id: 'about', label: '프로그램 정보' },
+const TABS: { id: SettingsTab; icon: icons.LucideIcon; label: string }[] = [
+  { id: 'general', icon: icons.Settings, label: '일반' },
+  { id: 'toonation', icon: icons.Bell, label: '투네이션 연동' },
+  { id: 'chear', icon: icons.Heart, label: '치어 연동' },
+  { id: 'stream', icon: icons.Radio, label: '송출' },
+  { id: 'output', icon: icons.Film, label: '출력' },
+  { id: 'video', icon: icons.Monitor, label: '비디오' },
+  { id: 'audio', icon: icons.Volume2, label: '오디오' },
+  { id: 'hotkeys', icon: icons.KeyRound, label: '단축키' },
+  { id: 'donationScenes', icon: icons.Clapperboard, label: '후원 장면 전환' },
+  { id: 'appearance', icon: icons.Type, label: '모양' },
+  { id: 'update', icon: icons.RefreshCw, label: '업데이트' },
+  { id: 'about', icon: icons.Info, label: '프로그램 정보' },
 ];
 
 export function SettingsWindow({ tab }: { tab: SettingsTab }) {
@@ -55,9 +56,9 @@ export function SettingsWindow({ tab }: { tab: SettingsTab }) {
               key={t.id}
               aria-current={t.id === tab ? 'page' : undefined}
               onClick={() => studioStore.set({ settingsTab: t.id })}
-              className={`w-full h-10 px-4 text-left text-body ${t.id === tab ? 'bg-surface-raised font-bold text-text shadow-[inset_-2px_0_0_rgb(var(--brand))]' : 'text-text-secondary hover:bg-surface-raised/60 hover:text-text'}`}
+              className={`w-full h-10 px-3.5 flex items-center gap-2.5 text-left text-body ${t.id === tab ? 'bg-surface-raised font-bold text-text shadow-[inset_-2px_0_0_rgb(var(--brand))]' : 'text-text-secondary hover:bg-surface-raised/60 hover:text-text'}`}
             >
-              {t.label}
+              <t.icon size={18} /> {t.label}
             </button>
           ))}
         </nav>

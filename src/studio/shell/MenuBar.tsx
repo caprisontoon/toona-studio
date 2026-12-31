@@ -3,7 +3,7 @@
 // - 항목은 메뉴를 열 때마다 지금 상태로 만든다 (menus 함수) → 켜짐 표시·못 쓰는 항목이 늘 맞는다.
 // - 키보드: ←/→ 옆 메뉴, ↑/↓ 항목, →/Enter 하위 메뉴, Esc 닫기.
 // 엔진 미리보기는 웹 화면보다 위에 그려지는 창이라, 열린 메뉴의 role="menu"를 보고 Display.tsx가 겹친 동안 숨긴다.
-import { Check, ChevronRight } from 'lucide-react';
+import { Check, ChevronRight } from '../../icons';
 import { useEffect, useRef, useState } from 'react';
 import { APP_VERSION } from '../../state/data';
 import { settingsStore } from '../../state/app';

@@ -1,5 +1,5 @@
 // 치어 계정 연결 화면: 설정 › 치어 연동 탭과, 설정 › 송출에서 치어를 골랐을 때 보이는 카드.
-import { ExternalLink, LogIn, LogOut, RefreshCw } from 'lucide-react';
+import { ExternalLink, LogIn, LogOut, RefreshCw } from '../../icons';
 import { useState } from 'react';
 import { CHEAR_HOST } from '../../api/chear';
 import { Confirm } from '../../components/ui';

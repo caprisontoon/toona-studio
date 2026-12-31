@@ -1,6 +1,6 @@
 // 필터 창: 소스(화면 필터) 또는 믹서 채널(소리 필터)에 OBS 필터를 걸고 값을 바꾼다.
 // 왼쪽: 필터 목록(켜기/끄기·순서·삭제·추가) / 오른쪽: 미리보기(화면 필터) + 고른 필터의 값.
-import { ArrowDown, ArrowUp, Eye, EyeOff, Plus, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Eye, EyeOff, Plus, SlidersHorizontal, Trash2 } from '../icons';
 import { useState } from 'react';
 import { useStore } from '../state/store';
 import { SBtn, inputCls, RangeField } from './parts';

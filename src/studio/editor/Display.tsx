@@ -7,7 +7,7 @@
 // 회전은 45도 근처에서 붙음(Shift = 15도씩). 붙기·회전 규칙은 OBS 소스와 스트림랩스 설치 파일 분석 결과를 따랐다. 방송 화면은 고칠 수 없다.
 // 방송 엔진이 켜져 있으면 가로 화면 위에 OBS가 그린 실제 화면(캡처·카메라 포함)을 겹친다 (EngineSurface).
 // OBS 화면은 클릭이 통과하므로 끌기·오른쪽 클릭은 아래 편집 화면이 그대로 받는다.
-import { Info, Plus, Sparkles, SquareArrowOutUpRight } from 'lucide-react';
+import { Info, Plus, Sparkles, SquareArrowOutUpRight } from '../../icons';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { desktop } from '../../platform';
 import { engineStore } from '../engine';

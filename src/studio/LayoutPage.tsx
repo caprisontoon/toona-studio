@@ -1,6 +1,6 @@
 // 위쪽 메뉴 [레이아웃]: 기능 창 배치. 기본 배치 모양을 고르거나, 기능 창을 켜고 끈다.
 // 자세한 자리는 편집기에서 기능 창 머리줄을 끌어 옮기고, 창 사이 경계를 끌어 크기를 바꾼다 (OBS 독 · 리모컨 위젯과 같음).
-import { Lock, LockOpen, RotateCcw } from 'lucide-react';
+import { Lock, LockOpen, RotateCcw } from '../icons';
 import { useStore } from '../state/store';
 import { SBtn } from './parts';
 import { studioStore } from './store';

@@ -1,0 +1,27 @@
+/*
+ * 아이콘 상태 (꺼짐 · 켜짐 · 사용 불가).
+ * 꺼짐: 앞 덩어리는 선, 뒤 덩어리는 옅은 채움. 켜짐: 앞 덩어리를 채우고 파랑 두 톤. 사용 불가: 색을 빼고 선만.
+ */
+.ti { --ti-main: currentColor; --ti-sub: currentColor; --ti-sub-o: 0.38; flex-shrink: 0; overflow: visible; }
+.ti-back { fill: var(--ti-sub); opacity: var(--ti-sub-o); }
+.ti-tail { stroke: var(--ti-sub); opacity: calc(var(--ti-sub-o) + 0.17); }
+.ti-shell { fill: rgb(127 140 160 / 0.14); }
+.ti-line { stroke: var(--ti-main); }
+.ti-on { display: none; fill: var(--ti-main); stroke: var(--ti-main); }
+
+/* 켜짐 */
+.ti[data-active='true'],
+:is([aria-pressed='true'], [aria-checked='true'], [aria-current='page'], [aria-selected='true']) .ti:not([data-active='false']) {
+  --ti-main: rgb(var(--icon-main));
+  --ti-sub: rgb(var(--icon-sub));
+  --ti-sub-o: 1;
+}
+.ti[data-active='true'] > .ti-on,
+:is([aria-pressed='true'], [aria-checked='true'], [aria-current='page'], [aria-selected='true']) .ti:not([data-active='false']) > .ti-on { display: inline; }
+.ti[data-active='true'] > .ti-off,
+:is([aria-pressed='true'], [aria-checked='true'], [aria-current='page'], [aria-selected='true']) .ti:not([data-active='false']) > .ti-off { display: none; }
+.ti[data-active='true'] .ti-tail { opacity: 1; }
+
+/* 사용 불가 */
+:is(:disabled, [aria-disabled='true']) .ti { --ti-main: currentColor; --ti-sub: currentColor; --ti-sub-o: 0.18; }
+:is(:disabled, [aria-disabled='true']) .ti .ti-shell { fill: none; }

@@ -1,6 +1,6 @@
 // 위젯·소스 고르기 화면 (스트림랩스 Source Showcase 방식): 묶음 칩 + 카드 격자 + 오른쪽 자세히 보기.
 // 위젯 메뉴(페이지)와 소스 추가 창이 같이 쓴다.
-import { ExternalLink, Plus, Search, Settings2 } from 'lucide-react';
+import { ExternalLink, Plus, Search, Settings2 } from '../../icons';
 import { useMemo, useState } from 'react';
 import { openUrl } from '../../platform';
 import { useStore } from '../../state/store';
@@ -78,7 +78,7 @@ function Card({ kind: k, group, selected, used, onPick, onAdd }: { kind: SourceK
     >
       <Thumb kind={k} />
       <div className="px-3 py-2.5 flex items-start gap-2">
-        <SrcIcon kind={k} size={22} />
+        <SrcIcon kind={k} size={30} />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
             <span className="text-body font-bold text-text truncate">{KIND_META[k].label}</span>
@@ -111,7 +111,7 @@ function Detail({ kind, usage, onAdd }: { kind: SourceKind; usage?: string[]; on
       <Thumb kind={kind} big />
       <div>
         <div className="flex items-center gap-2">
-          <SrcIcon kind={kind} size={26} />
+          <SrcIcon kind={kind} size={34} />
           <h3 className="text-[1rem] font-bold text-text">{KIND_META[kind].label}</h3>
           {widget && <Tag tone="brand">{isChearKind(kind) ? '치어 위젯' : '투네이션 위젯'}</Tag>}
         </div>

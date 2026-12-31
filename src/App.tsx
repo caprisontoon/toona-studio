@@ -1,6 +1,6 @@
 // 투네이션 스튜디오 화면 전체: 제목줄 / 위쪽 메뉴 / (편집기·레이아웃·위젯) + 오른쪽 도크 / 상태 줄, 그리고 안쪽 창들.
 import { useEffect, useState } from 'react';
-import { Download } from 'lucide-react';
+import { Download } from './icons';
 import { useStore } from './state/store';
 import { settingsStore } from './state/app';
 import { APP_VERSION } from './state/data';

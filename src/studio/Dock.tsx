@@ -1,6 +1,6 @@
 // 오른쪽 도크: [AI 에이전트]. 맨 오른쪽 세로 막대의 아이콘으로 열고 닫는다 (Ctrl+K = 에이전트).
 // 방송 중 에이전트가 먼저 거는 알림(끊긴 프레임 등)은 도크가 닫혀 있어도 오른쪽 아래 카드로 보인다.
-import { Gauge, Mic, Sparkles, TriangleAlert, X } from 'lucide-react';
+import { Gauge, Mic, Sparkles, TriangleAlert, X } from '../icons';
 import { useStore } from '../state/store';
 import { AgentPanel } from './AgentPanel';
 import { dismissNotice, focusAgent, noticeToPlan, unmuteMic, unthanked } from './agent';
@@ -26,8 +26,8 @@ export function DockRail() {
       {TABS.map(({ id, label, icon: Icon }) => {
         const on = dock.open && dock.tab === id;
         return (
-          <button key={id} aria-label={label} title={id === 'agent' ? `${label} (Ctrl+K)` : label} aria-pressed={on} onClick={() => toggleDock(id)} className={`relative w-8 h-8 rounded-control flex items-center justify-center ${on ? 'bg-brand-tint text-link' : 'text-text-secondary hover:text-text hover:bg-surface-raised'}`}>
-            <Icon size={17} />
+          <button key={id} aria-label={label} title={id === 'agent' ? `${label} (Ctrl+K)` : label} aria-pressed={on} onClick={() => toggleDock(id)} className="ibtn relative w-8 h-8">
+            <Icon size={20} />
             {id === 'agent' && <ThanksBadge />}
           </button>
         );
@@ -60,7 +60,7 @@ export function DockPanel() {
   return (
     <aside aria-label={tab.label} className="slide-in w-[360px] shrink-0 flex flex-col bg-surface border-l border-line" data-testid="dock">
       <header className="h-11 shrink-0 flex items-center gap-2 pl-4 pr-1.5 border-b border-line">
-        <tab.icon size={15} className="text-link" />
+        <tab.icon size={18} active />
         <h2 className="flex-1 text-body font-bold text-text">{tab.label}</h2>
         <button aria-label="도크 닫기" onClick={() => studioStore.set((s) => ({ dock: { ...s.dock, open: false } }))} className="w-8 h-8 rounded-control flex items-center justify-center text-text-secondary hover:text-text hover:bg-surface-raised">
           <X size={16} />

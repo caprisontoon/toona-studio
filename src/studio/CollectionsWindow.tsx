@@ -1,6 +1,6 @@
 // 장면 컬렉션 관리 창 (장면 칸 머리 [컬렉션 이름 ▾] › 컬렉션 관리 / OBS 장면 가져오기).
 // 왼쪽: 컬렉션 목록 / 오른쪽: 고른 컬렉션 열기·이름·복사·삭제, 또는 OBS 장면 가져오기.
-import { AlertTriangle, Check, Copy, Download, FileUp, FolderOpen, Plus, Trash2 } from 'lucide-react';
+import { AlertTriangle, Check, Copy, Download, FileUp, FolderOpen, Plus, Trash2 } from '../icons';
 import { useMemo, useRef, useState } from 'react';
 import { useStore } from '../state/store';
 import { Toggle } from '../components/ui';

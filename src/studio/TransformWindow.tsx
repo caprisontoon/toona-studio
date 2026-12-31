@@ -1,5 +1,5 @@
 // 변형 편집 창: 위치·크기(픽셀) · 회전 · 뒤집기 · 자르기를 숫자로 고친다 (소스 오른쪽 클릭 › 변형 › 변형 편집, Ctrl+E).
-import { FlipHorizontal2, FlipVertical2, Lock, RotateCcw, RotateCw } from 'lucide-react';
+import { FlipHorizontal2, FlipVertical2, Lock, RotateCcw, RotateCw } from '../icons';
 import { useStore } from '../state/store';
 import { SBtn, RangeField, inputCls } from './parts';
 import { ChildWindow } from './Window';

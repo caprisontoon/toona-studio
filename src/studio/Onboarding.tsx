@@ -1,6 +1,6 @@
 // 첫 실행 안내: ① 투네이션 로그인 → ② 시작할 장면 고르기 → ③ 스트림 키 넣기.
 // 처음 켰을 때 한 번 뜨고, 설정 > 일반 [시작 안내 다시 보기]로 다시 열 수 있다.
-import { Check, KeyRound, LayoutTemplate, LogIn, Plus } from 'lucide-react';
+import { Check, KeyRound, LayoutTemplate, LogIn, Plus } from '../icons';
 import { useState, type ReactNode } from 'react';
 import { useStore } from '../state/store';
 import { useData } from '../lib/hooks';

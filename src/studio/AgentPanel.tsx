@@ -3,7 +3,7 @@
 // 가운데: 대화 · 계획 카드(승인 → 적용 → 되돌리기) · 점검 · 문제 해결 · 후원 감사 · 방송 정리 · 장면 고르기 카드.
 //         대화를 막 시작했으면 상황에 맞는 큰 버튼(지금 할 만한 일)
 // 아래: 승인 대기 계획 [모두 적용] · 상황별 추천 말 · 입력 (↑ 지난 말 다시)
-import { Check, CheckCheck, CircleCheck, ClipboardCheck, Coffee, Film, Gauge, Heart, LayoutTemplate, Lightbulb, Mic, MicOff, MoreHorizontal, Send, Sparkles, Trash2, TriangleAlert, Undo2, Wrench } from 'lucide-react';
+import { Check, CheckCheck, CircleCheck, ClipboardCheck, Coffee, Film, Gauge, Heart, LayoutTemplate, Lightbulb, Mic, MicOff, MoreHorizontal, Send, Sparkles, Trash2, TriangleAlert, Undo2, Wrench } from '../icons';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useStore } from '../state/store';
 import { useData } from '../lib/hooks';

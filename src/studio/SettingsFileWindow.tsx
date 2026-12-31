@@ -2,7 +2,7 @@
 // - 내보내기: 부분을 골라 파일 하나로 저장.
 // - 가져오기: 고른 파일이 무엇인지 스스로 알아본다 — 우리 설정 파일 / OBS 프로필(폴더 또는 파일들) / OBS 장면 모음(.json).
 // 파일 읽기·적용 규칙은 settingsFile.ts, OBS 쪽은 obsProfile.ts · obsImport.ts.
-import { AlertTriangle, Check, Download, FileUp, FolderOpen } from 'lucide-react';
+import { AlertTriangle, Check, Download, FileUp, FolderOpen } from '../icons';
 import { useRef, useState, type ReactNode } from 'react';
 import { useStore } from '../state/store';
 import { Toggle } from '../components/ui';

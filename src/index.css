@@ -1,3 +1,4 @@
+@import './components/controls.css';
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -30,6 +31,19 @@
   --text-secondary: 71 84 103; /* #475467 */
   --text-tertiary: 102 112 133; /* #667085 */
   --text-on-brand: 255 255 255; /* #FFFFFF */
+  /* 켜진 아이콘 두 톤 (로고의 진한 원·옅은 원) */
+  --icon-main: 0 106 245;
+  --icon-sub: 129 183 255;
+  /* 버튼 두께 (controls.css) */
+  --ctl-top: 255 255 255;
+  --ctl-bottom: 243 245 248;
+  --ctl-ring: rgb(16 24 40 / 0.2);
+  --ctl-shine: rgb(255 255 255 / 0.9);
+  --ctl-drop: 0 1px 2px rgb(16 24 40 / 0.1);
+  --tile-1: 255 255 255;
+  --tile-2: 236 239 244;
+  --tile-main: 71 84 103;
+  --tile-sub: 163 173 190;
   --link: 0 106 245; /* #006AF5 */
 
   /* [v1.2] BI 블루 #519CFF는 흰 글자 2.78:1이라 채움용은 같은 색상을 진하게 한 값 (흰 글자 4.79:1) */
@@ -86,6 +100,17 @@
   --text-secondary: 163 169 180; /* #A3A9B4 */
   --text-tertiary: 141 148 160; /* #8D94A0 */
   --text-on-brand: 255 255 255; /* #FFFFFF */
+  --icon-main: 81 156 255;
+  --icon-sub: 168 205 255;
+  --ctl-top: 44 48 57;
+  --ctl-bottom: 33 36 43;
+  --ctl-ring: rgb(255 255 255 / 0.1);
+  --ctl-shine: rgb(255 255 255 / 0.07);
+  --ctl-drop: 0 1px 2px rgb(0 0 0 / 0.35);
+  --tile-1: 58 63 74;
+  --tile-2: 42 46 55;
+  --tile-main: 222 227 235;
+  --tile-sub: 136 145 162;
   /* [v1.2] BI 라이트 블루 */
   --link: 168 205 255; /* #A8CDFF */
 

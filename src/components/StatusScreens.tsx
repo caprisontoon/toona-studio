@@ -1,6 +1,6 @@
 // 리모컨 진입 화면 중 운영 정보로 뜨는 두 화면: 점검(p34), 이용 정지.
 // 상태에 기대지 않아서 관리자 웹이 미리 보기로 똑같이 그린다.
-import { Ban, ExternalLink, RefreshCw, Wrench } from 'lucide-react';
+import { Ban, ExternalLink, RefreshCw, Wrench } from '../icons';
 import { SANCTION_REASON_LABEL, formatDateTime, formatRange, type SanctionReason } from '../api/server';
 import { Button } from './primitives';
 

@@ -1,5 +1,5 @@
 // 소스 오른쪽 클릭 메뉴 (소스 목록·미리보기 화면에서 연다)와 소스 삭제 확인.
-import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical, ArrowDownToLine, ArrowUpToLine, ChevronDown, ChevronRight, ChevronUp, Copy, Crop, FolderInput, FolderMinus, FolderPlus, Crosshair, Eye, EyeOff, FlipHorizontal2, FlipVertical2, LayoutGrid, Lock, LockOpen, Maximize, Move, Pencil, RotateCcw, RotateCw, Settings2, SlidersHorizontal, Trash2, Undo2 } from 'lucide-react';
+import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical, ArrowDownToLine, ArrowUpToLine, ChevronDown, ChevronRight, ChevronUp, Copy, Crop, FolderInput, FolderMinus, FolderPlus, Crosshair, Eye, EyeOff, FlipHorizontal2, FlipVertical2, LayoutGrid, Lock, LockOpen, Maximize, Move, Pencil, RotateCcw, RotateCw, Settings2, SlidersHorizontal, Trash2, Undo2 } from '../../icons';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useStore } from '../../state/store';
 import { Confirm } from '../../components/ui';

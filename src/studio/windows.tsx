@@ -1,5 +1,5 @@
 // 편집기에서 여는 안쪽 창들: 소스 추가(스트림랩스 Source Showcase) · 소스 속성 · 라이브 하기 · 방송 종료 확인
-import { Radio, TriangleAlert } from 'lucide-react';
+import { Radio, TriangleAlert } from '../icons';
 import { useState } from 'react';
 import { useStore } from '../state/store';
 import { api } from '../state/app';
