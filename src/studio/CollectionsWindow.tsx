@@ -1,6 +1,6 @@
 // 장면 컬렉션 관리 창 (장면 칸 머리 [컬렉션 이름 ▾] › 컬렉션 관리 / OBS 장면 가져오기).
 // 왼쪽: 컬렉션 목록 / 오른쪽: 고른 컬렉션 열기·이름·복사·삭제, 또는 OBS 장면 가져오기.
-import { AlertTriangle, Check, Copy, Download, FileUp, FolderOpen, Plus, Trash2 } from '../icons';
+import { TriangleAlert, Check, Copy, Download, FileUp, FolderOpen, Plus, Trash2 } from '../icons';
 import { useMemo, useRef, useState } from 'react';
 import { useStore } from '../state/store';
 import { Toggle } from '../components/ui';
@@ -52,7 +52,7 @@ export function CollectionsWindow() {
                   onClick={() => setSel(c.id)}
                   className={`w-full px-3 py-2 rounded-control text-left flex items-center gap-2 ${sel === c.id ? 'bg-brand-tint' : 'hover:bg-surface-raised'}`}
                 >
-                  <FolderOpen size={15} className="shrink-0 text-text-secondary" />
+                  <FolderOpen size={17} className="shrink-0 text-text-secondary" />
                   <span className="flex-1 min-w-0">
                     <span className={`block truncate text-body ${sel === c.id ? 'font-bold text-text' : 'font-semibold text-text-secondary'}`}>{c.name}</span>
                     <span className="block text-micro text-text-tertiary">장면 {count[i] ?? 0}개</span>
@@ -71,10 +71,10 @@ export function CollectionsWindow() {
                 setSel(c.id);
               }}
             >
-              <Plus size={14} /> 새 컬렉션
+              <Plus size={16} /> 새 컬렉션
             </SBtn>
             <SBtn variant={sel === 'import' ? 'secondary' : 'ghost'} className="w-full !justify-start" onClick={() => setSel('import')}>
-              <FileUp size={14} /> OBS 장면 가져오기
+              <FileUp size={16} /> OBS 장면 가져오기
             </SBtn>
           </div>
         </aside>
@@ -105,11 +105,11 @@ function CollectionDetail({ id, name, isCurrent, canDelete, onSelect }: { id: st
       <div className="flex flex-wrap gap-2">
         {isCurrent ? (
           <span className="h-8 px-3 inline-flex items-center gap-1.5 rounded-control bg-brand-tint text-link text-body font-semibold">
-            <Check size={14} /> 지금 쓰는 컬렉션
+            <Check size={16} /> 지금 쓰는 컬렉션
           </span>
         ) : (
           <SBtn variant="primary" onClick={() => switchCollection(id)}>
-            <FolderOpen size={14} /> 이 컬렉션 열기
+            <FolderOpen size={16} /> 이 컬렉션 열기
           </SBtn>
         )}
         <SBtn
@@ -119,19 +119,19 @@ function CollectionDetail({ id, name, isCurrent, canDelete, onSelect }: { id: st
             if (c) onSelect(c.id);
           }}
         >
-          <Copy size={14} /> 복사
+          <Copy size={16} /> 복사
         </SBtn>
         <SBtn variant="secondary" onClick={() => studioStore.set({ collectionsOpen: null, settingsFile: { mode: 'export', collectionId: id } })}>
-          <Download size={14} /> 파일로 내보내기
+          <Download size={16} /> 파일로 내보내기
         </SBtn>
         {canDelete &&
           (confirm ? (
             <SBtn variant="danger" onClick={() => deleteCollection(id)}>
-              <Trash2 size={14} /> 정말 지우기
+              <Trash2 size={16} /> 정말 지우기
             </SBtn>
           ) : (
             <SBtn variant="ghost" className="text-danger-text" onClick={() => setConfirm(true)}>
-              <Trash2 size={14} /> 삭제
+              <Trash2 size={16} /> 삭제
             </SBtn>
           ))}
       </div>
@@ -193,7 +193,7 @@ function ObsImport({ onDone }: { onDone: (id: string) => void }) {
       <div>
         <input ref={file} type="file" accept=".json,application/json" aria-label="OBS 장면 파일" className="hidden" onChange={(e) => void read(e.target.files?.[0]).finally(() => (e.target.value = ''))} />
         <SBtn variant="secondary" onClick={() => file.current?.click()}>
-          <FileUp size={14} /> OBS 장면 파일 고르기 (.json)
+          <FileUp size={16} /> OBS 장면 파일 고르기 (.json)
         </SBtn>
         <span className="block mt-1 text-micro text-text-tertiary">
           파일 위치: <code className="font-num">%APPDATA%\obs-studio\basic\scenes</code> (OBS 메뉴 › 장면 모음 › 내보내기로 저장한 파일도 돼요)
@@ -206,7 +206,7 @@ function ObsImport({ onDone }: { onDone: (id: string) => void }) {
       )}
       {done && (
         <p role="status" className="flex items-center gap-1.5 text-caption text-success">
-          <Check size={14} /> {done}
+          <Check size={16} /> {done}
         </p>
       )}
       {raw && (
@@ -291,7 +291,7 @@ export function ObsScenesPreview({ raw, canvas: known, disabled, onDone }: { raw
       {result.warnings.length > 0 && (
         <div className="rounded-control bg-warning-tint p-3">
           <div className="flex items-center gap-1.5 text-caption font-bold text-warning-text">
-            <AlertTriangle size={14} /> 확인해 주세요 ({result.warnings.length})
+            <TriangleAlert size={16} /> 확인해 주세요 ({result.warnings.length})
           </div>
           <ul className="mt-1 list-disc pl-5 space-y-0.5 text-micro text-text-secondary max-h-32 overflow-y-auto">
             {result.warnings.map((w) => (

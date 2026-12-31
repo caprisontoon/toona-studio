@@ -2,7 +2,7 @@
 // - 통계 창: 끊김의 세 가지 원인(그리기 늦음 / 압축 늦음 / 인터넷 늦음)을 나눠 보여 주고, 원인마다 고치는 법을 알려 준다.
 //   수치는 방송 엔진이 1초마다 보내는 값(electron/obsEngine.ts sendStats). 끊김은 이 창을 연 뒤부터 센다 ([다시 세기]).
 // - 자동 최적화: 엔진이 이 PC에서 인코더 성능을 재 보고 해상도·FPS·비트레이트·인코더를 추천한다. 적용은 사용자가 고른다.
-import { CheckCircle2, Circle, Gauge, Loader2, RotateCcw, Sparkles, TriangleAlert } from '../icons';
+import { CircleCheck, Circle, Gauge, Loader2, RotateCcw, Sparkles, TriangleAlert } from '../icons';
 import { useEffect, useState } from 'react';
 import { api } from '../state/app';
 import { useStore } from '../state/store';
@@ -70,7 +70,7 @@ export function StatsWindow() {
             variant="secondary"
             onClick={() => studioStore.set({ statsOpen: false, optimizeOpen: true })}
           >
-            <Sparkles size={14} /> 자동 최적화
+            <Sparkles size={16} /> 자동 최적화
           </SBtn>
           <SBtn variant="primary" onClick={close}>
             닫기
@@ -91,7 +91,7 @@ export function StatsWindow() {
             <h3 className="flex-1 text-body font-bold text-text">끊김 원인</h3>
             <span className="text-micro text-text-tertiary">그리기·압축은 이 창을 연 뒤부터 세요</span>
             <SBtn size="sm" variant="ghost" onClick={() => setBase(engineStore.get().detail)}>
-              <RotateCcw size={12} /> 다시 세기
+              <RotateCcw size={14} /> 다시 세기
             </SBtn>
           </div>
           <LagRow
@@ -261,7 +261,7 @@ export function OptimizeWindow() {
                 취소
               </SBtn>
               <SBtn variant="primary" disabled={busy} onClick={() => void start()} data-testid="optimize-start">
-                <Gauge size={14} /> 재 보기 시작
+                <Gauge size={16} /> 재 보기 시작
               </SBtn>
             </>
           ) : (
@@ -279,7 +279,7 @@ export function OptimizeWindow() {
             <Current s={s} encName={encName} />
             {busy && (
               <p className="flex items-center gap-1.5 text-caption text-warning-text">
-                <TriangleAlert size={14} /> 방송·녹화 중에는 잴 수 없어요. 끝난 뒤에 해 주세요.
+                <TriangleAlert size={16} /> 방송·녹화 중에는 잴 수 없어요. 끝난 뒤에 해 주세요.
               </p>
             )}
             <p className="text-micro text-text-tertiary">재는 동안 게임 같은 무거운 프로그램은 잠시 꺼 두면 더 정확해요. 추천을 보고 [적용]을 눌러야 바뀌어요.</p>
@@ -293,7 +293,7 @@ export function OptimizeWindow() {
             <ul className="space-y-2">
               {PHASES.map(([id, name], i) => (
                 <li key={id} className="flex items-center gap-2 text-body">
-                  {i < phaseIdx ? <CheckCircle2 size={16} className="text-success" /> : i === phaseIdx ? <Loader2 size={16} className="text-link animate-spin" /> : <Circle size={16} className="text-text-tertiary" />}
+                  {i < phaseIdx ? <CircleCheck size={18} className="text-success" /> : i === phaseIdx ? <Loader2 size={18} className="text-link animate-spin" /> : <Circle size={18} className="text-text-tertiary" />}
                   <span className={i <= phaseIdx ? 'text-text' : 'text-text-tertiary'}>{name}</span>
                 </li>
               ))}
@@ -302,7 +302,7 @@ export function OptimizeWindow() {
         )}
         {stage === 'done' && result && !result.ok && (
           <p className="flex items-start gap-1.5 text-body text-danger-text">
-            <TriangleAlert size={16} className="shrink-0 mt-0.5" /> {result.error}
+            <TriangleAlert size={18} className="shrink-0 mt-0.5" /> {result.error}
           </p>
         )}
         {stage === 'done' && result?.ok && rec && (
@@ -330,7 +330,7 @@ export function OptimizeWindow() {
               <ul className="space-y-1">
                 {result.warnings.map((w) => (
                   <li key={w} className="flex items-start gap-1.5 text-caption text-text-secondary">
-                    <TriangleAlert size={13} className="shrink-0 mt-0.5 text-warning" /> {w}
+                    <TriangleAlert size={15} className="shrink-0 mt-0.5 text-warning" /> {w}
                   </li>
                 ))}
               </ul>

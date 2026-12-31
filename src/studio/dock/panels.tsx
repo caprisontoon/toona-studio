@@ -1,6 +1,6 @@
 // 기능 창 목록 (OBS '독'과 같은 것). 편집기에서 리모컨 위젯처럼 추가·닫기·옮기기·크기 조절을 한다 (TileCanvas.tsx).
 // 장면·소스·믹서는 원래 있던 칸(editor/Panels.tsx), 미리보기는 editor/Display.tsx, 나머지 넷은 이 파일에서 만든다.
-import { ArrowRight, Circle, Play, Gauge, ListVideo, Monitor, MonitorUp, Radio, Save, SlidersHorizontal, Square, Clapperboard, Volume2, Webcam, Columns2, Settings, Layers, type LucideIcon } from '../../icons';
+import { ArrowRight, Circle, Play, Gauge, ListVideo, Monitor, History, Radio, Save, SlidersHorizontal, Square, Clapperboard, Volume2, Webcam, Columns2, Settings, Layers, type IconType } from '../../icons';
 import { useMemo, useRef, type ReactNode } from 'react';
 import { useStore } from '../../state/store';
 import { useNow } from '../../lib/hooks';
@@ -19,7 +19,7 @@ import { DraftNumber } from '../../components/ui';
 export interface PanelMeta {
   title: string;
   desc: string;
-  icon: LucideIcon;
+  icon: IconType;
   /** 줄일 수 있는 가장 작은 크기 (CSS 픽셀) */
   min: { w: number; h: number };
   render: () => ReactNode;
@@ -113,20 +113,20 @@ function ControlsPanel() {
           <Radio size={17} /> {live === 'off' ? '라이브 하기' : live === 'live' ? '방송 관리 · 끝내기' : '연결 중…'}
         </SBtn>
         <SBtn variant={rec ? 'stop' : 'outline'} className={row} onClick={toggleRecording}>
-          {rec ? <Square size={16} /> : <Circle size={16} />} {rec ? '녹화 멈추기' : '녹화 시작'}
+          {rec ? <Square size={16} active /> : <Circle size={18} className="rec-dot" />} {rec ? '녹화 멈추기' : '녹화 시작'}
         </SBtn>
         <div className="flex gap-1.5">
-          <SBtn variant={replay === 'live' ? 'secondary' : 'outline'} className="flex-1 justify-start" onClick={toggleReplay} disabled={!hasEngine}>
-            <MonitorUp size={16} /> {replay === 'live' ? '리플레이 끄기' : replay === 'off' ? '리플레이 켜기' : '준비 중…'}
+          <SBtn variant="outline" aria-pressed={replay === 'live'} className="flex-1 min-w-0 overflow-hidden justify-start" onClick={toggleReplay} disabled={!hasEngine}>
+            <History size={18} /> {replay === 'live' ? '리플레이 끄기' : replay === 'off' ? '리플레이 켜기' : '준비 중…'}
           </SBtn>
           <SBtn variant="outline" aria-label="방금 장면 저장" title="방금 장면 저장" onClick={saveReplay} disabled={replay !== 'live'}>
             <Save size={16} />
           </SBtn>
         </div>
-        <SBtn variant={vcam === 'live' ? 'secondary' : 'outline'} className={row} onClick={toggleVirtualCam}>
+        <SBtn variant="outline" aria-pressed={vcam === 'live'} className={row} onClick={toggleVirtualCam}>
           <Webcam size={16} /> {vcam === 'live' ? '가상 카메라 끄기' : vcam === 'starting' ? '켜는 중…' : '가상 카메라 켜기'}
         </SBtn>
-        <SBtn variant={studio ? 'secondary' : 'outline'} className={`${row} ${dual ? 'opacity-45' : ''}`} aria-pressed={studio} aria-disabled={dual || undefined} title={dual ? '가로/세로 모드에서는 쓸 수 없어요' : undefined} onClick={() => requestStudioMode(!studio)}>
+        <SBtn variant="outline" className={row} aria-pressed={studio} aria-disabled={dual || undefined} title={dual ? '가로/세로 모드에서는 쓸 수 없어요' : undefined} onClick={() => requestStudioMode(!studio)}>
           <Columns2 size={16} /> 스튜디오 모드 {studio ? '끄기' : '켜기'}
         </SBtn>
         <SBtn variant="ghost" className={row} onClick={() => openSettings('general')}>
@@ -236,7 +236,7 @@ function TargetsPanel() {
               title="시작"
               disabled={busy}
               onClick={() => startOutputs(id === 'main' ? { main: true, targets: [] } : { main: false, targets: [id] })}
-              className="w-6 h-6 shrink-0 rounded-control flex items-center justify-center text-text-secondary hover:text-success-text hover:bg-surface disabled:opacity-40"
+              className="ibtn w-6 h-6"
             >
               <Play size={15} />
             </button>
@@ -247,7 +247,7 @@ function TargetsPanel() {
               title="멈춤"
               disabled={busy}
               onClick={() => stopOutputs([id])}
-              className="w-6 h-6 shrink-0 rounded-control flex items-center justify-center text-text-secondary hover:text-danger-text hover:bg-surface disabled:opacity-40"
+              className="ibtn w-6 h-6 hover:!text-danger-text"
             >
               <Square size={14} />
             </button>

@@ -18,7 +18,7 @@ export class WidgetErrorBoundary extends Component<{ name: string; children: Rea
       <div className="h-full flex flex-col items-center justify-center gap-3 p-4 text-center">
         <p className="text-body font-semibold text-text">위젯을 표시하지 못했습니다.</p>
         <p className="text-micro text-text-tertiary break-all">{this.state.error.message}</p>
-        <button className="h-[30px] px-3 rounded-control bg-surface-raised border border-line-strong text-body font-semibold text-text hover:bg-surface-sunken" onClick={() => this.setState({ error: null })}>
+        <button className="ctl h-[30px] px-3 rounded-[7px] text-body font-semibold" onClick={() => this.setState({ error: null })}>
           다시 시도
         </button>
       </div>

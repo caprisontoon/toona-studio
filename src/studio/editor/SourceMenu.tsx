@@ -61,116 +61,116 @@ export function SourceContextMenu() {
       className="fixed z-popover w-56 py-1 rounded-card bg-surface border border-line shadow-float"
     >
       <div className="px-3 pt-1 pb-1.5 text-micro font-semibold text-text-tertiary truncate">{src.name}</div>
-      <Item icon={<Settings2 size={14} />} onClick={run(() => openSourceSettings(src))} hint="두 번 클릭">
+      <Item icon={<Settings2 size={16} />} onClick={run(() => openSourceSettings(src))} hint="두 번 클릭">
         {isWidget(src.kind) ? '위젯 설정' : '속성'}
       </Item>
       {src.kind !== 'scene' && (
-        <Item icon={<SlidersHorizontal size={14} />} onClick={run(() => openFilters({ target: 'source', id: src.id }))}>
+        <Item icon={<SlidersHorizontal size={16} />} onClick={run(() => openFilters({ target: 'source', id: src.id }))}>
           필터{src.filters?.length ? ` (${src.filters.length})` : ''}
         </Item>
       )}
-      <Item icon={<Pencil size={14} />} onClick={run(() => studioStore.set({ renamingSourceId: src.id }))} hint="F2">
+      <Item icon={<Pencil size={16} />} onClick={run(() => studioStore.set({ renamingSourceId: src.id }))} hint="F2">
         이름 바꾸기
       </Item>
-      <Item icon={<Copy size={14} />} onClick={run(() => duplicateSource(src.id))} hint="Ctrl+D">
+      <Item icon={<Copy size={16} />} onClick={run(() => duplicateSource(src.id))} hint="Ctrl+D">
         복제
       </Item>
       <Sep />
-      <Item icon={<ArrowUpToLine size={14} />} disabled={index <= 0} onClick={run(() => moveSourceTo(src.id, 'top'))}>
+      <Item icon={<ArrowUpToLine size={16} />} disabled={index <= 0} onClick={run(() => moveSourceTo(src.id, 'top'))}>
         맨 위로
       </Item>
-      <Item icon={<ChevronUp size={14} />} disabled={index <= 0} onClick={run(() => moveSource(src.id, -1))}>
+      <Item icon={<ChevronUp size={16} />} disabled={index <= 0} onClick={run(() => moveSource(src.id, -1))}>
         한 칸 위로
       </Item>
-      <Item icon={<ChevronDown size={14} />} disabled={index >= count - 1} onClick={run(() => moveSource(src.id, 1))}>
+      <Item icon={<ChevronDown size={16} />} disabled={index >= count - 1} onClick={run(() => moveSource(src.id, 1))}>
         한 칸 아래로
       </Item>
-      <Item icon={<ArrowDownToLine size={14} />} disabled={index >= count - 1} onClick={run(() => moveSourceTo(src.id, 'bottom'))}>
+      <Item icon={<ArrowDownToLine size={16} />} disabled={index >= count - 1} onClick={run(() => moveSourceTo(src.id, 'bottom'))}>
         맨 아래로
       </Item>
-      <Sub icon={<FolderInput size={14} />} label="그룹">
-        <Item icon={<FolderPlus size={14} />} onClick={run(() => groupSource(src.id, 'new'))}>
+      <Sub icon={<FolderInput size={16} />} label="그룹">
+        <Item icon={<FolderPlus size={16} />} onClick={run(() => groupSource(src.id, 'new'))}>
           새 그룹 만들어 넣기
         </Item>
         {(groups ?? [])
           .filter((g) => g.id !== src.group)
           .map((g) => (
-            <Item key={g.id} icon={<FolderInput size={14} />} onClick={run(() => groupSource(src.id, g.id))}>
+            <Item key={g.id} icon={<FolderInput size={16} />} onClick={run(() => groupSource(src.id, g.id))}>
               「{g.name}」에 넣기
             </Item>
           ))}
         {src.group && (
           <>
             <Sep />
-            <Item icon={<FolderMinus size={14} />} onClick={run(() => ungroupSource(src.id))}>
+            <Item icon={<FolderMinus size={16} />} onClick={run(() => ungroupSource(src.id))}>
               그룹에서 빼기
             </Item>
           </>
         )}
       </Sub>
       <Sep />
-      <Sub icon={<Move size={14} />} label="변형" disabled={src.locked}>
-        <Item icon={<Crop size={14} />} onClick={run(() => openTransform(src.id))} hint="Ctrl+E">
+      <Sub icon={<Move size={16} />} label="변형" disabled={src.locked}>
+        <Item icon={<Crop size={16} />} onClick={run(() => openTransform(src.id))} hint="Ctrl+E">
           변형 편집 (자르기 등)…
         </Item>
         <Sep />
-        <Item icon={<RotateCw size={14} />} onClick={run(() => rotateSource(src.id, 90))}>
+        <Item icon={<RotateCw size={16} />} onClick={run(() => rotateSource(src.id, 90))}>
           시계 방향 90° 회전
         </Item>
-        <Item icon={<RotateCcw size={14} />} onClick={run(() => rotateSource(src.id, -90))}>
+        <Item icon={<RotateCcw size={16} />} onClick={run(() => rotateSource(src.id, -90))}>
           반시계 방향 90° 회전
         </Item>
-        <Item icon={<RotateCw size={14} />} onClick={run(() => rotateSource(src.id, 180))}>
+        <Item icon={<RotateCw size={16} />} onClick={run(() => rotateSource(src.id, 180))}>
           180° 회전
         </Item>
         <Sep />
-        <Item icon={<FlipHorizontal2 size={14} />} onClick={run(() => flipSource(src.id, 'h'))}>
+        <Item icon={<FlipHorizontal2 size={16} />} onClick={run(() => flipSource(src.id, 'h'))}>
           좌우 뒤집기
         </Item>
-        <Item icon={<FlipVertical2 size={14} />} onClick={run(() => flipSource(src.id, 'v'))}>
+        <Item icon={<FlipVertical2 size={16} />} onClick={run(() => flipSource(src.id, 'v'))}>
           상하 뒤집기
         </Item>
         <Sep />
-        <Item icon={<Undo2 size={14} />} disabled={isIdentity(src.xf)} onClick={run(() => resetTransform(src.id))}>
+        <Item icon={<Undo2 size={16} />} disabled={isIdentity(src.xf)} onClick={run(() => resetTransform(src.id))}>
           회전·뒤집기·자르기 없애기
         </Item>
       </Sub>
-      <Sub icon={<LayoutGrid size={14} />} label="정렬" disabled={src.locked}>
-        <Item icon={<Crosshair size={14} />} onClick={run(() => fitSource(src.id, 'center'))}>
+      <Sub icon={<LayoutGrid size={16} />} label="정렬" disabled={src.locked}>
+        <Item icon={<Crosshair size={16} />} onClick={run(() => fitSource(src.id, 'center'))}>
           화면 가운데로
         </Item>
-        <Item icon={<Maximize size={14} />} onClick={run(() => fitSource(src.id, 'fill'))}>
+        <Item icon={<Maximize size={16} />} onClick={run(() => fitSource(src.id, 'fill'))}>
           화면에 꽉 채우기
         </Item>
         <Sep />
-        <Item icon={<AlignStartVertical size={14} />} onClick={run(() => alignSource(src.id, 'left'))}>
+        <Item icon={<AlignStartVertical size={16} />} onClick={run(() => alignSource(src.id, 'left'))}>
           왼쪽에 붙이기
         </Item>
-        <Item icon={<AlignCenterVertical size={14} />} onClick={run(() => alignSource(src.id, 'hcenter'))}>
+        <Item icon={<AlignCenterVertical size={16} />} onClick={run(() => alignSource(src.id, 'hcenter'))}>
           가로 가운데
         </Item>
-        <Item icon={<AlignEndVertical size={14} />} onClick={run(() => alignSource(src.id, 'right'))}>
+        <Item icon={<AlignEndVertical size={16} />} onClick={run(() => alignSource(src.id, 'right'))}>
           오른쪽에 붙이기
         </Item>
-        <Item icon={<AlignStartHorizontal size={14} />} onClick={run(() => alignSource(src.id, 'top'))}>
+        <Item icon={<AlignStartHorizontal size={16} />} onClick={run(() => alignSource(src.id, 'top'))}>
           위에 붙이기
         </Item>
-        <Item icon={<AlignCenterHorizontal size={14} />} onClick={run(() => alignSource(src.id, 'vcenter'))}>
+        <Item icon={<AlignCenterHorizontal size={16} />} onClick={run(() => alignSource(src.id, 'vcenter'))}>
           세로 가운데
         </Item>
-        <Item icon={<AlignEndHorizontal size={14} />} onClick={run(() => alignSource(src.id, 'bottom'))}>
+        <Item icon={<AlignEndHorizontal size={16} />} onClick={run(() => alignSource(src.id, 'bottom'))}>
           아래에 붙이기
         </Item>
       </Sub>
       <Sep />
-      <Item icon={src.visible ? <EyeOff size={14} /> : <Eye size={14} />} onClick={run(() => updateSource(src.id, { visible: !src.visible }))}>
+      <Item icon={src.visible ? <EyeOff size={16} /> : <Eye size={16} />} onClick={run(() => updateSource(src.id, { visible: !src.visible }))}>
         {src.visible ? '숨기기' : '보이기'}
       </Item>
-      <Item icon={src.locked ? <LockOpen size={14} /> : <Lock size={14} />} onClick={run(() => updateSource(src.id, { locked: !src.locked }))}>
+      <Item icon={src.locked ? <LockOpen size={16} /> : <Lock size={16} />} onClick={run(() => updateSource(src.id, { locked: !src.locked }))}>
         {src.locked ? '잠금 풀기' : '잠그기'}
       </Item>
       <Sep />
-      <Item icon={<Trash2 size={14} />} danger onClick={() => askDeleteSource(src.id)} hint="Delete">
+      <Item icon={<Trash2 size={16} />} danger onClick={() => askDeleteSource(src.id)} hint="Delete">
         삭제
       </Item>
     </div>
@@ -216,7 +216,7 @@ function Sub({ icon, label, disabled, children }: { icon: ReactNode; label: stri
       >
         <span className="shrink-0 text-text-secondary">{icon}</span>
         <span className="flex-1">{label}</span>
-        <ChevronRight size={14} className="text-text-tertiary" />
+        <ChevronRight size={16} className="text-text-tertiary" />
       </button>
       {open && (
         <div role="menu" aria-label={label} className={`absolute ${up ? 'bottom-[-5px]' : 'top-[-5px]'} ${left ? 'right-full mr-0.5' : 'left-full ml-0.5'} w-56 py-1 rounded-card bg-surface border border-line shadow-float`}>

@@ -28,8 +28,8 @@ export function StudioControls() {
       </button>
       <div className="mt-2 flex items-center justify-between">
         <span className="text-micro font-semibold text-text-tertiary">빠른 화면 전환</span>
-        <button aria-label="빠른 화면 전환 추가" title="지금 장면 전환 효과로 버튼 하나 더" disabled={quick.length >= 10} onClick={addQuickTransition} className="w-6 h-6 rounded-tag flex items-center justify-center text-text-secondary hover:bg-surface-raised hover:text-text disabled:opacity-40">
-          <Plus size={14} />
+        <button aria-label="빠른 화면 전환 추가" title="지금 장면 전환 효과로 버튼 하나 더" disabled={quick.length >= 10} onClick={addQuickTransition} className="ibtn w-6 h-6">
+          <Plus size={16} />
         </button>
       </div>
       <div className="flex flex-col gap-1">
@@ -49,7 +49,7 @@ function StudioMenu() {
   const opts = useStore(studioStore, (s) => s.studioOptions);
   const row = (on: boolean, label: string, desc: string, toggle: () => void) => (
     <button role="menuitemcheckbox" aria-checked={on} onClick={toggle} className="w-full px-3 py-2 flex items-start gap-2 text-left hover:bg-surface-raised">
-      <span className="w-4 shrink-0 pt-0.5 text-link">{on && <Check size={14} />}</span>
+      <span className="w-4 shrink-0 pt-0.5 text-link">{on && <Check size={16} />}</span>
       <span className="min-w-0">
         <span className="block text-body text-text">{label}</span>
         <span className="block text-micro text-text-tertiary">{desc}</span>
@@ -58,8 +58,8 @@ function StudioMenu() {
   );
   return (
     <>
-      <button ref={btn} aria-label="스튜디오 모드 설정" onClick={() => setOpen((v) => !v)} className="w-8 h-8 shrink-0 rounded-control border border-line bg-surface-raised flex items-center justify-center text-text-secondary hover:text-text">
-        <MoreVertical size={15} />
+      <button ref={btn} aria-label="스튜디오 모드 설정" onClick={() => setOpen((v) => !v)} className="ctl w-8 h-8 shrink-0 rounded-[7px] flex items-center justify-center">
+        <MoreVertical size={17} />
       </button>
       <Popover anchor={btn.current} open={open} onClose={() => setOpen(false)} align="right" className="w-72 py-1">
         <div role="menu" aria-label="스튜디오 모드 설정">
@@ -83,14 +83,14 @@ function QuickButton({ q, disabled }: { q: QuickTransition; disabled: boolean })
         {quickLabel(q)}
       </button>
       <button ref={btn} aria-label={`${quickLabel(q)} 설정`} onClick={() => setOpen((v) => !v)} className="w-7 shrink-0 flex items-center justify-center border-l border-line text-text-tertiary hover:text-text rounded-r-control">
-        <ChevronDown size={14} />
+        <ChevronDown size={16} />
       </button>
       <Popover anchor={btn.current} open={open} onClose={() => setOpen(false)} align="right" className="w-56 py-1">
         <div role="menu" aria-label="빠른 화면 전환 설정">
           {!q.fadeToBlack &&
             TRANSITION_TYPES.map((k) => (
               <button key={k} role="menuitemradio" aria-checked={q.type === k} onClick={() => updateQuickTransition(q.id, { type: k })} className="w-full h-8 px-3 flex items-center gap-2 text-left text-body text-text hover:bg-surface-raised">
-                <span className="w-4 shrink-0 text-link">{q.type === k && <Check size={14} />}</span>
+                <span className="w-4 shrink-0 text-link">{q.type === k && <Check size={16} />}</span>
                 {TRANSITION_META[k].label}
               </button>
             ))}
@@ -108,7 +108,7 @@ function QuickButton({ q, disabled }: { q: QuickTransition; disabled: boolean })
             }}
             className="w-full h-8 px-3 flex items-center gap-2 text-left text-body text-danger-text hover:bg-surface-raised border-t border-line"
           >
-            <Trash2 size={14} /> 삭제
+            <Trash2 size={16} /> 삭제
           </button>
         </div>
       </Popover>

@@ -50,15 +50,15 @@ export function ChearCard() {
         {linked ? (
           <>
             <SBtn size="sm" disabled={busy} onClick={() => void run(reload)}>
-              <RefreshCw size={13} /> 다시 확인
+              <RefreshCw size={15} /> 다시 확인
             </SBtn>
             <SBtn size="sm" disabled={busy || live} title={live ? '방송 중에는 연결을 끊을 수 없어요' : undefined} onClick={() => setLeaving(true)}>
-              <LogOut size={13} /> 연결 끊기
+              <LogOut size={15} /> 연결 끊기
             </SBtn>
           </>
         ) : (
           <SBtn variant="primary" disabled={!canLinkChear || busy || c.state === 'checking'} onClick={() => void run(loginChear)} data-testid="chear-login">
-            <LogIn size={14} /> {busy ? '로그인 창에서 진행해 주세요' : '치어 로그인'}
+            <LogIn size={16} /> {busy ? '로그인 창에서 진행해 주세요' : '치어 로그인'}
           </SBtn>
         )}
       </div>
@@ -121,7 +121,7 @@ export function ChearTab() {
           치어 위젯 추가하기
         </SBtn>
         <SBtn size="sm" variant="ghost" onClick={() => openUrl(`${CHEAR_HOST}/studio`)}>
-          치어 스튜디오 열기 <ExternalLink size={12} />
+          치어 스튜디오 열기 <ExternalLink size={14} />
         </SBtn>
       </div>
       <ul className="text-caption text-text-tertiary space-y-1 list-disc pl-4">

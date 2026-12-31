@@ -312,7 +312,7 @@ function Item({ item, onPick }: { item: MenuItem; onPick: (it: MenuItem) => void
   const check = item.checked !== undefined;
   return (
     <button role={check ? 'menuitemcheckbox' : 'menuitem'} aria-checked={check ? item.checked : undefined} disabled={item.disabled} onClick={() => onPick(item)} className={ITEM}>
-      <span className="w-4 shrink-0 text-link">{item.checked && <Check size={14} />}</span>
+      <span className="w-4 shrink-0 text-link">{item.checked && <Check size={16} />}</span>
       <span className="flex-1 min-w-0 truncate" translate={item.userText ? 'no' : undefined}>
         {item.label}
       </span>
@@ -350,7 +350,7 @@ function SubMenu({ item, onPick }: { item: MenuItem; onPick: (it: MenuItem) => v
       <button ref={button} role="menuitem" aria-haspopup="menu" aria-expanded={open} disabled={item.disabled} onClick={() => setOpen(true)} className={`${ITEM} ${open ? 'bg-surface-raised' : ''}`}>
         <span className="w-4 shrink-0" />
         <span className="flex-1">{item.label}</span>
-        <ChevronRight size={14} className="text-text-tertiary" />
+        <ChevronRight size={16} className="text-text-tertiary" />
       </button>
       {open && <MenuList label={item.label} items={item.sub!} onPick={onPick} className="left-full top-[-5px]" />}
     </div>

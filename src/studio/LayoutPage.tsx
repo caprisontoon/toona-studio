@@ -46,10 +46,10 @@ export function LayoutPage() {
           <p className="text-caption text-text-tertiary">기능 창을 켜고 끄거나 기본 배치를 골라요. 편집기에서 창 머리줄을 끌어 옮기고, 창 사이 경계를 끌어 크기를 바꿔요.</p>
         </div>
         <SBtn variant="ghost" aria-pressed={locked} onClick={() => studioStore.set({ panelsLocked: !locked })}>
-          {locked ? <Lock size={14} /> : <LockOpen size={14} />} {locked ? '기능 창 잠김' : '기능 창 잠그기'}
+          {locked ? <Lock size={16} /> : <LockOpen size={16} />} {locked ? '기능 창 잠김' : '기능 창 잠그기'}
         </SBtn>
         <SBtn variant="ghost" disabled={locked} onClick={() => studioStore.set({ panels: presetTiles('default'), placingPanel: null })}>
-          <RotateCcw size={14} /> 기본 배치로
+          <RotateCcw size={16} /> 기본 배치로
         </SBtn>
         <SBtn variant="primary" onClick={() => studioStore.set({ page: 'editor' })}>
           편집기에서 보기
@@ -92,12 +92,12 @@ export function LayoutPage() {
               return (
                 <li key={id}>
                   <label className={`flex items-center gap-2.5 rounded-control border px-2.5 py-2 ${on ? 'border-brand-tint-line bg-brand-tint' : 'border-line bg-surface-raised'} ${fixed || locked ? 'opacity-70' : 'cursor-pointer'}`}>
-                    <Icon size={16} className={`shrink-0 ${on ? 'text-link' : 'text-text-tertiary'}`} />
+                    <Icon size={20} active={on} className="text-text-tertiary" />
                     <span className="flex-1 min-w-0">
                       <span className="block text-body font-semibold text-text">{meta.title}</span>
                       <span className="block text-micro text-text-tertiary truncate">{fixed ? '늘 보여요 (닫을 수 없어요)' : meta.desc}</span>
                     </span>
-                    <input type="checkbox" aria-label={`${meta.title} 기능 창`} checked={on} disabled={fixed || locked} onChange={() => toggle(id)} className="w-4 h-4 accent-[var(--color-brand,#3d8bff)]" />
+                    <input type="checkbox" aria-label={`${meta.title} 기능 창`} checked={on} disabled={fixed || locked} onChange={() => toggle(id)} className="w-4 h-4 accent-[rgb(var(--brand))]" />
                   </label>
                 </li>
               );

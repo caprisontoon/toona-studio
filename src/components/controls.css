@@ -34,6 +34,9 @@
 .ibtn:is([aria-pressed='true'], [aria-checked='true']) { background: rgb(var(--brand-tint)); box-shadow: inset 0 0 0 1px rgb(var(--live) / 0.32); }
 .ibtn:disabled { color: rgb(var(--text-tertiary) / 0.45); background: none; transform: none; cursor: not-allowed; }
 
+/* 목록 안에서 늘 켜고 끄는 작은 버튼: 켜져도 바탕은 칠하지 않는다 (줄마다 칸이 생겨 어수선하다) */
+.ibtn-flat[aria-pressed='true']:not(:hover) { background: none; box-shadow: none; }
+
 /* 아래 상태 줄의 장비 버튼 (가상 카메라 · 리플레이 · 녹화): 켜지면 아래에 불이 들어온다 */
 .dev { position: relative; height: 36px; min-width: 38px; padding: 0 9px; border-radius: 9px; font-size: 0.75rem; font-weight: 700; gap: 6px; display: inline-flex; align-items: center; justify-content: center; }
 .dev::after { content: ''; position: absolute; bottom: 4px; left: 50%; width: 10px; height: 2px; margin-left: -5px; border-radius: 2px; background: rgb(var(--text-tertiary) / 0.35); transition: background-color 0.15s, box-shadow 0.15s; }
@@ -44,19 +47,22 @@
 .dev-rec { --icon-main: var(--danger); --icon-sub: 255 160 152; }
 .dev-rec .ti-shell { fill: rgb(var(--danger)); stroke: rgb(var(--danger)); }
 
+/* 녹화 시작 아이콘의 빨간 점 */
+.rec-dot .ti-shell { fill: rgb(var(--danger)); stroke: rgb(var(--danger)); }
+
 /* 스위치 */
 .sw { background: rgb(var(--line-control)); box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.35); }
 .sw-on { background: linear-gradient(rgb(0 92 214), rgb(22 119 250)); box-shadow: inset 0 1px 2px rgb(0 20 60 / 0.4); }
 .sw-knob { background: linear-gradient(#fff, #dfe4ec); box-shadow: 0 1px 2px rgb(0 0 0 / 0.4); }
 
-/* 소스·위젯 아이콘 칸. 색은 묶음마다 다르고(1안은 모두 파랑), 숨긴 소스는 색을 뺀다 */
+/* 소스·위젯 아이콘 칸. 색은 위젯 묶음마다 다르고(추천·치어 = 파랑), 숨긴 소스는 색을 뺀다 */
 .tile { color: #fff; --t1: 40 132 255; --t2: 0 88 214; --icon-main: 255 255 255; --icon-sub: 176 211 255; border-radius: 28%; background: linear-gradient(160deg, rgb(var(--t1)), rgb(var(--t2))); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.28), inset 0 0 0 1px rgb(0 0 0 / 0.14), 0 1px 2px rgb(0 0 0 / 0.3); }
 .tile-plain { --t1: var(--tile-1); --t2: var(--tile-2); --icon-main: var(--tile-main); --icon-sub: var(--tile-sub); box-shadow: inset 0 1px 0 var(--ctl-shine), inset 0 0 0 1px var(--ctl-ring); }
 .tile-off { background: none; box-shadow: inset 0 0 0 1px rgb(var(--line-control)); color: rgb(var(--text-tertiary)); }
-html[data-icon-style='color'] .tile-status { --t1: 24 184 138; --t2: 6 132 98; --icon-sub: 172 240 215; }
-html[data-icon-style='color'] .tile-join { --t1: 140 108 255; --t2: 96 62 220; --icon-sub: 215 202 255; }
-html[data-icon-style='color'] .tile-game { --t1: 250 150 40; --t2: 214 96 8; --icon-sub: 255 222 176; }
-html[data-icon-style='color'] .tile-extra { --t1: 244 92 146; --t2: 204 44 104; --icon-sub: 255 204 222; }
+.tile-status { --t1: 24 184 138; --t2: 6 132 98; --icon-sub: 172 240 215; }
+.tile-join { --t1: 140 108 255; --t2: 96 62 220; --icon-sub: 215 202 255; }
+.tile-game { --t1: 250 150 40; --t2: 214 96 8; --icon-sub: 255 222 176; }
+.tile-extra { --t1: 244 92 146; --t2: 204 44 104; --icon-sub: 255 204 222; }
 
 /* 음소거: 빨강으로 켜짐 */
 .mute-on { --icon-main: var(--danger); --icon-sub: var(--danger); }

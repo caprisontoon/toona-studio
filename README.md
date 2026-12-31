@@ -22,6 +22,7 @@
 | 소스 추가 · 소스 속성 · 라이브 하기 | 안쪽 창 | `src/studio/windows.tsx` |
 | 설정 | 일반 · 투네이션 연동(로그인) · 송출 · 출력 · 비디오 · 오디오 · 모양 · 업데이트 · 프로그램 정보 | `src/studio/settings/SettingsWindow.tsx` |
 | 오른쪽 도크 | AI 에이전트(Ctrl+K): 장면 만들기·점검·설정 바꾸기(해상도·FPS·비트레이트·인코더·녹화·가로/세로·전역 단축키)·자동 최적화·끊김 진단·후원 장면 규칙, 늘 계획 카드 → 승인 → 되돌리기 | `src/studio/Dock.tsx`, `src/studio/AgentPanel.tsx`, `src/studio/agent.ts`, `src/studio/agentSettings.ts`(말 → 바꿀 설정) |
+| 아이콘 · 버튼 | 자체 아이콘 129종과 버튼 상태(기본·올림·누름·켜짐·사용 불가) | `src/icons/*`, `src/components/controls.css` |
 | 창 틀 | 제목줄 · 위쪽 메뉴 · 상태 줄 | `src/studio/shell/Shell.tsx` |
 | 맨 위 메뉴 | 제목줄의 파일 · 편집 · 보기 등 8개 메뉴 (이미 있는 동작을 부름) | `src/studio/shell/MenuBar.tsx` |
 | 설정 내보내기 · 가져오기 | [파일] 메뉴 · 설정 › 일반. 우리 설정 파일, OBS 프로필 폴더, OBS 장면 모음 | `src/studio/SettingsFileWindow.tsx`, `src/studio/settingsFile.ts`, `src/studio/obsProfile.ts` |

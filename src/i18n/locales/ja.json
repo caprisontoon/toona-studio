@@ -34,7 +34,7 @@
 "Bearer 토큰 (없으면 비워 두기)": "Bearer トークン（なければ空欄）",
 "CPU · FPS · 비트레이트 · 끊긴 프레임": "CPU · FPS · ビットレート · ドロップフレーム",
 "DK모바일 리본": "DKモバイル リボン",
-"Electron · Chromium (MIT, BSD) · React (MIT) · Tailwind CSS (MIT) · lucide 아이콘 (ISC)": "Electron · Chromium (MIT, BSD) · React (MIT) · Tailwind CSS (MIT) · lucide アイコン (ISC)",
+"Electron · Chromium (MIT, BSD) · React (MIT) · Tailwind CSS (MIT)": "Electron · Chromium (MIT, BSD) · React (MIT) · Tailwind CSS (MIT)",
 "FLV 형식은 트랙을 하나만 담을 수 있어요. MP4·MKV·MOV를 골라 주세요.": "FLV形式はトラックを1つしか含められません。MP4・MKV・MOVを選んでください。",
 "GPL-2.0 이상 (OBS 엔진 라이선스를 따라요)": "GPL-2.0 以降（OBSエンジンのライセンスに準拠）",
 "HDMI 출력": "HDMI出力",

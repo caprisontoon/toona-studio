@@ -48,34 +48,34 @@ export function SourceView({ src }: { src: StudioSource }) {
     case 'game':
       return (
         <div className="relative w-full h-full bg-[radial-gradient(circle_at_50%_45%,#1d4a2b,#102a19_55%,#0b1d11)] flex items-center justify-center text-white/30">
-          <Gamepad2 style={{ width: cq(110), height: cq(110) }} strokeWidth={1.5} />
+          <Gamepad2 style={{ width: cq(110), height: cq(110) }} />
         </div>
       );
     case 'display':
     case 'window':
       return (
         <div className="relative w-full h-full bg-[linear-gradient(160deg,#1d2638,#151b28)] flex items-center justify-center text-white/20">
-          {src.kind === 'window' && <AppWindow style={{ width: cq(100), height: cq(100) }} strokeWidth={1.5} />}
+          {src.kind === 'window' && <AppWindow style={{ width: cq(100), height: cq(100) }} />}
           <Label>{src.kind === 'display' ? `화면 캡처${o.target ? ` · ${o.target}` : ''}` : `창 캡처${o.target ? ` · ${o.target}` : ''}`}</Label>
         </div>
       );
     case 'webcam':
       return (
         <div className="relative w-full h-full rounded-[1.4cqh] overflow-hidden bg-[#2b303d] flex items-center justify-center text-white/45">
-          <Video style={{ width: cq(80), height: cq(80) }} strokeWidth={1.5} />
+          <Video style={{ width: cq(80), height: cq(80) }} />
           {src.w > 0.3 && <Label>웹캠</Label>}
         </div>
       );
     case 'image':
       return (
         <div className="w-full h-full bg-[linear-gradient(135deg,#2a1e3a,#1b1530_60%,#14121f)] flex items-center justify-center text-white/25">
-          <ImageIcon style={{ width: cq(90), height: cq(90) }} strokeWidth={1.5} />
+          <ImageIcon style={{ width: cq(90), height: cq(90) }} />
         </div>
       );
     case 'media':
       return (
         <div className="w-full h-full bg-[linear-gradient(135deg,#1e2a3a,#141c2a_60%,#0f141f)] flex flex-col items-center justify-center gap-[3%] text-white/30">
-          <Film style={{ width: cq(80), height: cq(80) }} strokeWidth={1.5} />
+          <Film style={{ width: cq(80), height: cq(80) }} />
           {o.target ? <span style={{ fontSize: cq(20) }} className="font-semibold truncate max-w-[90%]">{String(o.target)}</span> : null}
         </div>
       );
@@ -84,7 +84,7 @@ export function SourceView({ src }: { src: StudioSource }) {
     case 'browser':
       return (
         <div className="relative w-full h-full bg-[#1a1f2b]/90 border border-white/10 flex flex-col items-center justify-center gap-[3%] text-white/40">
-          <Globe style={{ width: cq(70), height: cq(70) }} strokeWidth={1.5} />
+          <Globe style={{ width: cq(70), height: cq(70) }} />
           <span style={{ fontSize: cq(20) }} className="font-semibold truncate max-w-[90%]">{String(o.url ?? '')}</span>
         </div>
       );
@@ -109,7 +109,7 @@ function NestedScene({ sceneId }: { sceneId: string }) {
   if (!scene || depth >= 3)
     return (
       <div className="w-full h-full bg-[#1a1f2b]/80 border border-dashed border-white/25 flex flex-col items-center justify-center gap-[3%] text-white/40">
-        <Clapperboard style={{ width: cq(70), height: cq(70) }} strokeWidth={1.5} />
+        <Clapperboard style={{ width: cq(70), height: cq(70) }} />
         <span style={{ fontSize: cq(22) }} className="font-semibold">{scene ? scene.name : '장면을 골라 주세요'}</span>
       </div>
     );
@@ -654,7 +654,7 @@ function LuckyboxWidget({ o }: { o: WidgetOptions }) {
   const win = d ? d.result !== 'lose' : true;
   return (
     <div style={{ background: `rgba(13,15,19,${n(o, 'bgOpacity', 100) / 100 * 0.92})` }} className="w-full h-full rounded-[1.4cqh] flex flex-col items-center justify-center gap-[4%] text-center px-[5%]">
-      <Box style={{ width: cq(90), height: cq(90) }} className="text-[#ffd84d]" strokeWidth={1.6} />
+      <Box style={{ width: cq(90), height: cq(90) }} className="text-[#ffd84d]" />
       <div style={{ fontSize: cq(20 * s), color: str(o, 'nickColor', '#ffffff') }} className="font-bold truncate max-w-full">
         {d?.nickname ?? '치즈냥'}님의 럭키박스
       </div>

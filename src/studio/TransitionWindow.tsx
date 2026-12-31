@@ -153,7 +153,7 @@ function Preview({ t }: { t: TransitionSettings }) {
         <div ref={mid} style={{ opacity: 0 }} className="absolute inset-0 pointer-events-none" />
       </div>
       <SBtn size="sm" variant="secondary" onClick={play}>
-        <Play size={13} /> 다시 보기
+        <Play size={15} /> 다시 보기
       </SBtn>
     </div>
   );

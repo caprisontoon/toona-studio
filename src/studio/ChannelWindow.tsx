@@ -79,7 +79,7 @@ export function ChannelWindow({ id }: { id: string }) {
         <>
           {!fixed && (
             <SBtn variant="ghost" onClick={() => removeChannel(c.id)} className="text-danger-text">
-              <Trash2 size={14} /> 삭제
+              <Trash2 size={16} /> 삭제
             </SBtn>
           )}
           <span className="flex-1" />
@@ -91,7 +91,7 @@ export function ChannelWindow({ id }: { id: string }) {
                 openFilters({ target: 'audio', id: c.id });
               }}
             >
-              <SlidersHorizontal size={14} /> 필터{c.filters?.length ? ` (${c.filters.length})` : ''}…
+              <SlidersHorizontal size={16} /> 필터{c.filters?.length ? ` (${c.filters.length})` : ''}…
             </SBtn>
           )}
           <SBtn variant="primary" onClick={close}>
@@ -166,7 +166,7 @@ function AdvancedAudio({ c }: { c: AudioChannel }) {
               key={t}
               aria-pressed={tracks.includes(t)}
               onClick={() => toggleTrack(t)}
-              className={`h-8 w-10 rounded-control border text-caption font-semibold ${tracks.includes(t) ? 'border-brand bg-brand text-white' : 'border-line-control text-text-secondary hover:bg-surface-raised'}`}
+              className={`ctl ${tracks.includes(t) ? '' : 'ctl-outline'} h-8 w-10 rounded-[7px] text-caption font-semibold`}
             >
               {t}
             </button>

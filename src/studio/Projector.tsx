@@ -31,11 +31,11 @@ export function ProjectorItems({ label, sceneId, monitors, onPick }: { label: st
   return (
     <>
       <button role="menuitem" className={item} onClick={pick()}>
-        <AppWindow size={14} className="text-text-secondary" /> 창으로 띄우기
+        <AppWindow size={16} className="text-text-secondary" /> 창으로 띄우기
       </button>
       {monitors.map((m) => (
         <button key={m.index} role="menuitem" className={item} onClick={pick(m.index)}>
-          <Monitor size={14} className="text-text-secondary" /> <span className="truncate">{m.label} 전체 화면</span>
+          <Monitor size={16} className="text-text-secondary" /> <span className="truncate">{m.label} 전체 화면</span>
         </button>
       ))}
     </>

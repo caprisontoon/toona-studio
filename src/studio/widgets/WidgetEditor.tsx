@@ -68,11 +68,11 @@ export function WidgetEditor({ kind }: { kind: WidgetKind }) {
       footer={
         <>
           <SBtn variant="ghost" onClick={() => openUrl(widgetWebUrl(WIDGET_INFO[kind].web))}>
-            <ExternalLink size={14} /> 웹에서 관리
+            <ExternalLink size={16} /> 웹에서 관리
           </SBtn>
           {changed && (
             <SBtn variant="ghost" onClick={revert}>
-              <RotateCcw size={14} /> 변경 되돌리기
+              <RotateCcw size={16} /> 변경 되돌리기
             </SBtn>
           )}
           <SyncNote kind={kind} />
@@ -289,7 +289,7 @@ function SourceSection({ kind }: { kind: WidgetKind }) {
       <div className="max-w-[560px] space-y-3">
         <p className="text-body text-text-secondary">「{scene.name}」 장면에 이 위젯이 없어요.</p>
         <SBtn variant="primary" onClick={() => addSource(kind)}>
-          <Plus size={14} /> 지금 장면에 추가
+          <Plus size={16} /> 지금 장면에 추가
         </SBtn>
       </div>
     );
@@ -361,7 +361,7 @@ function SyncNote({ kind }: { kind: WidgetKind }) {
         <Tag tone="danger" className="mr-1.5">저장 못 함</Tag>
         <span className="mr-1.5">{st.error ?? '투네이션 계정과 맞추지 못했어요.'}</span>
         <button className="font-semibold text-link inline-flex items-center gap-1" onClick={() => (st.failed === 'load' ? widgetSync.reload(kind) : widgetSync.retry(kind))}>
-          <RefreshCw size={11} /> 다시 시도
+          <RefreshCw size={14} /> 다시 시도
         </button>
       </>
     ),

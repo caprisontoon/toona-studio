@@ -2,7 +2,7 @@
 // - 내보내기: 부분을 골라 파일 하나로 저장.
 // - 가져오기: 고른 파일이 무엇인지 스스로 알아본다 — 우리 설정 파일 / OBS 프로필(폴더 또는 파일들) / OBS 장면 모음(.json).
 // 파일 읽기·적용 규칙은 settingsFile.ts, OBS 쪽은 obsProfile.ts · obsImport.ts.
-import { AlertTriangle, Check, Download, FileUp, FolderOpen } from '../icons';
+import { TriangleAlert, Check, Download, FileUp, FolderOpen } from '../icons';
 import { useRef, useState, type ReactNode } from 'react';
 import { useStore } from '../state/store';
 import { Toggle } from '../components/ui';
@@ -41,7 +41,7 @@ function Warnings({ list }: { list: string[] }) {
   return (
     <div className="rounded-control bg-warning-tint p-3">
       <div className="flex items-center gap-1.5 text-caption font-bold text-warning-text">
-        <AlertTriangle size={14} /> 확인해 주세요
+        <TriangleAlert size={16} /> 확인해 주세요
       </div>
       <ul className="mt-1 list-disc pl-5 space-y-0.5 text-caption text-text-secondary">
         {list.map((w) => (
@@ -85,7 +85,7 @@ function ExportWindow({ collectionId }: { collectionId?: string }) {
             취소
           </SBtn>
           <SBtn variant="primary" disabled={!ids.length} onClick={save}>
-            <Download size={14} /> 파일로 저장
+            <Download size={16} /> 파일로 저장
           </SBtn>
         </>
       }
@@ -198,17 +198,17 @@ function ImportWindow() {
         <div className="rounded-control border border-line divide-y divide-line">
           <Choice title="투네이션 스튜디오 설정 파일" desc="[설정 내보내기]로 저장한 파일">
             <SBtn variant="secondary" onClick={() => fileInput.current?.click()}>
-              <FileUp size={14} /> 파일 고르기
+              <FileUp size={16} /> 파일 고르기
             </SBtn>
           </Choice>
           <Choice title="OBS 프로필" desc="해상도·FPS·비트레이트·인코더·서버·녹화 설정. OBS 메뉴 › 프로필 › 내보내기로 만든 폴더를 고르세요">
             <SBtn variant="secondary" onClick={() => folderInput.current?.click()}>
-              <FolderOpen size={14} /> 폴더 고르기
+              <FolderOpen size={16} /> 폴더 고르기
             </SBtn>
           </Choice>
           <Choice title="OBS 장면 모음" desc="장면·소스·필터·오디오. OBS 메뉴 › 장면 모음 › 내보내기로 만든 파일을 고르세요">
             <SBtn variant="secondary" onClick={() => fileInput.current?.click()}>
-              <FileUp size={14} /> 파일 고르기
+              <FileUp size={16} /> 파일 고르기
             </SBtn>
           </Choice>
         </div>
@@ -221,7 +221,7 @@ function ImportWindow() {
         {done && (
           <div className="space-y-2">
             <p role="status" className="flex items-center gap-1.5 text-body font-semibold text-success">
-              <Check size={15} /> {done.text}
+              <Check size={17} /> {done.text}
             </p>
             <Warnings list={done.notes} />
           </div>

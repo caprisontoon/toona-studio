@@ -126,15 +126,15 @@ function Detail({ kind, usage, onAdd }: { kind: SourceKind; usage?: string[]; on
       {usage && <p className="text-caption text-text-tertiary">사용 중인 장면: {usage.join(', ')}</p>}
       <div className="flex flex-col gap-2">
         <SBtn variant="primary" size="lg" onClick={() => onAdd(kind)} data-testid="add-to-scene">
-          <Plus size={15} /> 지금 장면에 추가
+          <Plus size={17} /> 지금 장면에 추가
         </SBtn>
         {widget && (
           <>
             <SBtn variant="secondary" size="lg" onClick={() => studioStore.set({ widgetEditor: kind as WidgetKind })}>
-              <Settings2 size={15} /> 위젯 설정
+              <Settings2 size={17} /> 위젯 설정
             </SBtn>
             <SBtn variant="ghost" onClick={() => openUrl(widgetWebUrl(WIDGET_INFO[kind as WidgetKind].web))}>
-              웹에서 관리 <ExternalLink size={13} />
+              웹에서 관리 <ExternalLink size={15} />
             </SBtn>
           </>
         )}
@@ -146,7 +146,7 @@ function Detail({ kind, usage, onAdd }: { kind: SourceKind; usage?: string[]; on
 export function SearchBox({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   return (
     <label className="relative">
-      <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-text-tertiary" />
+      <Search size={16} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-text-tertiary" />
       <input aria-label="검색" value={value} onChange={(e) => onChange(e.target.value)} placeholder="검색" className="h-8 w-56 pl-8 pr-3 rounded-control bg-surface-raised border border-line text-body text-text placeholder:text-text-tertiary outline-none focus:border-live" />
     </label>
   );

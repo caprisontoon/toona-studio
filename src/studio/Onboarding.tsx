@@ -40,14 +40,14 @@ export function Onboarding() {
       }
     >
       <div className="h-full overflow-y-auto p-5 space-y-3">
-        <Step n={1} done={loginDone} icon={<LogIn size={16} />} title="투네이션 로그인" desc={loginDone ? `${user?.nickname ?? ''} 계정으로 로그인했어요. 위젯이 자동으로 연결돼요.` : ready ? '지금은 예시 데이터로 보고 있어요. 로그인하면 내 위젯과 후원이 연결돼요.' : '로그인하면 내 위젯이 자동으로 연결되고 후원 알림이 보여요.'}>
+        <Step n={1} done={loginDone} icon={<LogIn size={18} />} title="투네이션 로그인" desc={loginDone ? `${user?.nickname ?? ''} 계정으로 로그인했어요. 위젯이 자동으로 연결돼요.` : ready ? '지금은 예시 데이터로 보고 있어요. 로그인하면 내 위젯과 후원이 연결돼요.' : '로그인하면 내 위젯이 자동으로 연결되고 후원 알림이 보여요.'}>
           {!loginDone && (
             <SBtn variant="primary" onClick={() => openSettings('toonation')}>
               로그인
             </SBtn>
           )}
         </Step>
-        <Step n={2} done={picked} icon={<LayoutTemplate size={16} />} title="시작할 장면 고르기" desc="장면은 방송 화면 하나예요. 고른 장면을 편집기에서 바로 고칠 수 있어요.">
+        <Step n={2} done={picked} icon={<LayoutTemplate size={18} />} title="시작할 장면 고르기" desc="장면은 방송 화면 하나예요. 고른 장면을 편집기에서 바로 고칠 수 있어요.">
           {null}
         </Step>
         <div className="pl-12 grid grid-cols-3 gap-2.5">
@@ -72,10 +72,10 @@ export function Onboarding() {
             }}
             className="rounded-control border border-dashed border-line-control flex flex-col items-center justify-center gap-1 min-h-[96px] text-caption text-text-secondary hover:text-text hover:border-text-tertiary"
           >
-            <Plus size={16} /> 빈 장면으로 시작
+            <Plus size={18} /> 빈 장면으로 시작
           </button>
         </div>
-        <Step n={3} done={keyReady} icon={<KeyRound size={16} />} title="스트림 키 넣기" desc={keyReady ? '스트림 키를 넣었어요. 기억하기를 켜 두면 다음에 다시 넣지 않아도 돼요.' : '방송 플랫폼(유튜브 등)에서 복사한 스트림 키를 넣어요. 이 PC에만 암호화해 기억할 수 있어요.'}>
+        <Step n={3} done={keyReady} icon={<KeyRound size={18} />} title="스트림 키 넣기" desc={keyReady ? '스트림 키를 넣었어요. 기억하기를 켜 두면 다음에 다시 넣지 않아도 돼요.' : '방송 플랫폼(유튜브 등)에서 복사한 스트림 키를 넣어요. 이 PC에만 암호화해 기억할 수 있어요.'}>
           {!keyReady && <SBtn onClick={() => openSettings('stream')}>스트림 키 넣기</SBtn>}
         </Step>
         {!hasEngine && <p className="pl-12 text-micro text-text-tertiary">웹 화면에서는 [라이브 하기]를 흉내만 내요. 실제 송출은 설치형 프로그램에서 돼요.</p>}
@@ -87,7 +87,7 @@ export function Onboarding() {
 function Step({ n, done, icon, title, desc, children }: { n: number; done: boolean; icon: ReactNode; title: string; desc: string; children: ReactNode }) {
   return (
     <div className="flex items-start gap-3 rounded-card border border-line bg-surface px-4 py-3">
-      <span className={`mt-0.5 w-7 h-7 shrink-0 rounded-pill flex items-center justify-center text-caption font-bold ${done ? 'bg-success text-white' : 'bg-surface-raised text-text-secondary border border-line'}`}>{done ? <Check size={15} /> : n}</span>
+      <span className={`mt-0.5 w-7 h-7 shrink-0 rounded-pill flex items-center justify-center text-caption font-bold ${done ? 'bg-success text-white' : 'bg-surface-raised text-text-secondary border border-line'}`}>{done ? <Check size={17} /> : n}</span>
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-1.5 text-body font-bold text-text">
           <span className="text-text-secondary">{icon}</span> {title}

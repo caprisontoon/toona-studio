@@ -252,7 +252,7 @@ function GoLive({ onClose }: { onClose: () => void }) {
             취소
           </SBtn>
           <SBtn variant="live" disabled={!ready} onClick={go} data-testid="golive-confirm">
-            <Radio size={14} /> 방송 시작
+            <Radio size={16} /> 방송 시작
           </SBtn>
         </>
       }
@@ -260,7 +260,7 @@ function GoLive({ onClose }: { onClose: () => void }) {
       <div className="h-full overflow-y-auto p-5 space-y-5">
         {engineNotice && (
           <div className="flex items-start gap-2 rounded-control border border-warning-line bg-warning-tint px-3 py-2 text-caption text-text-secondary">
-            <TriangleAlert size={15} className="shrink-0 mt-0.5 text-warning" />
+            <TriangleAlert size={17} className="shrink-0 mt-0.5 text-warning" />
             {engineNotice}
           </div>
         )}
@@ -302,13 +302,13 @@ function GoLive({ onClose }: { onClose: () => void }) {
         <GoLiveTargets dual={dual} />
         {check.warnings.map((w) => (
           <div key={w} data-testid="golive-warning" className="flex items-start gap-2 rounded-control border border-warning-line bg-warning-tint px-3 py-2 text-caption text-text-secondary">
-            <TriangleAlert size={15} className="shrink-0 mt-0.5 text-warning" />
+            <TriangleAlert size={17} className="shrink-0 mt-0.5 text-warning" />
             <span className="flex-1">{w}</span>
           </div>
         ))}
         {check.block && (
           <div data-testid="golive-block" className="flex items-start gap-2 rounded-control border border-danger-line bg-danger-tint px-3 py-2 text-caption text-danger-text">
-            <TriangleAlert size={15} className="shrink-0 mt-0.5" />
+            <TriangleAlert size={17} className="shrink-0 mt-0.5" />
             <div className="flex-1">
               <p>{check.block}</p>
               {dual && (

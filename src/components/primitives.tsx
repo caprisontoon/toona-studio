@@ -55,14 +55,15 @@ export function IconButton({ label, className = '', active, ...props }: React.Bu
 /** 2~3개 중 하나 고르기 (설정의 테마·글자 크기). 사각 세그먼트: surface-raised 바탕, 선택 칸 brand */
 export function Segmented<T extends string | number>({ value, options, onChange, className = '' }: { value: T; options: { value: T; label: ReactNode }[]; onChange: (v: T) => void; className?: string }) {
   return (
-    <div className={`flex h-[30px] p-0.5 gap-0.5 rounded-control bg-surface-raised border border-line-strong ${className}`}>
+    <div role="radiogroup" className={`flex h-[30px] p-0.5 gap-0.5 rounded-control bg-surface-raised border border-line-strong ${className}`}>
       {options.map((o) => (
         <button
           key={String(o.value)}
           type="button"
-          aria-pressed={value === o.value}
+          role="radio"
+          aria-checked={value === o.value}
           onClick={() => onChange(o.value)}
-          className={`flex-1 rounded-[4px] text-caption whitespace-nowrap transition-colors ${value === o.value ? 'bg-brand text-text-on-brand font-semibold' : 'text-text-secondary hover:text-text'}`}
+          className={`flex-1 rounded-[5px] text-caption whitespace-nowrap transition-colors ${value === o.value ? 'ctl ctl-primary font-semibold' : 'text-text-secondary hover:text-text'}`}
         >
           {o.label}
         </button>

@@ -9,17 +9,17 @@ import {
   Dices,
   Gift,
   CoinFlow,
-  Joystick,
+  QuizMark,
   QrCode,
-  Rows3,
+  EventList,
   StickyNote,
-  Swords,
+  QuestShield,
   Users,
   Film,
   PaintBucket,
   Gamepad2,
   Globe,
-  ListOrdered,
+  Podium,
   Gauge,
   Heart,
   Image as ImageIcon,
@@ -28,17 +28,17 @@ import {
   Monitor,
   Radio,
   Sparkles,
-  SquareCheck,
+  BallotBox,
   Target,
-  TextQuote,
+  Ticker,
   Type,
   Video,
-  type LucideIcon,
+  type IconType,
 } from '../icons';
 import { useState, type ReactNode } from 'react';
 import { KIND_META, type PlanItem, type SourceKind } from './store';
 
-export const ICONS: Record<PlanItem['icon'], LucideIcon> = {
+export const ICONS: Record<PlanItem['icon'], IconType> = {
   game: Gamepad2,
   display: Monitor,
   window: AppWindow,
@@ -53,16 +53,16 @@ export const ICONS: Record<PlanItem['icon'], LucideIcon> = {
   toonQr: QrCode,
   toonGoal: Target,
   toonTotal: Coins,
-  toonRecent: TextQuote,
-  toonEvent: Rows3,
+  toonRecent: Ticker,
+  toonEvent: EventList,
   toonMini: CoinFlow,
-  toonRank: ListOrdered,
+  toonRank: Podium,
   toonWishlist: Gift,
-  toonVote: SquareCheck,
-  toonQuest: Swords,
+  toonVote: BallotBox,
+  toonQuest: QuestShield,
   toonDrawing: Brush,
   toonLuckybox: Box,
-  toonPlay: Joystick,
+  toonPlay: QuizMark,
   toonGacha: Dices,
   toonWallpaper: StickyNote,
   toonCrew: Users,
@@ -148,7 +148,7 @@ export function Seg<T extends string | number>({ value, options, onChange, label
           aria-checked={value === v}
           disabled={disabled.includes(v)}
           onClick={() => onChange(v)}
-          className={`flex-1 min-w-[64px] px-3 rounded-[4px] text-caption whitespace-nowrap transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${value === v ? 'bg-brand text-white font-bold' : 'text-text-secondary hover:text-text'}`}
+          className={`flex-1 min-w-[64px] px-3 rounded-[5px] text-caption whitespace-nowrap transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${value === v ? 'ctl ctl-primary font-bold' : 'text-text-secondary hover:text-text'}`}
         >
           {l}
         </button>

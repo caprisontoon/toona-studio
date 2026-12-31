@@ -29,7 +29,7 @@ import { addRule, removeRule, setSceneRules, testRule, updateRule } from '../don
 import { MAX_RULES, RULE_KINDS, RULE_SECONDS, secondsLabel, type RuleKind, type SceneRule } from '../sceneRules';
 import type { Scene } from '../store';
 
-const TABS: { id: SettingsTab; icon: icons.LucideIcon; label: string }[] = [
+const TABS: { id: SettingsTab; icon: icons.IconType; label: string }[] = [
   { id: 'general', icon: icons.Settings, label: '일반' },
   { id: 'toonation', icon: icons.Bell, label: '투네이션 연동' },
   { id: 'chear', icon: icons.Heart, label: '치어 연동' },
@@ -37,9 +37,9 @@ const TABS: { id: SettingsTab; icon: icons.LucideIcon; label: string }[] = [
   { id: 'output', icon: icons.Film, label: '출력' },
   { id: 'video', icon: icons.Monitor, label: '비디오' },
   { id: 'audio', icon: icons.Volume2, label: '오디오' },
-  { id: 'hotkeys', icon: icons.KeyRound, label: '단축키' },
+  { id: 'hotkeys', icon: icons.Keyboard, label: '단축키' },
   { id: 'donationScenes', icon: icons.Clapperboard, label: '후원 장면 전환' },
-  { id: 'appearance', icon: icons.Type, label: '모양' },
+  { id: 'appearance', icon: icons.Palette, label: '모양' },
   { id: 'update', icon: icons.RefreshCw, label: '업데이트' },
   { id: 'about', icon: icons.Info, label: '프로그램 정보' },
 ];
@@ -199,11 +199,11 @@ function Toonation() {
         </div>
         {loggedIn ? (
           <SBtn variant="secondary" onClick={() => setLogout(true)}>
-            <LogOut size={14} /> 로그아웃
+            <LogOut size={16} /> 로그아웃
           </SBtn>
         ) : (
           <SBtn variant="primary" size="lg" disabled={busy} onClick={() => void login()} data-testid="login">
-            <LogIn size={15} /> {busy ? '로그인 창 여는 중…' : '투네이션 로그인'}
+            <LogIn size={17} /> {busy ? '로그인 창 여는 중…' : '투네이션 로그인'}
           </SBtn>
         )}
       </div>
@@ -322,7 +322,7 @@ function ServerSection({ loggedIn }: { loggedIn: boolean }) {
           저장
         </SBtn>
         <SBtn size="sm" disabled={!loggedIn} onClick={() => void api.serverReload()}>
-          <RefreshCw size={13} /> 서버에서 다시 받기
+          <RefreshCw size={15} /> 서버에서 다시 받기
         </SBtn>
         <SBtn size="sm" onClick={() => void exportLog()}>
           연동 기록 저장
@@ -417,7 +417,7 @@ function Stream() {
           {showSaved ? (
             <div className="flex items-center gap-2">
               <div data-testid="saved-key" className={`${inputCls} flex items-center gap-2 text-text-secondary`}>
-                <Lock size={13} className="shrink-0" /> 저장된 스트림 키를 써요 <span className="font-num tracking-widest">••••••••</span>
+                <Lock size={15} className="shrink-0" /> 저장된 스트림 키를 써요 <span className="font-num tracking-widest">••••••••</span>
               </div>
               <SBtn size="sm" disabled={live} onClick={() => setEditingKey(true)}>
                 바꾸기
@@ -460,7 +460,7 @@ function Stream() {
         </div>
         {s.platform === 'youtube' && (
           <button onClick={() => openUrl('https://studio.youtube.com/channel/UC/livestreaming')} className="inline-flex items-center gap-1 text-caption font-semibold text-link">
-            유튜브 스튜디오에서 스트림 키 복사 <ExternalLink size={12} />
+            유튜브 스튜디오에서 스트림 키 복사 <ExternalLink size={14} />
           </button>
         )}
       </div>}
@@ -503,19 +503,19 @@ function Targets() {
           <div className="text-caption text-text-tertiary">위 방송과 같이 다른 플랫폼에도 보내요. 곳마다 따로 켜고 끌 수 있어요 (편집기 › 다중 송출 기능 창). 세로 화면은 [가로/세로 모드]의 세로 화면을 보내요.</div>
         </div>
         <label className={`h-7 px-2.5 inline-flex items-center gap-1.5 rounded-control text-caption font-semibold cursor-pointer text-text-secondary hover:bg-surface-raised ${importing || targets.length >= MAX_TARGETS ? 'opacity-50 pointer-events-none' : ''}`} title="내보낸 설정 파일에서 대상을 더해요">
-          <Upload size={13} /> 가져오기
+          <Upload size={15} /> 가져오기
           <input type="file" accept=".json,application/json" className="hidden" onChange={(e) => (importFile(e.target.files?.[0]), (e.target.value = ''))} />
         </label>
         <SBtn size="sm" variant="ghost" disabled={!targets.length} onClick={exportFile} title="스트림 키를 뺀 설정을 파일로 저장해요">
-          <Download size={13} /> 내보내기
+          <Download size={15} /> 내보내기
         </SBtn>
         {!mainChear && !targets.some((t) => t.chear) && (
           <SBtn size="sm" variant="secondary" disabled={targets.length >= MAX_TARGETS} onClick={addChearTarget}>
-            <Plus size={14} /> 치어
+            <Plus size={16} /> 치어
           </SBtn>
         )}
         <SBtn size="sm" variant="secondary" disabled={targets.length >= MAX_TARGETS} onClick={addTarget}>
-          <Plus size={14} /> 추가
+          <Plus size={16} /> 추가
         </SBtn>
       </div>
       {targets.length === 0 ? (
@@ -548,13 +548,13 @@ function TargetCard({ t, i, n, dual, on }: { t: StreamTarget; i: number; n: numb
         <input aria-label={`함께 송출 ${i + 1} 이름`} translate="no" disabled={on} className={`${inputCls} h-8 flex-1 min-w-0`} value={t.name} placeholder={`함께 송출 ${i + 1} (예: 다른 플랫폼, 세로 쇼츠)`} onChange={(e) => up({ name: e.target.value })} />
         <Seg label={`${label} 화면`} value={t.canvas} options={[['horizontal', '가로'], ['vertical', '세로']]} disabled={on ? ['horizontal', 'vertical'] : []} onChange={(canvas) => up({ canvas })} />
         <button aria-label={`${label} 위로`} title="위로" disabled={i === 0} onClick={() => shiftTarget(t.id, -1)} className={iconBtn}>
-          <ChevronUp size={14} />
+          <ChevronUp size={16} />
         </button>
         <button aria-label={`${label} 아래로`} title="아래로" disabled={i === n - 1} onClick={() => shiftTarget(t.id, 1)} className={iconBtn}>
-          <ChevronDown size={14} />
+          <ChevronDown size={16} />
         </button>
         <button aria-label={`${label} 지우기`} title={on ? '나가는 중에는 지울 수 없어요' : '지우기'} disabled={on} onClick={() => removeTarget(t.id)} className={`${iconBtn} hover:text-danger-text`}>
-          <Trash2 size={14} />
+          <Trash2 size={16} />
         </button>
       </div>
       {t.chear ? (
@@ -571,7 +571,7 @@ function TargetCard({ t, i, n, dual, on }: { t: StreamTarget; i: number; n: numb
         <input aria-label={`${label} 서버 주소`} disabled={on} className={`${inputCls} h-8 ${bad ? 'border-danger' : ''}`} value={t.server} placeholder={SERVER_HINT[t.protocol]} onChange={(e) => up({ server: e.target.value })} />
         {t.keySaved && !key ? (
           <div className={`${inputCls} h-8 flex items-center gap-2 text-text-secondary`}>
-            <Lock size={12} className="shrink-0" /> <span className="flex-1 truncate">기억해 둔 키를 써요</span>
+            <Lock size={14} className="shrink-0" /> <span className="flex-1 truncate">기억해 둔 키를 써요</span>
             <button disabled={on} onClick={() => forgetTargetKey(t.id)} className="text-micro font-semibold text-link disabled:opacity-40">
               지우기
             </button>
@@ -938,7 +938,7 @@ function DonationScenes() {
           규칙 {cfg.rules.length}/{MAX_RULES}
         </span>
         <SBtn size="sm" variant="secondary" disabled={cfg.rules.length >= MAX_RULES || scenes.length < 2} onClick={() => addRule()}>
-          <Plus size={14} /> 규칙 추가
+          <Plus size={16} /> 규칙 추가
         </SBtn>
       </div>
       {scenes.length < 2 && <Note>장면이 2개 이상 있어야 바꿀 수 있어요.</Note>}
@@ -1012,7 +1012,7 @@ function RuleCard({ r, scenes, dim }: { r: SceneRule; scenes: Scene[]; dim: bool
           시험
         </SBtn>
         <button aria-label="규칙 지우기" title="규칙 지우기" onClick={() => removeRule(r.id)} className="w-8 h-8 rounded-control flex items-center justify-center text-text-tertiary hover:text-danger hover:bg-surface">
-          <Trash2 size={15} />
+          <Trash2 size={17} />
         </button>
       </div>
       {missing && <div className="text-micro text-warning-text">가리키던 장면이 없어요 (지웠거나 다른 장면 컬렉션). 장면을 다시 골라 주세요.</div>}
@@ -1040,8 +1040,8 @@ function HotkeyRow({ a, value, changed, editing, global, msg, onEdit }: { a: Hot
         >
           {editing ? '키를 누르세요…' : showKey(value)}
         </button>
-        <button aria-label={`${a.label} 기본으로`} title={`기본으로 (${showKey(a.def)})`} disabled={!changed} onClick={() => setHotkey(a.id, null)} className="w-7 h-7 rounded-control flex items-center justify-center text-text-tertiary hover:text-text hover:bg-surface-raised disabled:opacity-0">
-          <RefreshCw size={13} />
+        <button aria-label={`${a.label} 기본으로`} title={`기본으로 (${showKey(a.def)})`} disabled={!changed} onClick={() => setHotkey(a.id, null)} className="ibtn w-7 h-7">
+          <RefreshCw size={15} />
         </button>
       </span>
     </Row>
@@ -1086,11 +1086,11 @@ function Update() {
       <Row label={`지금 버전 ${APP_VERSION}`} desc={text}>
         {st.state === 'available' ? (
           <SBtn variant="primary" onClick={() => void desktop?.updates.download()}>
-            <Download size={14} /> 받고 다시 시작
+            <Download size={16} /> 받고 다시 시작
           </SBtn>
         ) : (
           <SBtn disabled={!desktop || st.state === 'checking' || st.state === 'downloading' || st.state === 'unsupported'} onClick={() => void desktop?.updates.check()}>
-            <RefreshCw size={14} /> 지금 확인
+            <RefreshCw size={16} /> 지금 확인
           </SBtn>
         )}
       </Row>
@@ -1137,7 +1137,7 @@ function About() {
             <dt className="text-text-secondary">오류 기록</dt>
             <dd className="flex items-center gap-3">
               <button className="inline-flex items-center gap-1 font-semibold text-link" onClick={() => desktop?.app.openLogs()}>
-                오류 기록 폴더 열기 <ExternalLink size={12} />
+                오류 기록 폴더 열기 <ExternalLink size={14} />
               </button>
               <span className="text-caption text-text-tertiary">프로그램이 꺼지거나 멈췄을 때 이 폴더의 파일을 보내 주세요</span>
             </dd>
@@ -1148,20 +1148,20 @@ function About() {
         <dt className="text-text-secondary">소스 코드</dt>
         <dd>
           <button className="inline-flex items-center gap-1 font-semibold text-link" onClick={() => openUrl(SOURCE_URL)}>
-            {SOURCE_URL.replace('https://', '')} <ExternalLink size={12} />
+            {SOURCE_URL.replace('https://', '')} <ExternalLink size={14} />
           </button>
         </dd>
         <dt className="text-text-secondary">공식 홈페이지</dt>
         <dd>
           <button className="inline-flex items-center gap-1 font-semibold text-link" onClick={() => openUrl('https://toon.at')}>
-            toon.at <ExternalLink size={12} />
+            toon.at <ExternalLink size={14} />
           </button>
         </dd>
       </dl>
       <div>
         <h3 className="mb-1.5 text-caption font-bold text-text-secondary">오픈소스 고지</h3>
         <ul className="text-caption text-text-tertiary space-y-1 list-disc pl-4">
-          <li>Electron · Chromium (MIT, BSD) · React (MIT) · Tailwind CSS (MIT) · lucide 아이콘 (ISC)</li>
+          <li>Electron · Chromium (MIT, BSD) · React (MIT) · Tailwind CSS (MIT)</li>
           <li>제주고딕 글꼴 (SIL Open Font License 1.1)</li>
           <li>OBS Studio (libobs) · obs-studio-node 0.27.41 (GPL-2.0) — 방송 엔진. 소스: github.com/obsproject/obs-studio, github.com/stream-labs/obs-studio-node</li>
           <li>화면 배치는 OBS 기반 방송 프로그램들의 일반적인 구성을 참고했고, 다른 회사의 로고·이름·아이콘은 쓰지 않았어요.</li>

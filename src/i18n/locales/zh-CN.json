@@ -34,7 +34,7 @@
 "Bearer 토큰 (없으면 비워 두기)": "Bearer 令牌（没有则留空）",
 "CPU · FPS · 비트레이트 · 끊긴 프레임": "CPU · FPS · 码率 · 丢帧",
 "DK모바일 리본": "DK Mobile 丝带",
-"Electron · Chromium (MIT, BSD) · React (MIT) · Tailwind CSS (MIT) · lucide 아이콘 (ISC)": "Electron · Chromium (MIT, BSD) · React (MIT) · Tailwind CSS (MIT) · lucide 图标 (ISC)",
+"Electron · Chromium (MIT, BSD) · React (MIT) · Tailwind CSS (MIT)": "Electron · Chromium (MIT, BSD) · React (MIT) · Tailwind CSS (MIT)",
 "FLV 형식은 트랙을 하나만 담을 수 있어요. MP4·MKV·MOV를 골라 주세요.": "FLV 格式只能包含一条音轨，请选择 MP4、MKV 或 MOV。",
 "GPL-2.0 이상 (OBS 엔진 라이선스를 따라요)": "GPL-2.0 或更高版本（遵循 OBS 引擎许可）",
 "HDMI 출력": "HDMI 输出",

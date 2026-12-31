@@ -7,7 +7,7 @@
 // 회전은 45도 근처에서 붙음(Shift = 15도씩). 붙기·회전 규칙은 OBS 소스와 스트림랩스 설치 파일 분석 결과를 따랐다. 방송 화면은 고칠 수 없다.
 // 방송 엔진이 켜져 있으면 가로 화면 위에 OBS가 그린 실제 화면(캡처·카메라 포함)을 겹친다 (EngineSurface).
 // OBS 화면은 클릭이 통과하므로 끌기·오른쪽 클릭은 아래 편집 화면이 그대로 받는다.
-import { Info, Plus, Sparkles, SquareArrowOutUpRight } from '../../icons';
+import { Info, Plus, Sparkles, ExternalLink } from '../../icons';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { desktop } from '../../platform';
 import { engineStore } from '../engine';
@@ -372,7 +372,7 @@ function Canvas({ scene, orientation, editable, chip, noEngine }: { scene: Scene
       {chip && <span className="absolute top-2 right-2 h-6 px-2 rounded-tag bg-black/70 text-white/85 text-[11px] font-num leading-6 pointer-events-none">{chip}</span>}
       {highlight && editable && (
         <span className="absolute bottom-3 left-1/2 -translate-x-1/2 h-7 px-3 rounded-pill bg-black/80 border border-brand-bi text-white text-caption font-semibold flex items-center gap-1.5 whitespace-nowrap pointer-events-none">
-          <Sparkles size={13} className="text-brand-bi" /> 에이전트가 추가한 소스 {highlight.sourceIds.length}개
+          <Sparkles size={15} className="text-brand-bi" /> 에이전트가 추가한 소스 {highlight.sourceIds.length}개
         </span>
       )}
       {scene.sources.length === 0 && editable && <EmptyScene />}
@@ -513,7 +513,7 @@ function DataChip({ hasWidget }: { hasWidget: boolean }) {
       onClick={() => openSettings('toonation')}
       className="absolute top-2 left-2 h-6 px-2 rounded-tag bg-black/70 border border-white/15 text-white/85 text-[11px] font-semibold flex items-center gap-1 hover:bg-black/85"
     >
-      <Info size={12} /> {ready ? '위젯은 예시 데이터예요' : '로그인하면 위젯에 내 후원이 보여요'}
+      <Info size={14} /> {ready ? '위젯은 예시 데이터예요' : '로그인하면 위젯에 내 후원이 보여요'}
     </button>
   );
 }
@@ -522,16 +522,16 @@ function EmptyScene() {
   return (
     <div className="absolute inset-4 rounded-[8px] border border-dashed border-white/25 flex flex-col items-center justify-center text-center" onPointerDown={(e) => e.stopPropagation()}>
       <span className="w-[52px] h-[52px] rounded-card bg-white/10 flex items-center justify-center text-white/80">
-        <SquareArrowOutUpRight size={22} />
+        <ExternalLink size={22} />
       </span>
       <div className="mt-4 text-[18px] font-bold text-white">아직 소스가 없어요</div>
       <div className="mt-1 text-body text-white/70">소스를 추가하거나 AI 에이전트에게 장면 구성을 맡겨 보세요</div>
       <div className="mt-4 flex gap-2">
         <SBtn variant="primary" size="lg" onClick={() => studioStore.set({ addSource: { tab: 'media', pick: null } })}>
-          <Plus size={15} /> 소스 추가
+          <Plus size={17} /> 소스 추가
         </SBtn>
         <SBtn variant="secondary" size="lg" onClick={focusAgent}>
-          <Sparkles size={15} /> 에이전트에게 맡기기
+          <Sparkles size={17} /> 에이전트에게 맡기기
         </SBtn>
       </div>
     </div>

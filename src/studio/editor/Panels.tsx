@@ -342,8 +342,8 @@ export function SourcesPanel() {
               <RowIcon label={src.locked ? '잠금 해제' : '잠그기'} on={src.locked} onClick={() => updateSource(src.id, { locked: !src.locked })}>
                 {src.locked ? <Lock size={15} /> : <LockOpen size={15} />}
               </RowIcon>
-              <RowIcon label={src.visible ? '숨기기' : '보이기'} on onClick={() => updateSource(src.id, { visible: !src.visible })}>
-                {src.visible ? <Eye size={16} active /> : <EyeOff size={16} active={false} className="text-text-tertiary" />}
+              <RowIcon label={src.visible ? '숨기기' : '보이기'} on={src.visible} keep onClick={() => updateSource(src.id, { visible: !src.visible })}>
+                {src.visible ? <Eye size={16} /> : <EyeOff size={16} />}
               </RowIcon>
             </li>
             )}
@@ -407,7 +407,7 @@ function GroupRow({ g, members }: { g: SourceGroup; members: StudioSource[] }) {
       <RowIcon label={allLocked ? '그룹 잠금 해제' : '그룹 잠그기'} on={allLocked} onClick={() => updateGroupSources(g.id, { locked: !allLocked })}>
         {allLocked ? <Lock size={15} /> : <LockOpen size={15} />}
       </RowIcon>
-      <RowIcon label={allHidden ? '그룹 보이기' : '그룹 숨기기'} on={allHidden} onClick={() => updateGroupSources(g.id, { visible: allHidden })}>
+      <RowIcon label={allHidden ? '그룹 보이기' : '그룹 숨기기'} on={!allHidden} keep onClick={() => updateGroupSources(g.id, { visible: allHidden })}>
         {allHidden ? <EyeOff size={16} /> : <Eye size={16} />}
       </RowIcon>
       <span onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()} onContextMenu={(e) => e.stopPropagation()}>
@@ -429,7 +429,8 @@ export function openSourceSettings(src: StudioSource) {
   studioStore.set(isWidget(src.kind) ? { widgetEditor: src.kind, selectedSourceId: src.id } : { sourceEditor: src.id, selectedSourceId: src.id });
 }
 
-function RowIcon({ label, on, onClick, children }: { label: string; on?: boolean; onClick: () => void; children: ReactNode }) {
+/** 줄 오른쪽 아이콘. 꺼진 것은 줄에 올렸을 때만 보인다 (keep = 늘 보임) */
+function RowIcon({ label, on, keep, onClick, children }: { label: string; on?: boolean; keep?: boolean; onClick: () => void; children: ReactNode }) {
   return (
     <button
       aria-label={label}
@@ -439,7 +440,7 @@ function RowIcon({ label, on, onClick, children }: { label: string; on?: boolean
         e.stopPropagation();
         onClick();
       }}
-      className={`w-6 h-6 shrink-0 rounded-tag flex items-center justify-center hover:bg-text/10 ${on ? 'text-text' : 'text-text-tertiary opacity-0 group-hover:opacity-100 focus:opacity-100'}`}
+      className={`w-6 h-6 shrink-0 rounded-tag flex items-center justify-center hover:bg-text/10 ${on || keep ? 'text-text-tertiary' : 'text-text-tertiary opacity-0 group-hover:opacity-100 focus:opacity-100'}`}
     >
       {children}
     </button>

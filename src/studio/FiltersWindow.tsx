@@ -65,9 +65,9 @@ export function FiltersWindow({ target }: { target: FilterTarget }) {
                       e.stopPropagation();
                       updateFilter(target, f.id, { enabled: !f.enabled });
                     }}
-                    className="w-6 h-6 rounded-tag flex items-center justify-center hover:bg-surface-raised"
+                    className="ibtn ibtn-flat w-6 h-6"
                   >
-                    {f.enabled ? <Eye size={14} /> : <EyeOff size={14} className="text-text-tertiary" />}
+                    {f.enabled ? <Eye size={16} /> : <EyeOff size={16} active={false} className="text-text-tertiary" />}
                   </button>
                   <span className={`flex-1 truncate text-body ${f.enabled ? 'font-semibold' : 'text-text-tertiary line-through'}`}>{filterName(f)}</span>
                 </div>
@@ -90,17 +90,17 @@ export function FiltersWindow({ target }: { target: FilterTarget }) {
               </>
             )}
             <SBtn size="sm" variant="secondary" onClick={() => setMenuOpen((v) => !v)} aria-haspopup="menu" aria-expanded={menuOpen}>
-              <Plus size={14} /> 필터 추가
+              <Plus size={16} /> 필터 추가
             </SBtn>
             <span className="flex-1" />
             <IconBtn label="위로" disabled={!sel || filters[0]?.id === sel.id} onClick={() => sel && moveFilter(target, sel.id, -1)}>
-              <ArrowUp size={14} />
+              <ArrowUp size={16} />
             </IconBtn>
             <IconBtn label="아래로" disabled={!sel || filters[filters.length - 1]?.id === sel.id} onClick={() => sel && moveFilter(target, sel.id, 1)}>
-              <ArrowDown size={14} />
+              <ArrowDown size={16} />
             </IconBtn>
             <IconBtn label="필터 삭제" disabled={!sel} onClick={() => sel && removeFilter(target, sel.id)}>
-              <Trash2 size={14} />
+              <Trash2 size={16} />
             </IconBtn>
           </div>
         </aside>
@@ -127,7 +127,7 @@ export function FiltersWindow({ target }: { target: FilterTarget }) {
                 <div className="flex flex-wrap justify-center gap-1.5">
                   {(audio ? (['noiseSuppress', 'noiseGate', 'compressor'] as FilterType[]) : (['chromaKey', 'colorCorrection'] as FilterType[])).map((k) => (
                     <SBtn key={k} size="sm" onClick={() => add(k)}>
-                      <Plus size={13} /> {FILTER_META[k].label}
+                      <Plus size={15} /> {FILTER_META[k].label}
                     </SBtn>
                   ))}
                 </div>
@@ -142,7 +142,7 @@ export function FiltersWindow({ target }: { target: FilterTarget }) {
 
 function IconBtn({ label, disabled, onClick, children }: { label: string; disabled?: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
-    <button aria-label={label} title={label} disabled={disabled} onClick={onClick} className="w-7 h-7 rounded-control flex items-center justify-center text-text-secondary hover:text-text hover:bg-surface-raised disabled:opacity-30 disabled:hover:bg-transparent">
+    <button aria-label={label} title={label} disabled={disabled} onClick={onClick} className="ibtn w-7 h-7">
       {children}
     </button>
   );

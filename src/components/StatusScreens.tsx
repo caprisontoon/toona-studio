@@ -30,11 +30,11 @@ export function MaintenanceView({ info, onRetry, onOpenNotice }: { info?: Mainte
       <div className="mt-6 flex justify-center gap-2">
         {info?.noticeUrl && (
           <Button variant="secondary" onClick={() => onOpenNotice?.(info.noticeUrl!)}>
-            <span className="inline-flex items-center gap-1"><ExternalLink size={13} /> 점검 공지</span>
+            <span className="inline-flex items-center gap-1"><ExternalLink size={15} /> 점검 공지</span>
           </Button>
         )}
         <Button onClick={onRetry}>
-          <span className="inline-flex items-center gap-1"><RefreshCw size={13} /> 새로 고침</span>
+          <span className="inline-flex items-center gap-1"><RefreshCw size={15} /> 새로 고침</span>
         </Button>
       </div>
     </div>

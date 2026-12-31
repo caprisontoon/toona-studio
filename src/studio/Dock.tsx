@@ -62,8 +62,8 @@ export function DockPanel() {
       <header className="h-11 shrink-0 flex items-center gap-2 pl-4 pr-1.5 border-b border-line">
         <tab.icon size={18} active />
         <h2 className="flex-1 text-body font-bold text-text">{tab.label}</h2>
-        <button aria-label="도크 닫기" onClick={() => studioStore.set((s) => ({ dock: { ...s.dock, open: false } }))} className="w-8 h-8 rounded-control flex items-center justify-center text-text-secondary hover:text-text hover:bg-surface-raised">
-          <X size={16} />
+        <button aria-label="도크 닫기" onClick={() => studioStore.set((s) => ({ dock: { ...s.dock, open: false } }))} className="ibtn w-8 h-8">
+          <X size={18} />
         </button>
       </header>
       <AgentPanel onOpenStream={() => openSettings('stream')} />
@@ -79,14 +79,14 @@ export function NoticeCard() {
   return (
     <div role="alert" className={`pop fixed bottom-16 z-popover w-[340px] rounded-card border border-warning-line bg-surface shadow-float p-3.5 ${dock.open ? 'right-[416px]' : 'right-14'}`}>
       <div className="flex items-start gap-2">
-        {notice.actions?.includes('mic') ? <Mic size={16} className="shrink-0 mt-0.5 text-warning" /> : <TriangleAlert size={16} className="shrink-0 mt-0.5 text-warning" />}
+        {notice.actions?.includes('mic') ? <Mic size={18} className="shrink-0 mt-0.5 text-warning" /> : <TriangleAlert size={18} className="shrink-0 mt-0.5 text-warning" />}
         <div className="flex-1 min-w-0">
           <div className="text-body font-bold text-text">{notice.title}</div>
           <p className="mt-1 text-caption text-text-secondary leading-relaxed">{notice.text}</p>
           <div className="mt-2.5 flex flex-wrap gap-2">
             {notice.actions?.includes('mic') && (
               <SBtn size="sm" variant="primary" onClick={unmuteMic}>
-                <Mic size={13} /> 마이크 켜기
+                <Mic size={15} /> 마이크 켜기
               </SBtn>
             )}
             {(notice.actions ?? ['bitrate']).includes('optimize') && (
@@ -98,7 +98,7 @@ export function NoticeCard() {
                   studioStore.set({ optimizeOpen: true });
                 }}
               >
-                <Gauge size={13} /> 자동 최적화
+                <Gauge size={15} /> 자동 최적화
               </SBtn>
             )}
             {(notice.actions ?? ['bitrate']).includes('bitrate') && (
@@ -110,7 +110,7 @@ export function NoticeCard() {
                   studioStore.set({ dock: { open: true, tab: 'agent' } });
                 }}
               >
-                <Sparkles size={13} /> 비트레이트 낮추기
+                <Sparkles size={15} /> 비트레이트 낮추기
               </SBtn>
             )}
             <SBtn size="sm" variant="ghost" onClick={dismissNotice}>

@@ -98,7 +98,7 @@ export function AgentPanel({ onOpenStream }: { onOpenStream: () => void }) {
           <div className="flex items-center gap-2 rounded-control bg-brand-tint px-3 py-2">
             <span className="flex-1 text-caption font-semibold text-text">승인 대기 계획 {waiting.length}개</span>
             <SBtn size="sm" variant="primary" onClick={applyAll}>
-              <CheckCheck size={13} /> 모두 적용
+              <CheckCheck size={15} /> 모두 적용
             </SBtn>
           </div>
         )}
@@ -132,8 +132,8 @@ export function AgentPanel({ onOpenStream }: { onOpenStream: () => void }) {
             placeholder={phase === 'live' ? '예: 잠깐 자리 비울게 · 마이크 꺼 줘' : '예: 롤 방송 장면 만들어 줘 · 소리가 안 나가요'}
             className="flex-1 min-w-0 h-10 px-3 rounded-control bg-surface-raised border border-line text-body text-text placeholder:text-text-tertiary outline-none focus:border-live"
           />
-          <button type="submit" aria-label="보내기" disabled={!text.trim() || busy} className="w-10 h-10 shrink-0 rounded-control bg-brand text-white flex items-center justify-center hover:bg-brand-hover disabled:opacity-50">
-            <Send size={16} />
+          <button type="submit" aria-label="보내기" disabled={!text.trim() || busy} className="ctl ctl-primary w-10 h-10 shrink-0 rounded-[8px] flex items-center justify-center">
+            <Send size={18} />
           </button>
         </form>
       </div>
@@ -163,7 +163,7 @@ function StatusBar({ phase }: { phase: Phase }) {
       </div>
       {away && (
         <div className="mx-3 mb-2.5 rounded-control bg-warning-tint border border-warning-line px-3 py-2 flex items-center gap-2" role="status">
-          <Coffee size={15} className="shrink-0 text-warning" />
+          <Coffee size={17} className="shrink-0 text-warning" />
           <span className="flex-1 min-w-0 text-caption text-text">
             자리 비움 중 · <span className="font-num">{clock(now - away.since)}</span>
           </span>
@@ -183,7 +183,7 @@ function AgentMenu() {
   const toggle = (k: keyof AgentPrefs) => studioStore.set((s) => ({ agentPrefs: { ...s.agentPrefs, [k]: !s.agentPrefs[k] } }));
   const row = (k: keyof AgentPrefs, label: string, desc: string) => (
     <button role="menuitemcheckbox" aria-checked={prefs[k]} onClick={() => toggle(k)} className="w-full px-3 py-2 flex items-start gap-2 text-left hover:bg-surface-raised">
-      <span className="w-4 shrink-0 pt-0.5 text-link">{prefs[k] && <Check size={14} />}</span>
+      <span className="w-4 shrink-0 pt-0.5 text-link">{prefs[k] && <Check size={16} />}</span>
       <span className="min-w-0">
         <span className="block text-body text-text">{label}</span>
         <span className="block text-micro text-text-tertiary">{desc}</span>
@@ -192,8 +192,8 @@ function AgentMenu() {
   );
   return (
     <>
-      <button ref={btn} aria-label="방송 도우미 설정" onClick={() => setOpen((v) => !v)} className="w-7 h-7 rounded-control flex items-center justify-center text-text-secondary hover:text-text hover:bg-surface-raised">
-        <MoreHorizontal size={16} />
+      <button ref={btn} aria-label="방송 도우미 설정" onClick={() => setOpen((v) => !v)} className="ibtn w-7 h-7">
+        <MoreHorizontal size={18} />
       </button>
       <Popover anchor={btn.current} open={open} onClose={() => setOpen(false)} align="right" className="w-72 py-1">
         <div role="menu" aria-label="방송 도우미 설정">
@@ -209,7 +209,7 @@ function AgentMenu() {
             }}
             className="w-full h-9 px-3 mt-1 flex items-center gap-2 text-left text-body text-text-secondary hover:bg-surface-raised border-t border-line"
           >
-            <Trash2 size={14} /> 대화 지우기
+            <Trash2 size={16} /> 대화 지우기
           </button>
         </div>
       </Popover>
@@ -245,7 +245,7 @@ function HomeCards({ phase, away, micMuted, thanks, send }: { phase: Phase; away
       <div className="text-micro font-semibold text-text-tertiary">지금 할 만한 일</div>
       <div className="grid grid-cols-2 gap-2">
         {tiles.map((t) => (
-          <button key={t.title} onClick={() => send(t.say)} className="text-left rounded-card border border-line bg-surface-raised hover:border-line-strong hover:bg-surface-sunken p-2.5">
+          <button key={t.title} onClick={() => send(t.say)} className="flex flex-col items-start text-left rounded-card border border-line bg-surface-raised hover:border-line-strong hover:bg-surface-sunken p-2.5">
             <span className="text-link">{t.icon}</span>
             <span className="mt-1.5 block text-caption font-bold text-text">{t.title}</span>
             <span className="block text-micro text-text-tertiary leading-snug">{t.desc}</span>
@@ -270,7 +270,7 @@ function HomeCards({ phase, away, micMuted, thanks, send }: { phase: Phase; away
 function AgentAvatar() {
   return (
     <span className="w-6 h-6 shrink-0 rounded-pill bg-brand-tint text-link flex items-center justify-center">
-      <Sparkles size={12} />
+      <Sparkles size={14} />
     </span>
   );
 }
@@ -301,7 +301,7 @@ function AgentMsg({ m, onOpenStream, send }: { m: AgentMessage; onOpenStream: ()
       {m.undoable && (
         <div className="ml-8">
           <SBtn size="sm" variant="outline" onClick={() => undo(m.id)}>
-            <Undo2 size={13} /> 되돌리기
+            <Undo2 size={15} /> 되돌리기
           </SBtn>
         </div>
       )}
@@ -327,7 +327,7 @@ function PlanCard({ id, plan }: { id: string; plan: NonNullable<AgentMessage['pl
     return (
       <div className="ml-8 rounded-card border border-line bg-surface-raised px-3 py-2.5 flex items-center gap-2.5">
         <span className="w-6 h-6 shrink-0 rounded-pill bg-success-tint text-success flex items-center justify-center">
-          <Check size={14} strokeWidth={3} />
+          <Check size={16} />
         </span>
         <div className="min-w-0 flex-1">
           <div className="text-body font-bold text-text truncate">{plan.summary}</div>
@@ -335,7 +335,7 @@ function PlanCard({ id, plan }: { id: string; plan: NonNullable<AgentMessage['pl
         </div>
         {!risk && canUndo(id) && (
           <SBtn size="sm" variant="outline" onClick={() => undo(id)}>
-            <Undo2 size={13} /> 되돌리기
+            <Undo2 size={15} /> 되돌리기
           </SBtn>
         )}
       </div>
@@ -405,7 +405,7 @@ function ChecksCard({ checks, onOpenStream }: { checks: NonNullable<AgentMessage
       <ul className="divide-y divide-line-subtle">
         {checks.map((c) => (
           <li key={c.id} className={`flex items-center gap-2.5 px-3 py-2.5 ${c.ok ? '' : 'bg-warning-tint'}`}>
-            {c.ok ? <CircleCheck size={16} className="shrink-0 text-success" /> : <TriangleAlert size={16} className="shrink-0 text-warning" />}
+            {c.ok ? <CircleCheck size={18} className="shrink-0 text-success" /> : <TriangleAlert size={18} className="shrink-0 text-warning" />}
             <div className="min-w-0 flex-1">
               <div className="text-caption font-bold text-text">{c.label}</div>
               <div className={`text-micro ${c.ok ? 'text-text-tertiary truncate' : 'text-text-secondary'}`}>{c.detail}</div>
@@ -421,7 +421,7 @@ function ChecksCard({ checks, onOpenStream }: { checks: NonNullable<AgentMessage
       {fixable > 1 && (
         <div className="px-3 py-2.5 border-t border-line-subtle flex justify-end">
           <SBtn size="sm" variant="primary" onClick={() => fixAll(onOpenStream)}>
-            <Wrench size={13} /> 모두 고치기 ({fixable})
+            <Wrench size={15} /> 모두 고치기 ({fixable})
           </SBtn>
         </div>
       )}
@@ -436,7 +436,7 @@ function TroubleCard({ result }: { result: Extract<NonNullable<AgentMessage['car
       <ul className="divide-y divide-line-subtle">
         {result.findings.map((f, i) => (
           <li key={`${f.label}${i}`} className={`flex items-start gap-2.5 px-3 py-2 ${f.ok ? '' : 'bg-warning-tint'}`}>
-            {f.ok ? <CircleCheck size={15} className="shrink-0 mt-0.5 text-success" /> : <TriangleAlert size={15} className="shrink-0 mt-0.5 text-warning" />}
+            {f.ok ? <CircleCheck size={17} className="shrink-0 mt-0.5 text-success" /> : <TriangleAlert size={17} className="shrink-0 mt-0.5 text-warning" />}
             <div className="min-w-0">
               <div className="text-caption font-bold text-text">{f.label}</div>
               <div className="text-micro text-text-secondary">{f.detail}</div>
@@ -447,7 +447,7 @@ function TroubleCard({ result }: { result: Extract<NonNullable<AgentMessage['car
       {result.tips.length > 0 && (
         <div className="px-3 py-2.5 border-t border-line-subtle space-y-1.5">
           <div className="flex items-center gap-1.5 text-micro font-semibold text-text-tertiary">
-            <Lightbulb size={12} /> 해 볼 일
+            <Lightbulb size={14} /> 해 볼 일
           </div>
           {result.tips.map((t) => (
             <p key={t} className="text-micro text-text-secondary leading-relaxed">
@@ -518,7 +518,7 @@ function ThanksCard() {
   if (!list.length)
     return (
       <div className="ml-8 rounded-card border border-line bg-surface-raised px-3 py-2.5 flex items-center gap-2 text-caption text-text-secondary">
-        <CircleCheck size={15} className="text-success" /> 모두 감사 인사를 했어요
+        <CircleCheck size={17} className="text-success" /> 모두 감사 인사를 했어요
       </div>
     );
   const shown = more ? list : list.slice(0, 6);
@@ -527,7 +527,7 @@ function ThanksCard() {
       title="후원 감사 목록"
       right={
         <SBtn size="sm" variant="ghost" onClick={() => markThanked(list.map((x) => x.id))}>
-          <CheckCheck size={13} /> 모두 인사함
+          <CheckCheck size={15} /> 모두 인사함
         </SBtn>
       }
     >
@@ -543,7 +543,7 @@ function ThanksCard() {
               {d.message && <div className="text-micro text-text-secondary line-clamp-2">{d.message}</div>}
             </div>
             <button aria-label={`${d.nickname} 감사 인사함`} title="감사 인사함" onClick={() => markThanked([d.id])} className="w-7 h-7 shrink-0 rounded-control border border-line flex items-center justify-center text-text-tertiary hover:text-success hover:border-success">
-              <Check size={14} />
+              <Check size={16} />
             </button>
           </li>
         ))}
@@ -600,7 +600,7 @@ function RecapCard({ recap, send }: { recap: Recap; send: (t: string) => void })
         </span>
         {recap.unthanked > 0 && (
           <SBtn size="sm" variant="primary" onClick={() => send('감사 못 한 후원 보여 줘')}>
-            <Heart size={13} /> 감사 인사 {recap.unthanked}
+            <Heart size={15} /> 감사 인사 {recap.unthanked}
           </SBtn>
         )}
       </div>

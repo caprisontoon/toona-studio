@@ -20,7 +20,7 @@ export function Modal({ title, onClose, children, width = 'max-w-md', footer }: 
           <div className="flex items-center gap-2 pl-4 pr-2 h-11 shrink-0 border-b border-line">
             <h2 className="text-title-widget truncate">{title}</h2>
             <IconButton label="닫기" onClick={onClose} className="ml-auto">
-              <X size={16} />
+              <X size={18} />
             </IconButton>
           </div>
         )}

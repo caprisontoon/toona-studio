@@ -56,7 +56,7 @@ export function TransformWindow({ id }: { id: string }) {
         <div className="flex-1 min-w-0 overflow-y-auto p-5 space-y-5">
           {off && (
             <p className="flex items-center gap-1.5 text-caption text-warning-text">
-              <Lock size={13} /> 잠근 소스예요. 소스 메뉴에서 잠금을 풀면 고칠 수 있어요.
+              <Lock size={15} /> 잠근 소스예요. 소스 메뉴에서 잠금을 풀면 고칠 수 있어요.
             </p>
           )}
           <section>
@@ -71,23 +71,24 @@ export function TransformWindow({ id }: { id: string }) {
 
           <section>
             <h3 className="text-caption font-bold text-text-secondary mb-2">회전 · 뒤집기</h3>
-            <div className="flex items-end gap-2 flex-wrap">
+            <div className="flex items-end gap-1.5 flex-wrap">
               <div className="w-28">
                 <Num label="각도 (°)" value={rot} disabled={off} onChange={(v) => setTransform(src.id, { rotation: v })} />
               </div>
               <SBtn size="sm" variant="secondary" disabled={off} onClick={() => setTransform(src.id, { rotation: rot - 90 })} aria-label="반시계 방향 90° 회전">
-                <RotateCcw size={14} /> 90°
+                <RotateCcw size={16} /> 90°
               </SBtn>
               <SBtn size="sm" variant="secondary" disabled={off} onClick={() => setTransform(src.id, { rotation: rot + 90 })} aria-label="시계 방향 90° 회전">
-                <RotateCw size={14} /> 90°
+                <RotateCw size={16} /> 90°
               </SBtn>
-              <span className="w-2" />
-              <SBtn size="sm" variant={xf.flipH ? 'primary' : 'secondary'} disabled={off} aria-pressed={!!xf.flipH} onClick={() => setTransform(src.id, { flipH: !xf.flipH })}>
-                <FlipHorizontal2 size={14} /> 좌우 뒤집기
-              </SBtn>
-              <SBtn size="sm" variant={xf.flipV ? 'primary' : 'secondary'} disabled={off} aria-pressed={!!xf.flipV} onClick={() => setTransform(src.id, { flipV: !xf.flipV })}>
-                <FlipVertical2 size={14} /> 상하 뒤집기
-              </SBtn>
+              <div className="basis-full flex gap-1.5">
+                <SBtn size="sm" disabled={off} aria-pressed={!!xf.flipH} onClick={() => setTransform(src.id, { flipH: !xf.flipH })}>
+                  <FlipHorizontal2 size={16} /> 좌우 뒤집기
+                </SBtn>
+                <SBtn size="sm" disabled={off} aria-pressed={!!xf.flipV} onClick={() => setTransform(src.id, { flipV: !xf.flipV })}>
+                  <FlipVertical2 size={16} /> 상하 뒤집기
+                </SBtn>
+              </div>
             </div>
           </section>
 

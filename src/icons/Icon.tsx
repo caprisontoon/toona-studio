@@ -2,10 +2,10 @@
 // 버튼에 이미 붙어 있는 aria-pressed·aria-checked·aria-current·disabled를 CSS가 읽으므로,
 // 화면 코드는 상태를 아이콘에 따로 넘기지 않아도 된다. 버튼 밖에서는 active로 직접 정한다.
 import { memo, useId, type SVGProps } from 'react';
-import { GLYPHS, type GlyphName } from './glyphs';
+import { GLYPHS, type Glyph as GlyphShape, type GlyphName } from './glyphs';
 import './icons.css';
 
-export interface IconProps extends Omit<SVGProps<SVGSVGElement>, 'ref' | 'name'> {
+export interface IconProps extends Omit<SVGProps<SVGSVGElement>, 'ref' | 'name' | 'fill' | 'strokeWidth'> {
   size?: number | string;
   /** 버튼 상태와 관계없이 켜짐(true)·꺼짐(false) 모양으로 고정 */
   active?: boolean;
@@ -17,8 +17,8 @@ const STROKE = 1.9;
 const GAP = 2.6;
 const SLASH = <path d="M4 4l16 16" />;
 
-const Glyph = memo(function Glyph({ name, size = 24, active, className = '', fill: _fill, strokeWidth: _sw, ...rest }: IconProps & { name: GlyphName }) {
-  const { back, tail, body, cut, line, slash } = GLYPHS[name] as import('./glyphs').Glyph;
+const Glyph = memo(function Glyph({ name, size = 24, active, className = '', ...rest }: IconProps & { name: GlyphName }) {
+  const { back, tail, body, cut, line, slash } = GLYPHS[name] as GlyphShape;
   const id = useId().replace(/:/g, '');
   const behind = `ti-b${id}`;
   const front = `ti-f${id}`;

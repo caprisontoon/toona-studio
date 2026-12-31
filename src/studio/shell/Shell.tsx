@@ -137,7 +137,8 @@ export function StatusBar() {
   };
   return (
     <footer className="h-12 shrink-0 flex items-center gap-2 px-3 bg-canvas border-t border-line">
-      <button ref={perfBtn} aria-label="성능" title="성능" onClick={() => setPerfOpen((v) => !v)} className={`w-8 h-8 rounded-control flex items-center justify-center hover:bg-surface-raised ${stats.dropped >= DROPPED_WARN ? 'text-warning' : 'text-text-secondary'}`}>
+      <button ref={perfBtn} aria-label="성능" title="성능" onClick={() => setPerfOpen((v) => !v)} aria-expanded={perfOpen}
+        className={`ibtn w-8 h-8 ${stats.dropped >= DROPPED_WARN ? '!text-warning' : ''}`}>
         <Gauge size={20} />
       </button>
       <Popover anchor={perfBtn.current} open={perfOpen} onClose={() => setPerfOpen(false)} side="top" className="w-60 p-3 space-y-1.5 text-body">
@@ -175,7 +176,7 @@ export function StatusBar() {
           <span className="text-text-tertiary">{ready ? '새 알림이 없어요' : '투네이션에 로그인하면 후원 알림이 여기에 보여요'}</span>
         )}
       </span>
-      <button ref={testBtn} onClick={() => setTestOpen((v) => !v)} className="h-8 px-3 rounded-control flex items-center gap-1.5 text-body font-semibold text-text hover:bg-surface-raised">
+      <button ref={testBtn} onClick={() => setTestOpen((v) => !v)} aria-expanded={testOpen} className="ctl ctl-ghost h-9 px-3 rounded-[9px] flex items-center gap-1.5 text-body font-semibold !text-text">
         <FlaskConical size={17} /> 테스트 위젯
       </button>
       <Popover anchor={testBtn.current} open={testOpen} onClose={() => setTestOpen(false)} side="top" align="right" className="w-64 p-2">
